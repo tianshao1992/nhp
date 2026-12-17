@@ -22,7 +22,6 @@ from weakref import WeakKeyDictionary
 
 import numpy as np
 
-from nhp.models.rotor import ROTOR_MODEL
 from nhp.timing import Timings
 
 from .Results import write_csv
@@ -208,20 +207,16 @@ class _Run:
                 reached = row["omega"] >= 1.5 * sqrt(60000 / 2)
             else:
                 lower = 10 if self.name == "1_cubic_2d" else 0.5
-                reached = row["omega"] <= lower or (
-                    self.name == "1_rub_40d" and row["omega"] >= 1000
-                )
+                reached = row["omega"] <= lower
             if not reached:
                 unfinished.append(row["solver"])
         return unfinished
 
-    def execute(self, model):
+    def execute(self):
         folder = Path.cwd()
         # Isolate each worker even when several backends run concurrently.
         (folder / "results").mkdir(exist_ok=True)
         sys.argv = [self.name, "--derivatives", self.mode, "--output", str(folder / "results")]
-        if self.name == "1_rub_40d":
-            sys.argv.extend(("--model", str(model)))
 
         problem = ""
         with ExitStack() as stack:
@@ -270,23 +265,48 @@ class _Run:
         )
 
 
-def _run_pair(root, demo, model):
+def _run_pair(root, demo):
     rows = []
     for backend in BACKENDS:
         folder = root / demo / backend
         summary = folder / "summary.json"
         if summary.is_file():
-            previous = json.loads(summary.read_text(encoding="utf-8"))
-            if previous["status"] != "blocked":
-                rows.append(previous)
-                continue
+            rows.append(json.loads(summary.read_text(encoding="utf-8")))
+            continue
         folder.mkdir(parents=True, exist_ok=True)
-        if demo == "1_rub_40d" and not model.is_file():
+        print(f"Running {demo} [{backend}]", flush=True)
+        env = dict(
+            os.environ,
+            MPLBACKEND="Agg",
+            OMP_NUM_THREADS="1",
+            MKL_NUM_THREADS="1",
+            OPENBLAS_NUM_THREADS="1",
+            PYTHONUTF8="1",
+        )
+        env["PYTHONPATH"] = os.pathsep.join(filter(None, (str(PROJECT), env.get("PYTHONPATH"))))
+        with (folder / "run.log").open("w", encoding="utf-8") as log:
+            completed = subprocess.run(
+                [
+                    sys.executable,
+                    "-B",
+                    "-m",
+                    "nhp.tools.Benchmark",
+                    "--worker",
+                    demo,
+                    backend,
+                ],
+                cwd=folder,
+                env=env,
+                stdout=log,
+                stderr=subprocess.STDOUT,
+                check=False,
+            )
+        if not summary.is_file():
             result = dict(
                 demo=demo,
                 backend=backend,
-                status="blocked",
-                reason=f"Missing original model: {model}",
+                status="error",
+                reason=f"Worker exit {completed.returncode}. See run.log.",
                 accepted=0,
                 failed=0,
                 figures=0,
@@ -295,50 +315,6 @@ def _run_pair(root, demo, model):
                 demo_seconds=None,
             )
             _json(summary, result)
-        else:
-            print(f"Running {demo} [{backend}]", flush=True)
-            env = dict(
-                os.environ,
-                MPLBACKEND="Agg",
-                OMP_NUM_THREADS="1",
-                MKL_NUM_THREADS="1",
-                OPENBLAS_NUM_THREADS="1",
-                PYTHONUTF8="1",
-            )
-            env["PYTHONPATH"] = os.pathsep.join(filter(None, (str(PROJECT), env.get("PYTHONPATH"))))
-            with (folder / "run.log").open("w", encoding="utf-8") as log:
-                completed = subprocess.run(
-                    [
-                        sys.executable,
-                        "-B",
-                        "-m",
-                        "nhp.tools.Benchmark",
-                        "--worker",
-                        demo,
-                        backend,
-                        "--model",
-                        str(model),
-                    ],
-                    cwd=folder,
-                    env=env,
-                    stdout=log,
-                    stderr=subprocess.STDOUT,
-                    check=False,
-                )
-            if not summary.is_file():
-                result = dict(
-                    demo=demo,
-                    backend=backend,
-                    status="error",
-                    reason=f"Worker exit {completed.returncode}. See run.log.",
-                    accepted=0,
-                    failed=0,
-                    figures=0,
-                    max_residual=None,
-                    solver_seconds=None,
-                    demo_seconds=None,
-                )
-                _json(summary, result)
         result = json.loads(summary.read_text(encoding="utf-8"))
         rows.append(result)
         print(f"{demo} [{backend}] {result['status']}  accepted={result['accepted']}", flush=True)
@@ -551,14 +527,6 @@ def _report(root, rows):
             output.append('<img src="blade/comparison.png" alt="两种微分的第一叶片基频响应">')
     if (root / "audit.md").is_file():
         output.append('<p><a href="audit.md">逐例核对说明 / Numerical audit</a></p>')
-    history = "1_rub_40d/history_check"
-    if (root / history / "track_summary.csv").is_file():
-        output.append(
-            "<h2>40 自由度历史轨道抽查</h2>"
-            "<p>用保存的 Fourier 系数核对碰摩力及切线。矩阵文件用于完整求解，历史轨道校对的耗时不计入求解时间图。 "
-            f'<a href="{history}/track_summary.csv">逐轨汇总</a> · '
-            f'<a href="{history}/sample_details.csv">逐点明细</a></p>'
-        )
     output.append("</html>")
     (root / "index.html").write_text("\n".join(output), encoding="utf-8")
 
@@ -566,7 +534,6 @@ def _report(root, rows):
 def main():
     parser = ArgumentParser(description=__doc__)
     parser.add_argument("--demo", nargs="+", choices=DEMOS, default=DEMOS)
-    parser.add_argument("--model", type=Path, default=PROJECT / ROTOR_MODEL.name)
     parser.add_argument(
         "--jobs", type=int, default=1, help="number of independent demo pairs to run concurrently"
     )
@@ -577,19 +544,18 @@ def main():
     )
     parser.add_argument("--worker", nargs=2, metavar=("DEMO", "BACKEND"), help="internal worker")
     args = parser.parse_args()
-    model = args.model.resolve()
     if args.worker:
         demo, backend = args.worker
         if demo not in DEMOS or backend not in BACKENDS:
             parser.error("invalid worker demo or derivative backend")
-        _json(Path("summary.json"), _Run(demo, backend).execute(model))
+        _json(Path("summary.json"), _Run(demo, backend).execute())
         return
     root = args.output.resolve()
     root.mkdir(parents=True, exist_ok=True)
     if args.jobs < 1:
         parser.error("--jobs must be positive")
     with ThreadPoolExecutor(max_workers=args.jobs) as pool:
-        pairs = pool.map(lambda demo: _run_pair(root, demo, model), dict.fromkeys(args.demo))
+        pairs = pool.map(lambda demo: _run_pair(root, demo), dict.fromkeys(args.demo))
         rows = [row for pair in pairs for row in pair]
     _comparison(root, args.demo)
     _report(root, rows)

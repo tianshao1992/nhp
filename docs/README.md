@@ -94,6 +94,6 @@ for p in (points[0], points[-1]):
 |---|---|
 | 从模型推到残差和灵敏度 | [基本理论](theory.md) · [求解器算法](algorithms.md) · [隐式求导](notebooks/02_sensitivity.ipynb) |
 | 复算文献 | [逐篇索引](../examples/README.md) · [Petrov 方法导读](petrov.md) · [开源实现对照](implementations.md) |
-| 新增模型或接入有限元矩阵 | [架构](architecture.md) · [有限元接口](fem.md) · [15 个教学脚本](examples.md) |
+| 新增模型或接入有限元矩阵 | [架构](architecture.md) · [有限元接口](fem.md) · [14 个教学脚本](examples.md) |
 
 克隆仓库后可直接在本地打开 `docs/guide.html` 阅读教学内容，或打开 `examples/index.html` 浏览论文结果。两份网页都使用本地公式和图。修改文档后，在装有 Pandoc 的环境中运行 `python docs/build_guide.py` 刷新教程，论文页面按[论文目录](../examples/README.md)中的说明重建。

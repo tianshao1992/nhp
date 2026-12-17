@@ -1,14 +1,10 @@
 import unittest
-from importlib.util import find_spec
-from pathlib import Path
-from tempfile import TemporaryDirectory
 
 import torch
 
 from nhp import Model
 from nhp.loads import UnbalanceLoad
 from nhp.models.blade import blade_load
-from nhp.models.rotor import load_rotor_matrices
 
 
 class ModelInputTests(unittest.TestCase):
@@ -41,22 +37,3 @@ class ModelInputTests(unittest.TestCase):
         expected[2, :2] = expected[3, 4:6] = torch.tensor([10, 1])
         expected[2, 8:10] = expected[3, 12:14] = torch.tensor([-10, -1])
         torch.testing.assert_close(load.get_f(1.0), expected.reshape(1, -1))
-
-    def test_missing_rotor_model(self):
-        with self.assertRaises(FileNotFoundError):
-            load_rotor_matrices(Path(__file__).with_suffix(".missing"))
-
-    @unittest.skipUnless(find_spec("h5py"), "h5py is needed for MATLAB v7.3")
-    def test_rotor_matrix_order_and_transpose(self):
-        import h5py
-
-        with TemporaryDirectory() as directory:
-            path = Path(directory) / "fixture.mat"
-            with h5py.File(path, "w") as data:
-                model = data.create_group("Model")
-                for i, name in enumerate(("M0", "C0", "C1", "K0", "K1", "K2")):
-                    model[name] = [[i, 1], [2, i]]
-            matrices = load_rotor_matrices(path)
-        self.assertEqual(len(matrices), 6)
-        for i, matrix in enumerate(matrices):
-            torch.testing.assert_close(matrix, torch.tensor([[i, 2], [1, i]], dtype=torch.float64))

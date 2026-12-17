@@ -1,30 +1,8 @@
-"""转子算例输入 / Read the rotor example from MATLAB."""
-
-from pathlib import Path
+"""转速相关的线性算子 / Speed-dependent linear rotor dynamics."""
 
 import torch
 
 from nhp.harmonic import DynamicStiffness, Model
-
-# nhp/models/rotor.py → repository root. Same file as Benchmark --model.
-ROTOR_MODEL = Path(__file__).resolve().parents[2] / "matlab.mat"
-
-
-def load_rotor_matrices(path):
-    """读取转子模型 / Load M₀, C₀, C₁, K₀, K₁, K₂ from a MATLAB v7.3 file."""
-    path = Path(path)
-    if not path.is_file():
-        raise FileNotFoundError(f"转子算例需要 MATLAB 模型文件 {path}")
-
-    import h5py
-
-    with h5py.File(path, "r") as data:
-        group = data["Model"]
-        names = ("M0", "C0", "C1", "K0", "K1", "K2")
-        # 恢复 MATLAB 的行列顺序。 / MATLAB stores the axes in reverse order in HDF5.
-        return tuple(
-            torch.as_tensor(group[name][...].T.copy(), dtype=torch.float64) for name in names
-        )
 
 
 class RotorModel(Model):

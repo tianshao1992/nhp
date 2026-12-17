@@ -7,9 +7,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from nhp.models.rotor import ROTOR_MODEL
 from nhp.solver import SolveInfo, SolverError
-from nhp.tools.Benchmark import PROJECT
 from nhp.tools.Experiment import argument_parser, parse_demo
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -24,10 +22,6 @@ class LayoutTests(unittest.TestCase):
         with patch("sys.argv", ["demo", "--output", "local"]):
             args = parse_demo(argument_parser("test"), script)
         self.assertEqual(args.output, Path("local"))
-
-    def test_rotor_model_defaults_to_repository_matlab(self):
-        self.assertEqual(ROTOR_MODEL, ROOT / "matlab.mat")
-        self.assertEqual(PROJECT / ROTOR_MODEL.name, ROTOR_MODEL)
 
     def test_solver_diagnostics_cross_process_boundary(self):
         info = SolveInfo(False, 5, 3.0, 4.0, 0.1, None, 2, "failed step")

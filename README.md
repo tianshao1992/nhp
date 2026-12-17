@@ -161,7 +161,7 @@ $$
 ## 深入阅读与复现
 
 - **学习算法**　[理论](docs/theory.md) · [求解过程](docs/algorithms.md) · [7 本带输出的 Notebook](docs/notebooks/README.md) · [架构与扩展](docs/architecture.md)
-- **选择问题**　[15 个教学算例](docs/examples.md) · [30 条文献记录](examples/README.md)，其中 9 项部分复算原模型、7 项验证方法、14 项列出缺失输入。40 自由度转子需要另备仓库根目录的 `matlab.mat`。
+- **选择问题**　[14 个教学算例](docs/examples.md) · [30 条文献记录](examples/README.md)，其中 9 项部分复算原模型、7 项验证方法、14 项列出缺失输入。
 - **离线阅读**　克隆后用浏览器打开 `docs/guide.html` 和 `examples/index.html`。图、表和公式随仓库提供。论文原文按 DOI 访问。
 
 ```bash

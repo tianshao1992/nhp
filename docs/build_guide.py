@@ -26,7 +26,7 @@ for book in sorted((DOCS / "notebooks").glob("*.ipynb")):
 CHAPTERS.extend(
     [
         ("check", "大刚度复核表", DOCS / "gap_1d_solver.md"),
-        ("examples", "15 个算例", DOCS / "examples.md"),
+        ("examples", "14 个算例", DOCS / "examples.md"),
         ("fe", "有限元矩阵接入", DOCS / "fem.md"),
         ("fe-plan", "叶盘有限元扩展计划", DOCS / "fem_plan.md"),
         ("map", "架构与扩展", DOCS / "architecture.md"),
