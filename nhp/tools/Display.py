@@ -1012,115 +1012,154 @@ def plot_contact_sensitivity(rows, checks, parameters, *, path, show=False):
 
 
 def plot_contact_peaks(paths, peaks, *, path, show=False):
-    """三行分别为切向主峰、分离区切向次峰、法向峰 / Preserve the folded FRFs."""
+    """峰轨迹叠加弧长扫频 / Preserve the folded FRFs and each verified peak segment."""
     from itertools import groupby
 
-    ink = "#16314B"
-    palette = ("#008E88", "#2659A8", "#DA672E")
-    titles = {
-        "kx": r"Tangential $k_x$",
-        "ky": r"Normal $k_y$",
-        "n0": r"Preload $N_0$",
-        "mu": r"Friction $\mu$",
+    from matplotlib.patheffects import withStroke
+
+    ink, red = "#142C45", "#B92654"
+    palette = ("#8551B0", "#209FB7", "#285DB0", "#008574", "#D97523")
+    columns = (
+        ("kx", r"Tangential stiffness $k_x$", (2, 10, 30, 80, 160)),
+        ("ky", r"Normal stiffness $k_y$", (5, 20, 40, 100, 180)),
+        ("n0", r"Preload $N_0$", (10, 150, 300, 700, 1200)),
+        ("mu", r"Friction $\mu$", (0.02, 0.1, 0.3, 0.6, 1)),
+    )
+    panels = (
+        ("x_main", "A1x", "Tangential · low\n" + r"$A_{1x}$", (5.3, 8.9), (0, 41)),
+        ("x_local", "A1x", "Tangential · high\n" + r"$A_{1x}$", (10, 10.85), (1.25, 3.7)),
+        ("y_main", "A1y", "Normal\n" + r"$A_{1y}$", (9, 12.4), (0, 29)),
+    )
+    # 子窗只改变显示范围，保留原始扫频顺序。Zoom without sorting by frequency.
+    zoom = {
+        ("ky", "x_main"): ((5.3, 8.9), (0, 9.35)),
+        ("ky", "x_local"): ((9, 12.4), (0.8, 3.85)),
+        ("n0", "x_local"): ((9.65, 11.25), (1.65, 2.55)),
+        ("mu", "x_local"): ((10.15, 10.7), (1.42, 2.47)),
+        ("n0", "y_main"): ((9.4, 11.5), (0, 29)),
     }
-    panels = [
-        ("x_main", "A1x", "Tangential  ·  main\n" + r"$A_{1x}$", (5.9, 8.5), (3.4, 12.65)),
-        ("x_local", "A1x", "Tangential  ·  local\n" + r"$A_{1x}$", (10, 10.96), (1.55, 2.88)),
-        ("y_main", "A1y", "Normal  ·  main\n" + r"$A_{1y}$", (9.8, 11.1), (4, 26.6)),
-    ]
-    fig, axes = plt.subplots(3, 4, figsize=(11.2, 7.45), sharey="row")
-    for j, (axis, title) in enumerate(titles.items()):
-        values = sorted(set(p["value"] for p in peaks if p["axis"] == axis))
-        levels = (values[0], values[len(values) // 2], values[-1])
+
+    def locus(ax, axis, target, field, colors):
+        extra = target == "x_unstable"
+        color = red if extra else ink
+        rows = [p for p in peaks if p["axis"] == axis and p["target"] == target]
+        # 先分段再画，不能先删除缺失点。Keep missing rows as breaks in the locus.
+        for (segment, kind), group in groupby(rows, key=lambda p: (p["segment"], p["kind"])):
+            if kind not in ("stationary", "corner"):
+                continue
+            points = list(group)
+            w = [p["omega_rad_s"] for p in points]
+            y = [p[field] for p in points]
+            if kind == "corner":
+                ax.scatter(w, y, marker="D", s=26, color=ink, zorder=6)
+                continue
+            if segment:
+                ax.plot(
+                    w,
+                    y,
+                    color=color,
+                    ls="--" if extra else "-",
+                    lw=2.1,
+                    zorder=4,
+                    path_effects=[withStroke(linewidth=3.6, foreground="white")],
+                )
+            for p in points:
+                if p["value"] in colors or len(points) == 1 or not segment:
+                    face = "white" if extra else colors.get(p["value"], ink)
+                    ax.scatter(
+                        p["omega_rad_s"],
+                        p[field],
+                        s=37,
+                        facecolor=face,
+                        edgecolor=red if extra else "white",
+                        lw=1.6 if extra else 1,
+                        zorder=6,
+                    )
+
+    fig, axes = plt.subplots(3, 4, figsize=(13.6, 8.4))
+    fig.subplots_adjust(left=0.079, right=0.982, bottom=0.13, top=0.899, hspace=0.28, wspace=0.22)
+    for j, (axis, title, levels) in enumerate(columns):
+        colors = dict(zip(levels, palette))
         for i, (target, field, label, xlim, ylim) in enumerate(panels):
             ax = axes[i, j]
-            selected = [
-                p for p in peaks if p["target"] == target and p["axis"] == axis and p["kind"]
-            ]
-            for k in (0, 2, 1):
-                value = levels[k]
-                curve = paths["kx", 30.0] if k == 1 else paths[axis, value]
-                ax.plot(
-                    [c["omega_rad_s"] for c in curve],
-                    [c[field] for c in curve],
-                    color=palette[k],
-                    lw=1.65,
-                )
-                for p in selected:
-                    if p["value"] == value and p["kind"] == "stationary":
-                        ax.scatter(
-                            p["omega_rad_s"],
-                            p[field],
-                            color=palette[k],
-                            s=36,
-                            edgecolor="white",
-                            lw=0.95,
-                            zorder=6,
+            for value, color in colors.items():
+                key = ("kx", 30) if value == levels[2] else (axis, value)
+                # 折点在频窗外时分开绘制两支。Never join branches across the window edge.
+                for curve in (paths[key], paths.get((*key, "upper"), ())):
+                    if curve:
+                        ax.plot(
+                            [r["omega_rad_s"] for r in curve],
+                            [r[field] for r in curve],
+                            color=color,
+                            lw=1.55,
                         )
-            # 间断处断线，尖点单独标注 / Exclude corners and gaps from the stationary locus.
-            for (segment, kind), entries in groupby(
-                selected, key=lambda p: (p["segment"], p["kind"])
-            ):
-                if segment and kind == "stationary":
-                    points = list(entries)
-                    ax.plot(
-                        [p["omega_rad_s"] for p in points],
-                        [p[field] for p in points],
-                        color=ink,
-                        lw=1.9,
-                        zorder=4,
-                    )
-            for p in selected:
-                if p["kind"] == "corner":
-                    ax.scatter(p["omega_rad_s"], p[field], marker="D", s=25, color=ink, zorder=5)
+            locus(ax, axis, target, field, colors)
+            if target == "x_local" and axis == "mu":
+                locus(ax, axis, "x_unstable", field, colors)
+            xlim, ylim = zoom.get((axis, target), (xlim, ylim))
             ax.set(xlim=xlim, ylim=ylim)
+            ax.locator_params(axis="x", nbins=5)
             ax.spines[:].set_visible(False)
-            ax.grid(axis="y", color="#D9E4EC", lw=0.85)
+            ax.grid(axis="y", color="#D9E4EC", lw=0.8)
             ax.set_axisbelow(True)
-            ax.tick_params(colors="#4A6274", labelsize=8.5, length=0, pad=4)
+            ax.tick_params(colors="#4A6274", labelsize=9, length=0, pad=4)
             if j == 0:
-                ax.set_ylabel(label, color=ink, fontsize=10, labelpad=6)
+                ax.set_ylabel(label, color=ink, fontsize=11, labelpad=7)
             if i == 0:
-                ax.set_title(title, pad=22, color=ink, fontweight="bold", fontsize=11.5)
-                handles = [
-                    Line2D([], [], color=c, lw=2.1, label=f"{v:g}") for c, v in zip(palette, levels)
-                ]
+                ax.set_title(title, pad=26, color=ink, fontweight="bold", fontsize=12)
                 ax.legend(
-                    handles=handles,
+                    handles=[
+                        Line2D([], [], color=c, lw=2.4, label=f"{v:g}") for v, c in colors.items()
+                    ],
                     frameon=False,
                     fontsize=9,
-                    ncols=3,
+                    ncols=5,
                     mode="expand",
                     loc="lower left",
-                    bbox_to_anchor=(0, 0.99, 1, 0),
-                    handlelength=1.4,
+                    bbox_to_anchor=(0, 1, 1, 0),
+                    handlelength=1.15,
                     borderaxespad=0,
-                    handletextpad=0.35,
+                    handletextpad=0.3,
                 )
+            if axis == "ky" and target == "x_main":
+                # 近重合的切向共振峰。Only the corrected peaks are magnified here.
+                inset = ax.inset_axes([0.47, 0.15, 0.46, 0.34])
+                locus(inset, axis, target, field, colors)
+                inset.set(
+                    xlim=(6.986, 6.998),
+                    ylim=(8.706, 8.735),
+                    xticks=[6.988, 6.995],
+                    yticks=[8.71, 8.73],
+                )
+                inset.tick_params(labelsize=8, colors="#405E71", length=2, pad=2)
+                inset.spines[:].set_color("#B6CAD5")
             if i == 2 and axis in ("kx", "mu"):
                 ax.text(
-                    0.737,
-                    0.824,
-                    "Same normal FRF",
-                    ha="center",
-                    color="#405E71",
-                    fontsize=8.7,
-                    transform=ax.transAxes,
-                )
-            if i == 0 and axis == "ky":
-                ax.text(
-                    0.5,
+                    0.75,
                     0.79,
-                    "Nearly coincident",
+                    "Coincident FRFs",
                     ha="center",
                     color="#405E71",
-                    fontsize=8.7,
+                    fontsize=9,
                     transform=ax.transAxes,
                 )
     keys = [
-        Line2D([], [], color=ink, lw=1.9, label="Stationary peak locus"),
-        Line2D([], [], color=ink, marker="o", ls="", label="Corrected peak on a displayed FRF"),
+        Line2D([], [], color=ink, lw=2, label="Stationary peak locus"),
+        Line2D([], [], color=palette[2], marker="o", ls="", label="Peak on a displayed FRF"),
     ]
+    if any(p["target"] == "x_unstable" and p["kind"] == "stationary" for p in peaks):
+        keys.append(
+            Line2D(
+                [],
+                [],
+                color=red,
+                marker="o",
+                markerfacecolor="white",
+                ls="--",
+                lw=2,
+                label="Unstable peak locus",
+            )
+        )
     if any(p["kind"] == "corner" for p in peaks):
         keys.append(Line2D([], [], color=ink, marker="D", ls="", label="Corner candidate"))
     fig.legend(
@@ -1129,12 +1168,11 @@ def plot_contact_peaks(paths, peaks, *, path, show=False):
         loc="lower center",
         ncols=len(keys),
         labelcolor=ink,
-        fontsize=9.5,
+        fontsize=10,
     )
     fig.text(
-        0.53, 0.066, r"Excitation frequency $\omega$ (rad/s)", ha="center", color=ink, fontsize=10.5
+        0.53, 0.064, r"Excitation frequency $\omega$ (rad/s)", ha="center", color=ink, fontsize=11
     )
-    fig.subplots_adjust(left=0.092, right=0.983, bottom=0.132, top=0.905, hspace=0.27, wspace=0.175)
     return _finish(fig, path=path, dpi=180, show=show, close=True)
 
 

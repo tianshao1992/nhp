@@ -1,6 +1,8 @@
 # 算例 01 扩展 · 一个激励周期能分离几次？
 
-[回到模型与方程](showcase.md) · [运行 Notebook](../demo/01_contact_peaks.ipynb) · [宽域扫频](../demo/contact_wide.py) · [时域边界](../demo/contact_boundary.py)
+[回到模型与方程](showcase.md) · [主图 Notebook](../demo/01_contact_peaks.ipynb) · [宽域扫频](../demo/contact_wide.py) · [时域边界](../demo/contact_boundary.py)
+
+本页是单独的低频研究。算例 01 的[主图](showcase.md)始终在 5.3–12.4 rad/s 内扫频和追峰，另加六档参数来检查局部峰的出现和消失。下文的 3–18 rad/s 计算有独立的脚本和输出目录，不参与主图。
 
 **把预载从 300 降到 10，扫频下限从 5.3 降到 3 rad/s，就能看到两段每周期分离两次的频带。** 第一段仅宽约 0.013 rad/s。若只看切向幅值，甚至会忽略这段区间的入口。下面把两坐标的频响和分离相位画在同一频率轴上。
 

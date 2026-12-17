@@ -4,7 +4,7 @@
 
 [三个进阶算例](showcase.md)附模型图、公式与可运行的 Notebook。按顺序阅读 [01 摩擦分离与四参数追峰](../demo/01_contact_peaks.ipynb)、[02 三自由度高刚度限位](../demo/02_stiff_stops.ipynb)和 [03 灵敏度与稳定边界](../demo/03_contact_stability.ipynb)。新计算写入本机 `demo/results/`。原有的[转子碰摩](../demo/rub_peaks.py)和[立方振子折点](../demo/branch_stability.py)仍可单独运行。
 
-算例 01 还提供[宽域寻峰](contact_wide.md)。运行 `python -m demo.contact_wide --jobs 4 --refine --no-show`，重算 91 个独立工况以及低预载双分离相位图。运行 `python -m demo.contact_boundary --no-show`，另求折点合并和分离次数变化的临界值。
+运行 `python -m demo.contact_peaks --jobs 4 --no-show` 可在固定的 5.3–12.4 rad/s 频窗内复算主图，四条参数切片共 97 个独立工况。另有[低频双分离专题](contact_wide.md)，仅在需要加宽频窗时运行 `python -m demo.contact_wide --jobs 4 --refine --no-show`。运行 `python -m demo.contact_boundary --no-show` 另求折点合并和分离次数变化的临界值。
 
 首次使用可先运行 [两自由度工作流](../demo/workflow.py)（`python -m demo.workflow --derivatives analytic`），同时查看原始支、参数组合与局部共振峰。微分的精度与耗时另见[标准算例](derivatives.md)。
 

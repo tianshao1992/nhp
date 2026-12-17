@@ -5,41 +5,22 @@ amplitude is only a seed. Do not impose a fixed number or ordering of peaks.
 """
 
 from argparse import ArgumentParser
-from concurrent.futures import ProcessPoolExecutor
-from contextlib import nullcontext
 from csv import DictReader
-from dataclasses import replace
 from pathlib import Path
 
 import numpy as np
 import torch
 from scipy.optimize import brentq
 
-from demo.contact_peaks import build, response, sweep
-from nhp import NewtonSolver, PeakSearch
-from nhp.contact_stability import contact_modes
-from nhp.forces.analytic.friction import prepare, state_durations
+from demo.contact_peaks import GRID, build, correct, peak_info, sweep_grid
+from demo.contact_peaks import scan as scan_window
+from nhp import NewtonSolver
 from nhp.peak_search import PeakNotFound
-from nhp.solver import SolverError
-from nhp.sweep import SweepLimit
 from nhp.tools import Display
 from nhp.tools.Experiment import result_dir
 from nhp.tools.Results import write_csv
 
 WINDOW = (3.0, 18.0)
-# fmt: off
-GRID = {
-    "kx": (2, 3, 5, 10, 15, 20, 25, 30, 35, 40, 50, 60,
-           70, 80, 90, 100, 105, 110, 115, 120, 130, 140, 150, 160),
-    "ky": (5, 10, 11, 12, 15, 20, 23, 24, 30, 35, 40, 45, 50, 60, 70, 80, 100, 120, 140, 160, 180),
-    "n0": (10, 20, 40, 60, 100, 150, 160, 180, 220, 260, 300, 340, 380,
-           450, 500, 600, 700, 730, 740, 800, 850, 900, 913, 920, 1000, 1200),
-    "mu": (0.02, 0.04, 0.05, 0.06, 0.08, 0.10, 0.12, 0.14, 0.16, 0.18, 0.20,
-           0.22, 0.26, 0.30, 0.34, 0.38, 0.45, 0.50, 0.60, 0.70, 0.80, 0.90, 1.00),
-}
-# fmt: on
-BASE = dict(kx=30, ky=40, n0=300, mu=0.3)
-FAILURES = (PeakNotFound, SolverError, torch.linalg.LinAlgError)
 
 
 def grazing_preload(ky=40):
@@ -47,134 +28,17 @@ def grazing_preload(ky=40):
     return 250 * ky / np.sqrt(80 + ky - 0.04)
 
 
-def peak_info(model, peak):
-    """Return the contact sequence and the leading growth rate when defined."""
-    q = peak.coefficients
-    normal = q.reshape(-1, 2, 2)[:, :, 1]
-    panels = state_durations(prepare(model.fn, q.numpy().reshape(-1, 2, 2), model.config.samples))
-    states = [name for name, _, _ in panels]
-    growth = None
-    if peak.kind != "stationary":
-        reason = "nonsmooth peak"
-    elif all(name == "elastic" for name in states):
-        reason = "permanently stuck slider"
-    else:
-        try:
-            modes, _, _ = contact_modes(model, peak.frequency, q)
-            growth = max(float(roots.real.max()) for roots, _ in modes)
-            reason = ""
-        except (ValueError, np.linalg.LinAlgError) as error:
-            reason = str(error)
-    return dict(
-        kind=peak.kind,
-        omega_rad_s=peak.frequency,
-        **response(model, q),
-        A2y=float(normal[2].norm()),
-        A3y=float(normal[3].norm()) if len(normal) > 3 else None,
-        windows=states.count("open"),
-        sequence="/".join(states),
-        growth=growth,
-        residual=peak.residual,
-        slope=peak.slope,
-        left=peak.left.slope,
-        right=peak.right.slope,
-        reason=reason,
+def scan(axis, value, *, arc=0.065, harmonics=10, derivatives="analytic"):
+    """可选的低频扩展 / Use the same search with a separate frequency interval."""
+    return scan_window(
+        axis, value, window=WINDOW, arc=arc, harmonics=harmonics, derivatives=derivatives
     )
 
 
-def correct(model, dof, w, q, step=0.002):
-    """Reuse every Fourier coefficient, including the mean and higher harmonics."""
-    seed = torch.nn.functional.pad(q, (0, model.size - q.numel()))
-    return PeakSearch(sweep(*WINDOW), dof=dof, step=step).solve(model, w, coefficients=seed)
-
-
-def find_peaks(model, states):
-    """按弧长找种子，拒绝跳支 / Verify peaks locally, rejecting distant corrections."""
-    amplitudes = np.array([q.reshape(-1, 2, 2)[1].norm(dim=0).numpy() for _, q, _ in states])
-    for dof, values in enumerate(amplitudes.T):
-        for i in np.flatnonzero((values[1:-1] >= values[:-2]) & (values[1:-1] > values[2:])) + 1:
-            w, q, _ = states[i]
-            adjacent = [states[i - 1], states[i + 1]]
-            dw = max(abs(a - w) for a, _, _ in adjacent)
-            dq = max(float((b - q).norm()) for _, b, _ in adjacent)
-            row = dict(dof="xy"[dof], index=i, seed=w)
-            reason = ""
-            for step in (0.002, 0.0002):
-                try:
-                    peak = correct(model, dof, w, q, step)
-                    if abs(peak.frequency - w) > 2 * dw or (peak.coefficients - q).norm() > 2 * dq:
-                        raise PeakNotFound("correction left the candidate neighbourhood")
-                    yield row | peak_info(model, peak), peak
-                    break
-                except FAILURES as error:
-                    reason = str(error)
-            else:
-                fields = (
-                    "omega_rad_s A1x A1y open_fraction A2y A3y windows sequence "
-                    "growth residual slope left right"
-                )
-                yield (
-                    row | dict(kind="unresolved", **dict.fromkeys(fields.split()), reason=reason),
-                    None,
-                )
-
-
-def scan(axis, value, *, arc=0.065, harmonics=10, derivatives="analytic"):
-    """One complete low-to-high sweep, retaining folds and unconfirmed maxima."""
-    if axis not in GRID or not (0 < arc < np.inf and 0 < value < np.inf) or harmonics < 2:
-        raise ValueError("select a contact parameter, positive value and arc, and H >= 2")
-    model = build(**{axis: value}, harmonics=harmonics, derivatives=derivatives)
-    states = []
-    for w, q, info in replace(sweep(*WINDOW), arc_len=arc).steps(model):
-        states.append((float(w), q, info.residual_norm))
-    path = [dict(omega_rad_s=w, **response(model, q), residual=r) for w, q, r in states]
-    return path, list(find_peaks(model, states))
-
-
-def _case(task):
-    axis, value, arc, harmonics, derivatives = task
-    torch.set_num_threads(1)
-    for step in (arc, arc / 2):
-        try:
-            path, candidates = scan(
-                axis, value, arc=step, harmonics=harmonics, derivatives=derivatives
-            )
-            return path, [row for row, _ in candidates], step, ""
-        except (SolverError, SweepLimit, torch.linalg.LinAlgError) as error:
-            reason = str(error)
-    return [], [], step, reason
-
-
 def calculate(output, *, jobs=1, arc=0.065, harmonics=10, derivatives="analytic"):
-    """四组单参数扫描，共用基准 / Run the baseline once, retaining failed cases."""
-    tasks = [
-        (key, v, arc, harmonics, derivatives)
-        for key, grid in GRID.items()
-        for v in grid
-        if key == "kx" or v != BASE[key]
-    ]
-    paths, peaks, summary = {}, [], []
-    with ProcessPoolExecutor(max_workers=jobs) if jobs > 1 else nullcontext() as pool:
-        results = pool.map(_case, tasks) if pool else map(_case, tasks)
-        for task, (path, rows, step, error) in zip(tasks, results, strict=True):
-            axis, value = task[:2]
-            case = dict(axis=axis, value=value)
-            paths[axis, value] = path
-            peaks.extend(case | row for row in rows)
-            turns = np.diff(np.sign(np.diff([r["omega_rad_s"] for r in path])))
-            summary.append(
-                case
-                | dict(
-                    H=harmonics,
-                    arc=step,
-                    points=len(path),
-                    folds=np.count_nonzero(turns),
-                    candidates=len(rows),
-                    unresolved=sum(r["kind"] == "unresolved" for r in rows),
-                    failure=error,
-                )
-            )
-            print(*summary[-1].values(), flush=True)
+    paths, peaks, summary = sweep_grid(
+        GRID, WINDOW, jobs=jobs, arc=arc, harmonics=harmonics, derivatives=derivatives
+    )
     write_csv(output / "summary.csv", summary)
     write_csv(output / "peaks.csv", peaks)
     write_csv(
@@ -239,14 +103,14 @@ def compare(reference, repeat):
     }
 
 
-def exchange(harmonics, seeds):
+def exchange(harmonics, seeds, *, window=WINDOW):
     """等高换峰 / Follow two distinct x peaks, solving A_low − A_high = 0."""
     pair = list(seeds)
 
     def difference(kx):
         model = build(kx=kx, harmonics=harmonics)
         for i, old in enumerate(pair):
-            pair[i] = correct(model, 0, old.frequency, old.coefficients)
+            pair[i] = correct(model, 0, old.frequency, old.coefficients, window=window)
         low, high = pair
         if not (low.frequency < 9.5 < high.frequency and low.kind == high.kind == "stationary"):
             raise PeakNotFound("lost a peak family during equal-height correction")
@@ -292,7 +156,13 @@ def refine():
                 peak = (
                     seed
                     if h == 10
-                    else correct(problem, "xy".index(row["dof"]), seed.frequency, seed.coefficients)
+                    else correct(
+                        problem,
+                        "xy".index(row["dof"]),
+                        seed.frequency,
+                        seed.coefficients,
+                        window=WINDOW,
+                    )
                 )
                 if abs(peak.frequency - seed.frequency) > 0.03:
                     raise PeakNotFound("refined peak changed frequency band")

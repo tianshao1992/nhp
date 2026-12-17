@@ -21,19 +21,17 @@ $$
 \end{aligned}
 $$
 
-![四列分别改变切向刚度、法向刚度、预载、摩擦系数。三行依次为切向主峰、切向次峰和法向峰](docs/figures/contact_peaks.png)
+![固定扫频范围，四列分别改变切向刚度、法向刚度、预载、摩擦系数。三行展示切向低频峰、高频峰及法向峰](docs/figures/contact_peaks.png)
 
-**看中间一排。** 法向共振改变了粘滑时刻，切向响应在主峰之外又出现一个局部峰。基准工况的法向峰在 **10.30709 rad/s**，切向次峰在 **10.46036 rad/s**，后者每周期分离 **41.46%**。只改变 $k_x$ 或 $\mu$ 时，法向频响重合，因为本模型中切向运动不反馈到法向。
+**固定扫频范围 5.3–12.4 rad/s，沿四个参数追峰。** 每列的五条彩线对应五档频响，蓝色为共同基准。深色线连接按 [Petrov（2006）](https://doi.org/10.1115/GT2006-90147) 指定谐波驻值条件校正的受迫峰。红色虚线标记小摩擦下额外出现的失稳峰。上下两条切向峰线按频带区分，避免峰高互换时跳支。
 
-彩线是独立扫频，深色线连接按 [Petrov（2006）](https://doi.org/10.1115/GT2006-90147) 指定谐波驻值条件校正的**受迫基频峰**。四个参数各取 17 档，三类峰共 204 条记录。两套微分都通过峰两侧复算，峰频最大绝对差约 $1.8\times10^{-15}$ rad/s。原图按时程位移峰值对照，两种指标的区别见 [Notebook 01](demo/01_contact_peaks.ipynb) · [扫频与追峰代码](demo/contact_peaks.py)。
+| 切向刚度 $k_x$ | 法向刚度 $k_y$ | 预载 $N_0$ | 摩擦系数 $\mu$ |
+|---|---|---|---|
+| 2–160，24 档 | 5–180，23 档 | 10–1200，28 档 | 0.02–1.00，25 档 |
 
-### 扩大扫频范围后，最高的峰还稳定吗？
+**为什么第二列需要反向延拓？** 当 $k_y=180$，从低频扫到上限时只到达低幅支。固定在 12.4 rad/s 增加刚度，从高幅解反向扫回同一频窗，才能看到 **12.15897 rad/s 的法向峰和 12.27273 rad/s 的切向峰**。图中两段曲线分别绘制。
 
-![两个切向峰互换高低，小摩擦时较高的局部峰失稳，低预载产生新峰，全周期接触也有次峰](docs/figures/contact_wide.png)
-
-将频率扩到 **3–18 rad/s**，在 91 个独立工况下沿频响支搜索两坐标的局部峰。$\mu=0.02$ 时，右上图的两个切向峰只差约 0.071 rad/s。较高的峰在 **10.2804 rad/s**，扰动增长。较低的峰在 **10.3511 rad/s**，扰动衰减。独立时域射击确认了这个差别。
-
-**预载降到 10 后，一个激励周期内可以分离两次。** 两段频带都落在原来的扫频下限 5.3 rad/s 以下。十阶手推和自动微分、弧长步长减半、二十阶独立重扫均找到 286 个局部峰。两套微分在十阶下的最大峰频差为 $1.82\times10^{-14}$ rad/s。查看[四参数峰值分布和双分离相位图](docs/contact_wide.md) · [宽域搜索代码](demo/contact_wide.py)。
+十阶解析微分和自动微分各完成 **97 个独立工况、289 个局部峰**，最大峰频差约 $1.42\times10^{-14}$ rad/s。原图按时程位移峰值对照，指标区别见 [Notebook 01](demo/01_contact_peaks.ipynb) · [扫频与追峰代码](demo/contact_peaks.py) · [独立专题，低预载双分离](docs/contact_wide.md)。
 
 ## 02　三自由度，三个刚度达 $10^{12}$ N/m 的限位
 
@@ -73,8 +71,7 @@ $$
 git clone https://github.com/tianshao1992/nhp.git
 cd nhp
 python -m pip install -e ".[demo,notebooks]"
-python -m demo.contact_peaks --no-show
-python -m demo.contact_wide --jobs 4 --refine --no-show
+python -m demo.contact_peaks --jobs 4 --no-show
 python -m demo.stiff_stops --refine --no-show
 python -m demo.contact_sensitivity --no-show
 python -m demo.contact_boundary --no-show

@@ -25,15 +25,11 @@ $$
 
 The dark lines connect **forced first-harmonic maxima** using the stationary criterion of [Petrov (2006)](https://doi.org/10.1115/GT2006-90147). The middle row shows a second tangential peak near the normal resonance. At baseline the normal peak occurs at 10.30709 rad/s. The local tangential peak follows at 10.46036 rad/s with 41.46% lift-off. Changing $k_x$ or $\mu$ leaves the normal response unchanged because coupling is one-way.
 
-Each backend ran nine distinct frequency responses and checked 204 peaks on both sides. The peak frequencies agree to within $1.8\times10^{-15}$ rad/s at order ten. The 2003 comparison uses waveform maxima, a different response metric. [Notebook 01](demo/01_contact_peaks.ipynb) · [Model and tracking](demo/contact_peaks.py)
+**The frequency interval stays at 5.3–12.4 rad/s.** The four parameter ranges are $k_x=2$–$160$, $k_y=5$–$180$, $N_0=10$–$1200$ and $\mu=0.02$–$1$. Each column shows five representative frequency responses. The dashed red curve follows the additional unstable tangential peak at low friction.
 
-### Which peak would a steady sweep miss?
+At $k_y=180$, the forward sweep reaches the upper frequency limit on the low-amplitude branch. Continuing stiffness at 12.4 rad/s and sweeping back from the high-amplitude solution recovers the normal peak at 12.15897 and the tangential peak at 12.27273 rad/s. Both derivative backends found **289 maxima in 97 independent cases**. The maximum frequency difference was $1.42\times10^{-14}$ rad/s at order ten.
 
-![Peak-height exchange, stability at low friction, a new low-preload peak and a peak without lift-off](docs/figures/contact_wide.png)
-
-Across 91 independent cases from 3 to 18 rad/s, the extended search found 286 first-harmonic maxima. At $\mu=0.02$, the larger of two nearby tangential peaks is **unstable** at 10.2804 rad/s. The smaller one at 10.3511 rad/s is stable. Independent time-domain shooting confirms the growth signs. At $N_0=10$, two bands below the original frequency window exhibit **two lift-offs per forcing cycle**.
-
-Run `python -m demo.contact_wide --jobs 4 --refine --no-show` for the [four parameter sweeps and phase maps](docs/contact_wide.md). [Search and verification](demo/contact_wide.py)
+[Notebook 01](demo/01_contact_peaks.ipynb) · [Model and tracking](demo/contact_peaks.py) · [Separate study of two lift-offs per cycle](docs/contact_wide.md)
 
 ## 02　Three masses, three stops and five responses at one frequency
 
@@ -67,7 +63,7 @@ Use Python 3.11 or later. Scripts write local figures and tables under `demo/res
 git clone https://github.com/tianshao1992/nhp.git
 cd nhp
 python -m pip install -e ".[demo,notebooks]"
-python -m demo.contact_peaks --no-show
+python -m demo.contact_peaks --jobs 4 --no-show
 python -m demo.stiff_stops --refine --no-show
 python -m demo.contact_sensitivity --no-show
 python -m demo.contact_boundary --no-show

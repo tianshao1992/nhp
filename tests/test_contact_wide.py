@@ -7,8 +7,8 @@ from unittest.mock import patch
 
 import numpy as np
 
-from demo.contact_peaks import build, sweep
-from demo.contact_wide import compare, correct, find_peaks, grazing_preload, peak_info
+from demo.contact_peaks import build, correct, find_peaks, peak_info, sweep
+from demo.contact_wide import WINDOW, compare, grazing_preload
 from nhp import PeakSearch
 from nhp.peak_search import PeakNotFound
 
@@ -22,7 +22,7 @@ class WidePeaks(unittest.TestCase):
     def test_different_stability_on_neighbouring_peaks(self):
         model = build(mu=0.02)
         path = interval(model, 10.1, 10.55)
-        rows = [r for r, _ in find_peaks(model, path) if r["dof"] == "x"]
+        rows = [r for r, _ in find_peaks(model, path, window=WINDOW) if r["dof"] == "x"]
         self.assertEqual(len(rows), 2)
         first, second = rows
         self.assertAlmostEqual(first["omega_rad_s"], 10.28039859, places=7)
@@ -34,12 +34,14 @@ class WidePeaks(unittest.TestCase):
     def test_two_open_windows_at_low_preload(self):
         model = build(n0=10)
         path = interval(model, 4.90, 5.08, arc=0.02)
-        ((row, seed),) = [(r, p) for r, p in find_peaks(model, path) if r["dof"] == "x"]
+        ((row, seed),) = [
+            (r, p) for r, p in find_peaks(model, path, window=WINDOW) if r["dof"] == "x"
+        ]
         self.assertEqual(row["windows"], 2)
         self.assertAlmostEqual(row["omega_rad_s"], 4.99792723, places=7)
         self.assertGreater(row["A2y"] / row["A1y"], 0.9)
         high = build(n0=10, harmonics=20)
-        other = peak_info(high, correct(high, 0, seed.frequency, seed.coefficients))
+        other = peak_info(high, correct(high, 0, seed.frequency, seed.coefficients, window=WINDOW))
         self.assertEqual(other["windows"], 2)
         self.assertAlmostEqual(other["omega_rad_s"], seed.frequency, delta=2e-5)
 
@@ -64,7 +66,7 @@ class WidePeaks(unittest.TestCase):
         self.assertAlmostEqual(peak.frequency, sqrt(42 - 0.08), places=9)
         self.assertIsNone(row["growth"])
         self.assertIn("stuck", row["reason"])
-        with patch("demo.contact_wide.correct", side_effect=PeakNotFound("no bracket")):
+        with patch("demo.contact_peaks.correct", side_effect=PeakNotFound("no bracket")):
             failed, peak = next(find_peaks(model, path))
         self.assertIsNone(peak)
         self.assertEqual(failed["kind"], "unresolved")
