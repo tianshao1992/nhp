@@ -6,57 +6,82 @@
 
 **Nonlinear Harmonic Balance in PyTorch**　[English](README.en.md) · [算例解析](docs/showcase.md) · [图解入门](docs/README.md) · [七个数值实验](docs/notebooks/README.md) · [Petrov 论文复算](examples/README.md)
 
-**同一个转速，转子可以有几种响应？求到的共振峰稳定吗？** `nhp` 用 PyTorch 求解多自由度系统的非线性周期振动。从 $M,C,K$、外载和非线性力出发，沿折返分支扫频，追踪受迫共振峰，计算灵敏度与稳定性。
+**同一个激励频率，为什么能同时得到两种稳定响应？** 在 Petrov 的摩擦接触模型里，10.3 rad/s 对应三条周期解。低幅支始终接触，高幅支有约 43% 的时间处于分离，夹在两者之间的第三条支会放大扰动。
 
-开发新力律时，**自动微分**让你直接对力的投影求导。批量扫参时，可切换到**手推解析微分**，复用同一套求解器。两条路径都能处理 Petrov 式的分段接触积分。[看七组精度与速度对照](docs/derivatives.md) · [三个算例的方程与验证](docs/showcase.md)
+`nhp` 从 $M,C,K$、激励和非线性力出发，用谐波平衡和伪弧长延拓追踪频响、共振峰与稳定边界。新力律可先用 **PyTorch 自动微分**，批量扫参可换成**手推解析微分**。两者共用平衡方程和求解器。[七组精度与速度对照](docs/derivatives.md) · [从零搭建一个模型](docs/README.md)
 
-## 01　二维转子碰摩，峰值降低时轨道反而失稳
+## 01　摩擦、接触与分离，为什么切向有两个峰？
 
-![改变不平衡量与摩擦系数时的转子频响、受迫峰线和稳定性转变](demo/results/reference/rub_peaks/figure.png)
+![单个质量的切法向运动、单边预压弹簧和 Jenkins 摩擦滑块](docs/figures/contact_model.png)
 
-深色虚线连接不同参数下的**受迫响应峰**。实心圆表示峰上轨道稳定，空心圆表示失稳。右图固定不平衡量 $U=80$ g·mm，将摩擦系数从 0.20 提高到 0.70，峰值半径由 **158.85 降至 121.02 μm**，但峰上轨道在 $\mu\approx0.375095$ 越过稳定边界。只看峰高会错过这个变化。
+[Petrov 与 Ewins（2003）图 8](examples/2003_friction_interface/README.md)的两个方向受同相激励。采用预载补偿，法向压力 $N$ 决定切向摩擦上限。粘着时滑块位置 $z$ 保持不变，滑移时 $T=\pm\mu N$，分离时 $T=N=0$。
 
-两套微分后端分别计算 9 条独立频响和 123 条峰记录。用同步圆轨道方程复核峰频，再用旋转坐标系变分方程复核 Hill 增长率。[代码](demo/rub_peaks.py) · [频响](demo/results/reference/rub_peaks/sweeps.csv) · [峰值和判稳](demo/results/reference/rub_peaks/peaks.csv)
+$$
+\begin{aligned}
+\ddot x+0.4\dot x+40x+T&=100\sin\omega t,\qquad T=k_x(x-z),\\
+\ddot y+0.4\dot y+80y+N-N_0&=100\sin\omega t,\qquad N=[N_0+k_y y]_+ .
+\end{aligned}
+$$
 
-## 02　三自由度、三个限位，刚度达到 $10^{12}$ N/m
+![四列分别改变切向刚度、法向刚度、预载、摩擦系数。三行依次为切向主峰、切向次峰和法向峰](docs/figures/contact_peaks.png)
 
-![三自由度系统四次折返，96 rad/s 处五个交点，右侧三段限位接触均在相邻采样点之间](demo/results/reference/stiff_stops/figure.png)
+**看中间一排。** 法向共振改变了粘滑时刻，切向响应在主峰之外又出现一个局部峰。基准工况的法向峰在 **10.30709 rad/s**，切向次峰在 **10.46036 rad/s**，后者每周期分离 **41.46%**。只改变 $k_x$ 或 $\mu$ 时，法向频响重合，因为本模型中切向运动不反馈到法向。
 
-沿同一条支从 40 扫到 130 rad/s，保留 **710 个点、四次折返**。在 96 rad/s 的截面上分别校正出五组解。右图放大第一质量块基频幅值最大的那组解。三段接触都落在相邻采样点之间，1,024 点等距采样给出的三个平均力全部为零，事件积分得到 **3.395、2.324、0.597 N**。
+彩线是独立扫频，深色线连接按 [Petrov（2006）](https://doi.org/10.1115/GT2006-90147) 指定谐波驻值条件校正的**受迫基频峰**。四个参数各取 17 档，三类峰共 204 条记录。两套微分都通过峰两侧复算，峰频最大绝对差约 $1.8\times10^{-15}$ rad/s。原图按时程位移峰值对照，两种指标的区别见 [Notebook 01](demo/01_contact_peaks.ipynb) · [扫频与追峰代码](demo/contact_peaks.py)。
 
-这里保持波形不变，只切换积分方式。再从较低刚度沿另一条路径复算这五组解。从五阶增至九阶后，最大解的第一质量块基频幅值降低约 5.1%。积分精度和谐波截断误差需要分开判断。[代码](demo/stiff_stops.py) · [频响](demo/results/reference/stiff_stops/sweeps.csv) · [三档刚度与两种截断复核](demo/results/reference/stiff_stops/checks.csv)
+## 02　三自由度，三个刚度达 $10^{12}$ N/m 的限位
 
-## 03　沿折返支追踪灵敏度和稳定边界
+![三质量链、耦合弹簧及各自的单侧限位](docs/figures/stiff_stops_model.png)
 
-![耦合立方振子的多值频响、刚度灵敏度及两条中性稳定折点轨迹](demo/results/reference/branch_stability/figure.png)
+每个质量只在越过自身间隙后承受接触力。取 $g=(1,0.65,0.45)^\mathsf{T}$ mm，$f_{n,i}=k_s[x_i-g_i]_+$。对同一条五阶频响支从 40 扫到 130 rad/s，经过四次折返，在 **96 rad/s** 截面校正出五个不同的解。
 
-三档激励下，实线稳定、虚线失稳。中图给出固定频率下相对位移基频幅值对立方刚度的灵敏度。靠近折点时，微小的刚度变化就可能显著改变响应。右图沿激励幅值追踪两条折点线，标出这条支上的三解区。
+![三自由度频响的五个交点和相邻网格点之间的接触脉冲](demo/results/reference/stiff_stops/figure.png)
 
-在 $F=0.175$、$\omega=2.22$ rad/s 处，三个周期解的最大增长率分别为 **−0.04260、+0.09274、−0.04020**。中间支失稳。时域变分与 Hill 计算的增长率最大绝对差为 $2.34\times10^{-8}$。[代码](demo/branch_stability.py) · [975 个灵敏度](demo/results/reference/branch_stability/branches.csv) · [62 个折点](demo/results/reference/branch_stability/folds.csv) · [同频三解复核](demo/results/reference/branch_stability/checks.csv)
+右图放大第一质量基频幅值最大的解。**同一条位移波形**上，1,024 个等距相位点漏掉全部三段接触，事件积分给出平均力 **3.395、2.324、0.597 N**。换一条延拓路径也能找回五个解。把截断从五阶加到九阶，最大解的第一质量基频幅值仍下降约 5.1%。[Notebook 02](demo/02_stiff_stops.ipynb) · [高刚度算例](demo/stiff_stops.py)
+
+## 03　回到摩擦模型，哪一支会失稳？
+
+![两自由度摩擦分离模型的多值频响、带记忆增长率和四参数灵敏度](docs/figures/contact_sensitivity.png)
+
+沿算例 01 的折返支，把 [2017 年的指数灵敏度](https://doi.org/10.1115/GT2017-64023)用于带滑块记忆的一周期变分。令 $P=2\pi/\omega$，单周期矩阵为 $\Phi$，最大增长率 $\sigma=\log\rho(\Phi)/P$。上排橙色虚线表示整条轨道失稳。灰色点划线展示直接使用周期切线时的偏差。
+
+| 10.3 rad/s 的十阶解 | 法向基频幅值 | 分离占比 | $\sigma$（s⁻¹） | $\partial\sigma/\partial k_y$ | 判定 |
+|---|---:|---:|---:|---:|---|
+| 低幅支 | 6.8931 | 0% | −0.20000 | 0 | 稳定 |
+| 中间支 | 15.6119 | 36.14% | +0.09406 | −0.02314 | 失稳 |
+| 高幅支 | 24.1758 | 43.01% | −0.13645 | +0.07528 | 稳定 |
+
+**增大法向刚度，对中间支和高幅支的局部影响相反。** 72 项导数与同支扰动重算的最大绝对差为 $9.81\times10^{-9}$。再做[独立时域射击](tests/test_contact_flow.py)，三组解共 12 个指数实部的最大绝对差从十阶的 $1.55\times10^{-4}$ 降至四十阶的 $2.36\times10^{-6}$ s⁻¹。
+
+![法向分离分支、三组目标增长率轨迹及预载和接触刚度平面上的折点间距](docs/figures/contact_boundary.png)
+
+按 [2018 年的目标增长率思路](https://doi.org/10.1115/GT2018-76545)，在 351 组预载与法向刚度下追踪两条法向边界。基准折点为 **10.259342 和 10.395811 rad/s**。两折点之间，失稳的中间支与稳定解共存。右图显示折点间距。双参数图只计算单次分离的法向正实乘子，未搜索倍周期、准周期或独立的切向边界。
+
+[Notebook 03](demo/03_contact_stability.ipynb) · [响应与指数灵敏度](demo/contact_sensitivity.py) · [双参数追踪](demo/contact_boundary.py) · [三例方程与核验](docs/showcase.md)
 
 ## 运行三个算例
 
-推荐 Python 3.11。在仓库根目录运行，结果写到 `demo/results/<算例名>/`。下面的 Python 片段只求一个碰摩峰，可以先用它对比两套微分后端。
+推荐 Python 3.11。在仓库根目录运行，脚本将数据和图写入 `demo/results/`。三个 Notebook 保留源代码，文档插图可以直接阅读。
 
 ```bash
 git clone https://github.com/tianshao1992/nhp.git
 cd nhp
 python -m pip install -e ".[demo,notebooks]"
-python -m demo.rub_peaks --no-show
+python -m demo.contact_peaks --no-show
 python -m demo.stiff_stops --refine --no-show
-python -m demo.branch_stability --no-show
+python -m demo.contact_sensitivity --no-show
+python -m demo.contact_boundary --no-show
 ```
+
+只算一个主峰，可以先试下面几行。`trace` 的频率初猜用来选定局部峰，两套后端的结果都约为 **6.991385 rad/s、8.716122**。
 
 ```python
-from demo.rub_peaks import SEARCH, rotor
+from demo.contact_peaks import trace
 
 for backend in ("analytic", "ad"):
-    problem = rotor(unbalance=80, mu=0.70, derivatives=backend)
-    peak = SEARCH.solve(problem, 200.0)
-    print(backend, f"{peak.frequency:.6f} rad/s", f"{peak.amplitude*1e6:.3f} μm")
+    peak = next(trace("mu", "x_main", backend, values=[0.30]))
+    print(backend, peak["omega_rad_s"], peak["A1x"])
 ```
-
-两个后端都给出 **200.088968 rad/s、121.022 μm**。初值 200 rad/s 用来选定局部峰。完整模型在 [`rotor`](demo/rub_peaks.py) 中组装。首次接触谐波平衡，可从[两自由度图解与最小代码](docs/README.md)开始。
 
 ## 从 Petrov 的解析推导到自动微分
 
@@ -115,11 +140,11 @@ $$
 | 同一频率下的多条响应支都稳定吗？ | `Stability`、Hill 谱 | [Duffing 同频三解](docs/notebooks/03_stability.ipynb)的中间支失稳，另用时域变分独立核验 |
 | 能否接入已有结构矩阵？ | [nhp.fem](nhp/fem/) | [ANSYS 与 Abaqus 矩阵导入](docs/fem.md)、自由度映射、降阶及教学矩阵对照 |
 
-**适用范围**　当前重点是多自由度和降阶系统。`PeakTrack` 处理光滑驻点，`PeakSearch` 要求频率可作局部坐标。事件合并或擦边时，经典导数可能不存在。带滑块历史的摩擦需要额外的状态变分，当前 Hill 接口不对它给出稳定性判定。
+**适用范围**　当前重点是多自由度和降阶系统。`PeakTrack` 处理光滑驻点，`PeakSearch` 要求频率可作局部坐标。事件合并或擦边时，经典导数可能不存在。带滑块历史的摩擦需要额外的状态变分，通用 Hill 接口会拒绝这类问题。算例 03 的[专用变分算法](nhp/contact_stability.py)要求对角结构矩阵、单向耦合且每周期发生滑移或分离。
 
 ## 下一步　叶片有限元
 
-目前可读入 [ANSYS 和 Abaqus 导出的矩阵](docs/fem.md)，也有[集中参数叶片模型](demo/1_blade_lumped.py)。下一阶段将接入真实叶片的矩阵、接触面自由度映射和激励，先核对线性模态，再验证降阶后的接触响应与峰线。**当前三组结果均来自低维模型。**
+目前可读入 [ANSYS 和 Abaqus 导出的矩阵](docs/fem.md)，也有[集中参数叶片模型](demo/1_blade_lumped.py)。[分阶段计划](docs/fem_plan.md)从一对叶冠接触节点开始，核对约束、预载和线性模态，用 Craig–Bampton 降阶保留接触坐标，再验证多接触、行波激励和稳定性。**当前三组结果均来自低维模型。**
 
 ## 与相关工作的联系
 
@@ -127,6 +152,8 @@ $$
 |---|---|---|
 | [Petrov 与 Ewins，2003](https://doi.org/10.1115/1.1539868) | 按接触状态解析投影力及其导数 | 保留解析公式，同时让 PyTorch 对包含可微端点和粘着历史的投影求导 |
 | [Petrov，2006](https://doi.org/10.1115/GT2006-90147) | 联立平衡与指定谐波驻值方程 | 增加波形峰、双侧尖峰检查与分段追踪，显式保留未确认的工况 |
+| [Petrov，2017](https://doi.org/10.1115/GT2017-64023) | 沿周期响应支求稳定指数的参数导数 | 对比频域周期切线与含滑块记忆的单周期矩阵，显式传播事件时长导数 |
+| [Petrov，2018](https://doi.org/10.1115/GT2018-76545) | 联立周期响应和给定增长率条件 | 在独立法向块上用分段解析流追踪中性边界和非零增长率曲线 |
 | [NLvib · Jenkins 元件](https://github.com/maltekrack/NLvib/blob/c7e90068784cf498a45542521a9a1489fd659420/SRC/HB_residual.m#L251-L292) | 在相位网格上递推滑块和切线，再做 FFT | 同一力元可切换采样或事件积分，便于定位窄接触窗误差 |
 | [tmdsimpy · 二维干摩擦](https://github.com/tmd-lab/tmdsimpy/blob/28a3ec711fda5e244441848a33663d74d6e7ed66/tmdsimpy/jax/nlforces/elastic_dry_fric_2d.py#L723-L798) | 在采样网格上更新摩擦历史，用 JAX `jacfwd` 求导 | 用 PyTorch 实现事件投影的自动微分，与同点手推切线及二阶方向导数核对 |
 | [hb-ad · 航空发动机算例](https://github.com/shuizidesu/hb-ad/blob/62e3fa1ff3982b414b80edca6315b1541ae5aa79/example_aero_engine.py#L127-L184) | 对时域残差做 `rfft`，用 PyTorch `jacrev` 求 Jacobian | 线性动刚度按阶组装，自动微分集中在非线性力投影，平衡支灵敏度通过隐式方程求解 |

@@ -18,10 +18,10 @@ dist/
 .DS_Store
 Thumbs.db
 
-# Only small, curated demo results belong to the documentation.
-# The full numerical results under examples/ remain versioned.
-/demo/results/*
-!/demo/results/reference/
+# Existing tracked baselines stay readable. Do not add generated files or new datasets.
+/demo/results/
+/examples/*/results/
+*.mat
 
 # Local reference manager crosswalk
 /examples/catalog.zotero.local.csv

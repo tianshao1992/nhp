@@ -1,0 +1,92 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1440 660" width="1440" height="660" role="img" aria-labelledby="title description">
+  <title id="title">Three masses with independent unilateral stops</title>
+  <desc id="description">A force of 1.5 sin(ωt) N drives mass 1. Each mass moves right, has its own grounded spring and damper, and can contact a fixed stop. Ground stiffnesses are 4000, 4000 and 8500 N/m. The two connecting springs have stiffnesses of 2000 and 2500 N/m.</desc>
+  <defs>
+    <style>
+      text {font-family:"Segoe UI","DejaVu Sans",sans-serif; text-anchor:middle; font-size:25px; fill:#17334b}
+      .wire {stroke:#304e64; stroke-width:3.5; fill:none; stroke-linejoin:round; stroke-linecap:round}
+      .stop {stroke:#db682c; stroke-width:4; fill:none; stroke-linecap:round; stroke-linejoin:round}
+      .title {font-size:21px; font-weight:700; letter-spacing:1.5px; text-anchor:start}
+      .left {text-anchor:start}
+      .mass {font-size:30px; font-weight:600; fill:white}
+      .blue {fill:#215daa}
+      .teal {fill:#007c77}
+      .orange {fill:#b5480c}
+      .axis {font-size:30px; font-weight:650}
+    </style>
+    <pattern id="hatch" width="10" height="10" patternUnits="userSpaceOnUse">
+      <path d="M-1 1 L1 -1 M0 10 L10 0 M9 11 L11 9" stroke="#8da2b2" stroke-width="2"/>
+    </pattern>
+    <path id="coil" d="M-60 0 L-54 -14 -42 14 -30 -14 -18 14 -6 -14 6 14 18 -14 30 14 42 -14 54 14 60 0"/>
+    <g id="stage">
+      <!-- Each spring–damper pair and stop is grounded independently. -->
+      <rect x="22" y="302" width="18" height="146" fill="url(#hatch)"/>
+      <g class="wire">
+        <path d="M40 302 V448 M40 332 H55 M175 332 H190"/>
+        <use href="#coil" x="115" y="332"/>
+        <path d="M40 401 H86 M138 383 H86 V419 H138 M110 389 V413 M110 401 H190"/>
+      </g>
+      <text x="116" y="457">c = 5.5</text>
+      <rect x="456" y="103" width="17" height="78" fill="url(#hatch)"/>
+      <path class="wire" d="M456 103 V181"/>
+      <g class="stop">
+        <path d="M335 118 V166 M335 142 H347 M443 142 H456"/>
+        <use href="#coil" transform="translate(395 142) scale(.8 1)"/>
+      </g>
+      <text x="399" y="112" class="orange" font-weight="600">kₛ</text>
+      <path d="M303 83 V114 M335 83 V114 M272 96 H366" stroke="#db682c" stroke-width="2"/>
+      <path fill="#db682c" d="M303 96 l-14 -7 v14 Z M335 96 l14 -7 v14 Z"/>
+    </g>
+    <g class="wire" id="coupling">
+      <path d="M303 244 H426.5 M546.5 244 H670"/>
+      <use href="#coil" x="486.5" y="244"/>
+    </g>
+  </defs>
+
+  <rect width="1440" height="660" fill="white"/>
+  <use href="#stage"/>
+  <use href="#stage" x="480"/>
+  <use href="#stage" x="960"/>
+  <text x="112" y="307">4 000</text>
+  <text x="592" y="307">4 000</text>
+  <text x="1072" y="307">8 500</text>
+  <use href="#coupling"/>
+  <use href="#coupling" x="480"/>
+  <text x="486.5" y="213">2 000</text>
+  <text x="966.5" y="213">2 500</text>
+
+  <rect x="190" y="108" width="113" height="330" rx="12" fill="#215daa"/>
+  <rect x="670" y="108" width="113" height="330" rx="12" fill="#008681"/>
+  <rect x="1150" y="108" width="113" height="330" rx="12" fill="#c8551b"/>
+  <text class="mass" x="246.5" y="254">m₁</text>
+  <text class="mass" x="726.5" y="254">m₂</text>
+  <text class="mass" x="1206.5" y="254">m₃</text>
+
+  <g class="wire">
+    <path d="M135 62 H241 M615 62 H721 M1095 62 H1201"/>
+  </g>
+  <path fill="#304e64" d="M248 62 l-19 -9 v18 Z M728 62 l-19 -9 v18 Z M1208 62 l-19 -9 v18 Z"/>
+  <text class="axis blue" x="106" y="71">x₁</text>
+  <text class="axis teal" x="586" y="71">x₂</text>
+  <text class="axis orange" x="1066" y="71">x₃</text>
+  <g font-weight="600">
+    <text class="orange" x="340" y="54">g₁ = 1.00 mm</text>
+    <text class="orange" x="820" y="54">g₂ = 0.65 mm</text>
+    <text class="orange" x="1300" y="54">g₃ = 0.45 mm</text>
+  </g>
+  <path stroke="#215daa" stroke-width="5" d="M35 244 H184"/>
+  <path class="blue" d="M190 244 l-20 -10 v20 Z"/>
+  <text class="blue" x="105" y="215" font-weight="600">1.5 sin(ωt) N</text>
+
+  <rect x="26" y="487" width="1388" height="150" fill="#f1f6fa" rx="13"/>
+  <path d="M460 507 V617 M929 507 V617" stroke="#c4d6e2" stroke-width="2"/>
+  <text class="title blue" x="58" y="525">MASS AND DAMPING</text>
+  <text class="left" x="58" y="570">m₁ = m₂ = m₃ = 1 kg</text>
+  <text class="left" x="58" y="609">c = 5.5 N·s/m per mass</text>
+  <text class="title teal" x="493" y="525">LINEAR SPRINGS  ·  N/m</text>
+  <text class="left" x="493" y="570">Ground and coupling stiffness</text>
+  <text class="left" x="493" y="609">K₂₂ = 4 000 + 2 000 + 2 500</text>
+  <text class="title orange" x="961" y="525">CONTACT RESTORING FORCE</text>
+  <text class="left" x="961" y="570">fᵢ = kₛ max(xᵢ − gᵢ, 0)</text>
+  <text class="left" x="961" y="609">kₛ = 10¹² N/m</text>
+</svg>

@@ -1,0 +1,103 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1440 685" width="1440" height="685" role="img" aria-labelledby="title description">
+  <title id="title">Two-coordinate friction oscillator with compensated normal preload</title>
+  <desc id="description">A unit mass moves right along x and down along y. Each direction has a grounded spring, viscous damper and sinusoidal excitation. A unilateral normal force sets the Coulomb limit of a Jenkins slider. Its preload is balanced at zero displacement.</desc>
+  <defs>
+    <style>
+      text {font-family:"Segoe UI","DejaVu Sans",sans-serif; text-anchor:middle; font-size:25px; fill:#17334b}
+      .wire {stroke:#304e64; stroke-width:3.5; fill:none; stroke-linejoin:round; stroke-linecap:round}
+      .stop {stroke:#db682c; stroke-width:4; fill:none; stroke-linecap:round; stroke-linejoin:round}
+      .title {font-size:21px; font-weight:700; letter-spacing:1.5px; text-anchor:start}
+      .left {text-anchor:start}
+      .mass {font-size:30px; font-weight:600; fill:white}
+      .blue {fill:#215daa}
+      .teal {fill:#007c77}
+      .orange {fill:#b5480c}
+      .axis {font-size:30px; font-weight:650}
+    </style>
+    <pattern id="hatch" width="10" height="10" patternUnits="userSpaceOnUse">
+      <path d="M-1 1 L1 -1 M0 10 L10 0 M9 11 L11 9" stroke="#8da2b2" stroke-width="2"/>
+    </pattern>
+    <path id="coil" d="M-60 0 L-54 -14 -42 14 -30 -14 -18 14 -6 -14 6 14 18 -14 30 14 42 -14 54 14 60 0"/>
+    <g id="spring" class="wire">
+      <path d="M-90 0 H-60 M60 0 H90"/>
+      <use href="#coil"/>
+    </g>
+    <g id="damper" class="wire">
+      <path d="M-90 0 H-32 M30 -19 H-32 V19 H30 M-6 -13 V13 M-6 0 H90"/>
+    </g>
+    <g id="wall">
+      <rect width="18" height="312" x="-18" y="-156" fill="url(#hatch)"/>
+      <path class="wire" d="M0 -156 V156"/>
+    </g>
+  </defs>
+
+  <rect width="1440" height="685" fill="white"/>
+  <!-- The same translating body has independent grounded x and y stiffnesses. -->
+  <use href="#wall" transform="translate(395 41) rotate(90)"/>
+  <use href="#spring" transform="translate(310 131) rotate(90)"/>
+  <use href="#damper" transform="translate(486 131) rotate(90)"/>
+  <text x="241" y="138">80</text>
+  <text x="553" y="138">0.4</text>
+  <rect width="18" height="152" x="42" y="246" fill="url(#hatch)"/>
+  <path class="wire" d="M60 246 V398"/>
+  <use href="#spring" x="150" y="271"/>
+  <use href="#damper" x="150" y="371"/>
+  <text x="150" y="235">40</text>
+  <text x="150" y="425">0.4</text>
+  <rect x="240" y="221" width="312" height="200" rx="13" fill="#215daa"/>
+  <text class="mass" x="396" y="308">m = 1</text>
+  <text x="396" y="351" style="fill:white;font-size:23px">Two translations</text>
+
+  <!-- Positive y increases normal compression. -->
+  <path d="M573 269 H738" stroke="#215daa" stroke-width="5"/>
+  <path class="blue" d="M746 269 l-20 -10 v20 Z"/>
+  <text x="660" y="242" class="blue" font-weight="600">x · Tangential</text>
+  <path d="M591 297 V413" stroke="#008681" stroke-width="5"/>
+  <path class="teal" d="M591 424 l-10 -20 h20 Z"/>
+  <text x="678" y="364" class="teal" font-weight="600">y · Normal</text>
+
+  <!-- Tangential and normal elements share the normal reaction N. -->
+  <g fill="none" stroke="#008681" stroke-linecap="round" stroke-linejoin="round" stroke-width="4">
+    <path d="M310 421 V461 M310 581 V622"/>
+    <use href="#coil" transform="translate(310 521) rotate(90)"/>
+  </g>
+  <rect width="172" height="18" x="224" y="622" fill="url(#hatch)"/>
+  <path d="M224 622 H396" class="wire"/>
+  <text x="139" y="501" class="teal" font-weight="600">Normal contact</text>
+  <text x="139" y="539">k<tspan dy="6" font-size="18">y</tspan><tspan dy="-6"> = 40</tspan></text>
+  <text x="139" y="578">N₀ = 300</text>
+
+  <path class="wire" d="M442 421 V545 H459"/>
+  <g class="stop">
+    <path d="M459 545 H474 M594 545 H608"/>
+    <use href="#coil" x="534" y="545"/>
+  </g>
+  <text x="534" y="513" class="orange" font-weight="600">kₓ = 30</text>
+  <rect x="608" y="515" width="107" height="61" rx="4" fill="#fbe9de" stroke="#c8551b" stroke-width="3"/>
+  <text class="orange" x="661.5" y="554">μ = 0.3</text>
+  <rect x="573" y="578" width="178" height="18" fill="url(#hatch)"/>
+  <path class="wire" d="M573 578 H751"/>
+  <path d="M617 488 H693" stroke="#db682c" stroke-width="4"/>
+  <path fill="#db682c" d="M704 488 l-19 -9 v18 Z"/>
+  <text class="orange" x="661" y="472" font-weight="600">z</text>
+  <text x="602" y="644" class="orange" font-weight="600">Jenkins slider</text>
+
+  <rect x="793" y="24" width="620" height="636" rx="14" fill="#f1f6fa"/>
+  <text class="title blue" x="830" y="71">IN-PHASE EXCITATION</text>
+  <text class="left" x="830" y="116">Fₓ = F<tspan dy="6" font-size="18">y</tspan><tspan dy="-6"> = 100 sin(ωt)</tspan></text>
+  <text class="left" x="830" y="162">M = I<tspan dx="39">C = 0.4 I</tspan><tspan dx="39">K = diag(40, 80)</tspan></text>
+  <path d="M830 193 H1376 M830 389 H1376" stroke="#c4d6e2" stroke-width="2"/>
+  <text class="title teal" x="830" y="237">NORMAL LOAD AND PRELOAD</text>
+  <text class="left" x="830" y="284">N = max(300 + 40 y, 0)</text>
+  <text class="left" x="830" y="333">Restoring terms<tspan dx="25">(T, N − 300)</tspan></text>
+  <text class="title orange" x="830" y="432">TANGENTIAL CONTACT</text>
+  <text class="left" x="830" y="480">T = 30 (x − z)<tspan dx="46">|T| ≤ 0.3 N</tspan></text>
+  <g font-weight="600">
+    <text class="left blue" x="830" y="535">Stick</text>
+    <text class="left orange" x="830" y="577">Slip</text>
+    <text class="left teal" x="830" y="619">Separation</text>
+  </g>
+  <text class="left" x="1041" y="535">z stays fixed</text>
+  <text class="left" x="1041" y="577">T = ±0.3 N</text>
+  <text class="left" x="1041" y="619">N = T = 0</text>
+</svg>

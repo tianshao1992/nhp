@@ -420,3 +420,54 @@ def prepare(force, pairs, samples):
     if not np.isfinite(pairs).all():
         raise ValueError("friction coefficients must be finite")
     return _FrictionProjection(force, pairs)
+
+
+def state_durations(projection):
+    """Intervals (state, Δθ, gradient) in cyclic order for a two-axis Jenkins contact.
+
+    Gradient columns follow [q, kx, ky, n0, mu]. A release from slip has
+    a moving endpoint even though its boundary term cancels in the force
+    projection. Its defining equation is the extremum of the slip bound.
+    粘着跨越零相位时合并首尾两段，避免把相位零点误认为滑块复位。
+    """
+    if len(projection._blocks) != 2:
+        raise ValueError("requires coupled normal and tangential motion")
+    shear, normal = projection._blocks
+    phase = _FrictionDerivatives(projection, projection.zero).phase
+    intervals = []
+    for index, (group, _) in enumerate(normal):
+        panels = [s for s, _ in shear if group.left.value <= s.left.value < group.right.value]
+        edges = []
+        for p in panels:
+            start = p.left
+            if p.law == "elastic" and start.guard is None and start.value != 0:
+                # ∂θ(±μ N − kx x) = 0 at the transition from slip to stick.
+                start = p.offset.samples[0][2]
+                if start.order != 1 or abs(start.value - p.left.value) > 1e-9:
+                    raise ValueError("degenerate slip release")
+            edges.append(phase(start)[0])
+        # 零相位入滑时，末端也随同一事件移动。The normal panel alone has a fixed cut.
+        edges.append(phase(panels[-1].right)[0])
+        # 若正好在相位零点释放，区间首尾是同一个移动的极值点。
+        # A release at the phase cut moves both copies of the same event.
+        if group.left.guard is None and panels[0].law == "elastic" and panels[-1].law != "elastic":
+            start = panels[0].offset.samples[0][2]
+            if start.order != 1 or abs(start.value - tau) > 1e-9:
+                raise ValueError("degenerate slip release at the period boundary")
+            edges[0] = edges[-1] = phase(start)[0]
+        for i, panel in enumerate(panels):
+            intervals.append(
+                (panel.law, panel.right.value - panel.left.value, edges[i + 1] - edges[i])
+            )
+        next_group = normal[(index + 1) % len(normal)][0]
+        opening = next_group.left.value - group.right.value
+        if index == len(normal) - 1:
+            opening += tau
+        if opening > 1e-12:
+            intervals.append(("open", opening, phase(next_group.left)[0] - phase(group.right)[0]))
+    if not intervals:
+        return [("open", tau, projection.zero.copy())]
+    if len(intervals) > 1 and intervals[0][0] == intervals[-1][0]:
+        name, length, gradient = intervals.pop()
+        intervals[0] = (name, length + intervals[0][1], gradient + intervals[0][2])
+    return intervals

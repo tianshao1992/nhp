@@ -4,55 +4,76 @@
 
 [中文](README.md) · [Documentation](docs/README.md) · [Numerical experiments](docs/notebooks/README.md) · [Petrov studies](examples/README.md)
 
-**A lower resonance peak can be unstable.** `nhp` follows forced responses through folds, tracks their peaks and computes sensitivities and stability. Define the mass, damping and stiffness matrices, the load and the nonlinear force. Switch between hand-derived tangents and PyTorch autograd without changing the model or the continuation solver.
+**Two stable vibrations at the same frequency.** At 10.3 rad/s, one solution stays in contact for the entire cycle. A second stable orbit separates for 43% of the cycle. Between them lies a third, unstable orbit. All three satisfy the same forced equations.
 
-## 01　Rotor rub and peak stability
+`nhp` follows periodic solutions through folds, tracks forced peaks and computes sensitivities and stability. Choose PyTorch autograd for a new force law or hand-derived derivatives for repeated solves. Both backends share the harmonic balance residual, event geometry and continuation solver.
 
-![Forced responses and peak loci under changes in unbalance and friction](demo/results/reference/rub_peaks/figure.png)
+## 01　Friction with lift-off and three forced peak loci
 
-At $U=80$ g·mm, increasing friction from 0.20 to 0.70 reduces the peak radius from **158.85 to 121.02 μm**. The orbit at the peak loses stability near $\mu=0.375095$. Filled circles mark stable peaks and open circles mark unstable peaks. The dashed paths connect forced maxima as a parameter varies.
+![Two coordinates, unilateral normal contact and a tangential Jenkins slider](docs/figures/contact_model.png)
 
-Both backends computed 1,457 points along nine distinct sweeps and 123 peak records. The synchronous circular solution checks the peak locations. A rotating-frame variational equation checks the Hill growth rates. [Model and solver](demo/rub_peaks.py) · [Peak records](demo/results/reference/rub_peaks/peaks.csv)
+The model follows [Petrov and Ewins (2003), Fig. 8](examples/2003_friction_interface/README.md). We balance the static preload at zero displacement. During stick, the slider position $z$ is fixed. During slip, $T=\pm\mu N$. Both physical forces vanish during separation.
+
+$$
+\begin{aligned}
+\ddot x+0.4\dot x+40x+T &=100\sin\omega t,\qquad T=k_x(x-z),\\
+\ddot y+0.4\dot y+80y+N-N_0 &=100\sin\omega t,\qquad N=[N_0+k_y y]_+ .
+\end{aligned}
+$$
+
+![Frequency responses and forced first-harmonic maxima under four independent parameter sweeps](docs/figures/contact_peaks.png)
+
+The dark lines connect **forced first-harmonic maxima** using the stationary criterion of [Petrov (2006)](https://doi.org/10.1115/GT2006-90147). The middle row shows a second tangential peak near the normal resonance. At baseline the normal peak occurs at 10.30709 rad/s. The local tangential peak follows at 10.46036 rad/s with 41.46% lift-off. Changing $k_x$ or $\mu$ leaves the normal response unchanged because coupling is one-way.
+
+Each backend ran nine distinct frequency responses and checked 204 peaks on both sides. The peak frequencies agree to within $1.8\times10^{-15}$ rad/s at order ten. The 2003 comparison uses waveform maxima, a different response metric. [Notebook 01](demo/01_contact_peaks.ipynb) · [Model and tracking](demo/contact_peaks.py)
 
 ## 02　Three masses, three stops and five responses at one frequency
 
-![Five solutions at 96 rad/s and three contact pulses missed by the phase grid](demo/results/reference/stiff_stops/figure.png)
+![Spring chain with a different gap at each stop](docs/figures/stiff_stops_model.png)
 
-At a stop stiffness of $10^{12}$ N/m, the five-harmonic branch turns four times between 40 and 130 rad/s. At 96 rad/s, five corrected solutions lie on this branch. For the solution with the largest first-mass fundamental amplitude, all three contacts fall **between** uniform samples. On the same waveform, 1,024 samples return zero mean force at all three stops. Event integration gives **3.395, 2.324 and 0.597 N**.
+Each stop contributes $f_{n,i}=k_s[x_i-g_i]_+$ with $k_s=10^{12}$ N/m. The five-harmonic branch turns four times between 40 and 130 rad/s. At 96 rad/s the same branch yields five corrected solutions.
 
-An independent continuation path reaches these solutions by increasing stiffness. Increasing the order from five to nine reduces the largest first-mass fundamental amplitude at this section by 5.1%. [Reproduce](demo/stiff_stops.py) · [Frequency responses](demo/results/reference/stiff_stops/sweeps.csv) · [Projection and derivative checks](demo/results/reference/stiff_stops/checks.csv)
+![Five solutions and three contact pulses missed by a uniform phase grid](demo/results/reference/stiff_stops/figure.png)
 
-## 03　Sensitivity and stability through folds
+On the orbit with the largest first-mass fundamental, 1,024 samples miss all three contacts. Event integration on the same waveform gives mean forces of **3.395, 2.324 and 0.597 N**. A second continuation path recovers the five solutions. Increasing the order from five to nine changes the largest first-mass fundamental by −5.1%. [Notebook 02](demo/02_stiff_stops.ipynb) · [Reproduce](demo/stiff_stops.py)
 
-![Three forced-response branches, stiffness sensitivities and two fold loci](demo/results/reference/branch_stability/figure.png)
+## 03　Sensitivity and stability of the same frictional contact
 
-Solid curves are stable and dashed curves unstable. The middle panel tracks the fixed-frequency sensitivity of relative amplitude to cubic stiffness. The right panel follows two folds as the drive varies. Together they bound the three-solution region on this branch.
+![Folded responses, normal and tangential growth rates and sensitivities to four contact parameters](docs/figures/contact_sensitivity.png)
 
-For $F=0.175$ and $\omega=2.22$ rad/s the three growth rates are **−0.04260, +0.09274 and −0.04020**. Time-domain variational integration agrees with Hill analysis to within $2.34\times10^{-8}$ at these states. [Model](demo/branch_stability.py) · [62 fold points](demo/results/reference/branch_stability/folds.csv) · [Independent checks](demo/results/reference/branch_stability/checks.csv)
+Applying [Petrov's 2017 sensitivity approach](https://doi.org/10.1115/GT2017-64023) to the first model requires propagating the slider's memory. We differentiate the switching times and the one-period map $\Phi$. The leading growth rate is $\sigma=\log\rho(\Phi)/P$ with period $P=2\pi/\omega$.
+
+At 10.3 rad/s the three growth rates are **−0.20000, +0.09406 and −0.13645 s⁻¹**. Increasing $k_y$ locally decreases the middle branch's growth rate but increases the upper branch's rate. Across 72 derivative checks the largest absolute discrepancy against centered re-solves was $9.81\times10^{-9}$. Against [independent time-domain shooting](tests/test_contact_flow.py), the largest error in the twelve exponent real parts dropped from $1.55\times10^{-4}$ at order ten to $2.36\times10^{-6}$ s⁻¹ at order forty.
+
+![Separated normal response, target growth contours and spacing between normal folds](docs/figures/contact_boundary.png)
+
+Using the [2018 target-growth criterion](https://doi.org/10.1115/GT2018-76545), we follow two normal boundaries over 351 preload and stiffness pairs. At baseline the folds lie at **10.259342 and 10.395811 rad/s**. The unstable middle branch coexists with stable responses in this interval. This map covers positive real normal multipliers and a single separation window. Tangential boundaries, period doubling and complex crossings are outside the map.
+
+[Notebook 03](demo/03_contact_stability.ipynb) · [Sensitivities](demo/contact_sensitivity.py) · [Boundary tracking](demo/contact_boundary.py) · [Methods and checks](docs/showcase.md)
 
 ## Run the examples
 
-Use Python 3.11 or later. Figures and tables go to `demo/results/<case>/`. The Python snippet below runs just one rub peak with each derivative backend.
+Use Python 3.11 or later. Scripts write local figures and tables under `demo/results/`. The three source notebooks have no saved outputs.
 
 ```bash
 git clone https://github.com/tianshao1992/nhp.git
 cd nhp
 python -m pip install -e ".[demo,notebooks]"
-python -m demo.rub_peaks --no-show
+python -m demo.contact_peaks --no-show
 python -m demo.stiff_stops --refine --no-show
-python -m demo.branch_stability --no-show
+python -m demo.contact_sensitivity --no-show
+python -m demo.contact_boundary --no-show
 ```
+
+For a quick comparison, solve the first tangential peak with both derivative backends. Both give approximately 6.991385 rad/s and 8.716122.
 
 ```python
-from demo.rub_peaks import SEARCH, rotor
+from demo.contact_peaks import trace
 
 for backend in ("analytic", "ad"):
-    problem = rotor(unbalance=80, mu=0.70, derivatives=backend)
-    peak = SEARCH.solve(problem, 200.0)
-    print(backend, f"{peak.frequency:.6f} rad/s", f"{peak.amplitude*1e6:.3f} μm")
+    peak = next(trace("mu", "x_main", backend, values=[0.30]))
+    print(backend, peak["omega_rad_s"], peak["A1x"])
 ```
-
-Both calls return **200.088968 rad/s and 121.022 μm**. The frequency guess selects the local peak of interest. See the [model assembly](demo/rub_peaks.py) and [validation details](docs/showcase.md).
 
 ## Separate integration error from derivative error
 
@@ -95,7 +116,7 @@ Newton iteration counts matched in every pair. The analytic path was faster for 
 
 ## Planned blade finite element study
 
-The [matrix interface](docs/fem.md) reads ANSYS and Abaqus exports. A [lumped blade model](demo/1_blade_lumped.py) is available. A full blade FE example still requires matrices, contact mappings, loading and validation against linear modes and reduced responses. All three examples above use low-dimensional models.
+The [matrix interface](docs/fem.md) reads ANSYS and Abaqus exports. A [lumped blade model](demo/1_blade_lumped.py) is available. The [development plan](docs/fem_plan.md) starts with a single interface pair, checks the linear working point and preserves contact coordinates through Craig–Bampton reduction. Full blade validation requires engineering matrices and interface data. All three examples above use low-dimensional models.
 
 ## Petrov studies and related implementations
 

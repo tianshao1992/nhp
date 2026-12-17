@@ -1,50 +1,59 @@
 # 三个进阶算例，怎样判断一条曲线可靠
 
-[主页](../README.md) · [微分与计时](derivatives.md) · [求解器算法](algorithms.md) · [结果快照](../demo/results/reference/README.md)
+[主页](../README.md) · [微分与计时](derivatives.md) · [求解器算法](algorithms.md) · [叶盘有限元计划](fem_plan.md)
 
-下面是本库的教学算例。图中每条频响按延拓顺序连接，不能先按频率排序。Petrov 原文模型及其复算范围另见[论文目录](../examples/README.md)。
+先看同一份摩擦接触模型的峰，再回到这条支上做稳定性分析。中间用三质量链单独检查积分误差。所有频响按弧长延拓顺序连接，折返时保留同一频率下的不同解。
 
-| 要检查的量 | 计算方法 | 交叉核验 |
+| 逐步运行 | 检查的问题 | 独立核验 |
 |---|---|---|
-| 碰摩峰频、峰上稳定性 | `PeakSearch.trace`、Hill 谱 | 同步圆轨道方程与旋转系变分 |
-| 短接触的平均力、同频多解 | 分段 Fourier 积分和伪弧长 | 同一波形的 Gauss 积分、反向扫频后增刚度 |
-| 刚度灵敏度、稳定边界 | 隐式求导与折点方程 | 双侧扰动重算与时域周期变分 |
+| [01 摩擦分离与峰线](../demo/01_contact_peaks.ipynb) | 切向和法向峰是否出现在同一频率 | 峰两侧重算、手推与 AD、截断加阶 |
+| [02 三个高刚度限位](../demo/02_stiff_stops.ipynb) | 采样能否看见接触 | 平移相位网格、分段 Gauss 积分、反向扫频增刚度 |
+| [03 响应与稳定边界](../demo/03_contact_stability.ipynb) | 同一参数变化对三支有什么影响 | 中心差分、时域射击、分段流与直接积分 |
 
-## 1　碰摩峰值和失稳为什么能同时出现
+## 1　切向主峰之外，还有一个分离区局部峰
 
-![频响、峰值轨迹和临界摩擦系数](../demo/results/reference/rub_peaks/figure.png)
+![两个平移坐标、法向单侧弹簧和切向滑块](figures/contact_model.png)
 
-[二维转子](../demo/rub_peaks.py)的两个方向质量均为 2 kg，阻尼为 80 N·s/m，线性刚度为 60,000 N/m。间隙 $g=100$ μm，定子接触刚度 $k_c=80{,}000$ N/m。不平衡量 $U$ 输入单位为 g·mm，乘 $10^{-6}$ 转为 kg·m。旋转激励为 $U\omega^2[\cos\theta,\sin\theta]^T$。
-
-各向同性、固定摩擦方向下，同步圆轨道可写作 $x+iy=Z e^{i\theta}$，$R=|Z|$。将径向接触力与切向摩擦力写成复数，得到独立的标量验证式
+[模型装配](../demo/contact_peaks.py)采用 [Petrov 与 Ewins，2003，图 8](../examples/2003_friction_interface/README.md) 的结构参数。取 $x$ 向右、$y$ 向下为正，两个方向施加同相激励。切向力记为 $T$，压力为 $N$，$[u]_+=\max(u,0)$。
 
 $$
-D=K-M\omega^2+iC\omega+k_c(1+i\mu)[1-g/R]_+,\qquad R|D|=U\omega^2.
+\begin{aligned}
+\ddot x+0.4\dot x+40x+T &=100\sin\omega t,\\
+\ddot y+0.4\dot y+80y+N-N_0 &=100\sin\omega t,\\
+N&=[N_0+k_y y]_+,\quad T=k_x(x-z),\quad |T|\le\mu N.
+\end{aligned}
 $$
 
-在正则峰处 $R_\omega=0$，故可固定 $R$ 对 $|D|^2/\omega^4$ 求频率偏导。令 $a=K+k_c(1-g/R)$、$b=\mu k_c(1-g/R)$，全周接触时有
+这里按静平衡点补偿预载，等价于在式 (36) 的法向右端加入 $N_0$。这是假设，保留[印刷式与补偿式的对照](../examples/2003_friction_interface/README.md)。粘着时固定滑块位置 $z$，滑移时 $T=\pm\mu N$。分离时实际接触力清零，法向方程中仍保留补偿项。重新接触以零切力开始。
+
+**先确定要求哪一种峰。** 对照图 8 用时程最大绝对位移，切向和法向主峰频率为 6.97957 和 10.30732 rad/s，论文给出 6.98 和 10.31。下面按 [Petrov 2006](../examples/2006_direct_resonance/README.md) 的指定谐波条件追踪**基频幅值**。两种指标的极值点可以不同。四参数峰线、后面的灵敏度和边界均为本库在 2003 模型上的扩展。
+
+令 $P$ 选出某坐标的一阶余弦和正弦系数，$A_1=\|Pq\|_2$。在频率可作局部坐标处，给定参数 $p$，逐次求
 
 $$
-(2Ma-C^2)\omega^2-3Cb\omega-2(a^2+b^2)=0.
+R(q,\omega,p)=0,\quad J=R_q,\quad Jq_\omega=-R_\omega,\quad
+\frac{d(A_1^2/2)}{d\omega}=(Pq)^\top Pq_\omega=0.
 $$
 
-函数 `circular_peak` 消去频率，独立求出半径。`PeakSearch` 从谐波平衡方程求驻点，并在两侧相隔 0.05 rad/s 的位置重新求解。这里基频幅值等于圆轨道半径。虚线是改变外载或摩擦系数得到的受迫峰轨迹，区别于自由振动的骨干曲线。
+[PeakSearch](../nhp/peak_search.py) 对斜率变号区间用 Brent 法求根，试探频率上重解平衡。随后从中心解出发，分别用 $10^{-4}$、$10^{-5}$ rad/s 的间距重求两侧轨道。检验左升右降、幅值较低、系数向中心靠拢。导数跳跃的候选单列。追峰失败时回到局部弧长扫频并重新校正，大跳步通过参数二分再核验，无法确认连续性就断开峰线。
 
-```python
-from demo.rub_peaks import SEARCH, rotor, rotating_growth
+![三种基频峰随切向刚度、法向刚度、预载和摩擦系数的变化](figures/contact_peaks.png)
 
-model = rotor(80, 0.70, derivatives="ad")
-p = SEARCH.solve(model, 200)
-print(p.frequency, p.amplitude * 1e6, rotating_growth(p.frequency, p.amplitude, 0.70))
-```
+每列只改一个参数。$k_x$ 从 20 到 40，$k_y$ 从 30 到 50，$N_0$ 从 220 到 380，$\mu$ 从 0.22 到 0.38。各取 17 个等距点，中心共享 $(30,40,300,0.3)$。彩线为端点和中心工况的频响，深色线连接受迫峰。计算保留外力和阻尼，故峰线有别于保守系统的自由振动骨干线。
 
-输出约为 200.088968 rad/s、121.022034 μm、$+14.49404$ s⁻¹。峰的左右幅值都低于峰值，轨道受扰动后却会发散。稳定性由变分方程判定。在随转坐标中，令 $J$ 表示平面内正转 90°，用 $\partial_t+\omega J$ 代替时间微分。全周碰摩的接触切线为 $k_c(I+\mu J)\operatorname{diag}(1,1-g/R)$，可直接对四维状态矩阵求特征值。这个校验依赖同步圆轨道假设。
+| 基准目标 | 峰频（rad/s） | 基频幅值 | 分离占比 |
+|---|---:|---:|---:|
+| 切向主峰 | 6.991385 | 8.716122 | 0% |
+| 法向主峰 | 10.307089 | 24.193005 | 43.02% |
+| 切向次峰 | 10.460363 | 2.237946 | 41.46% |
 
-- [扫频](../demo/results/reference/rub_peaks/sweeps.csv)采用 $H=3$、64 个相位点，两个面板共用一个参考工况，合计 9 条独立曲线、1,457 点。`Rub` 用采样投影，轨道半径恒定，没有短时开闭。
-- [峰表](../demo/results/reference/rub_peaks/peaks.csv)含 71 条不平衡量扫描记录、52 条摩擦系数扫描记录，交点在两条路径分别记录。临界 $\mu=0.375094842$ 来自旋转系增长率的零点，再由 Hill 谱核查。标记只判定峰上轨道。
-- 分别用 `analytic` 与 `ad` 复算，峰频最大绝对差 $8.53\times10^{-14}$ rad/s。主页的 4,096 点[计时算例](derivatives.md)使用不同截断和采样数，耗时不能套用到本图。
+因为 $y$ 单独决定压力，改变 $k_x$ 和 $\mu$ 时法向频响重合。反过来，法向刚度增加会改变压力时程、分离时长与滑移边界。中排第二列的切向次峰从 10.257 移到 10.650 rad/s，幅值从 2.546 降至 2.010。
+
+两套后端分别计算 9 条频响、1,791 个延拓点、204 条峰记录。每条频响有两次折返。两套结果按参数、峰类别与连续段配对，峰频最大绝对差 $1.78\times10^{-15}$ rad/s。[峰值测试](../tests/test_contact_peaks.py)另把次峰从十阶加到二十阶，检验频率、幅值和分离时间。两套导数共用事件几何，仍需逐项检查积分和截断。
 
 ## 2　三个高刚度限位如何产生五组解
+
+![三质量、耦合弹簧、阻尼器和限位间隙](figures/stiff_stops_model.png)
 
 ![超大刚度频响和三个局部接触脉冲](../demo/results/reference/stiff_stops/figure.png)
 
@@ -94,37 +103,93 @@ print(p.aft.get_vector()[0, :3])
 
 [检查表](../demo/results/reference/stiff_stops/checks.csv)包含两阶截断、三档刚度、五组解和三个限位。全频段延拓用解析微分。两套后端以相同截面初值校正，再在同一系数上比较平衡切线 $R_q$。90 行中，系数最大绝对差小于 $7.7\times10^{-13}$ m，切线相对差小于 $1.7\times10^{-10}$，平均力与分段 Gauss 积分最大差小于 $2.7\times10^{-10}$ N。
 
-## 3　从刚度灵敏度到中性稳定边界
+## 3　同频三解，哪些扰动会增长？
 
-![两自由度耦合振子的灵敏度与折点](../demo/results/reference/branch_stability/figure.png)
+[第三本 Notebook](../demo/03_contact_stability.ipynb)沿用第 1 节的预载补偿、同相激励和接触元件。取基准参数，以十阶谐波从 9.95 扫到 11.45 rad/s。共接受 468 个点，两次折返，三次穿过 10.3 rad/s。每次穿过截面都用相邻系数初始化定频 Newton。
 
-[耦合立方振子](../demo/branch_stability.py)取 $M=\operatorname{diag}(1,0.75)$，$C=0.075 I$，$K=\begin{bmatrix}3&-1\\-1&1\end{bmatrix}$。弹簧相对位移为 $b^Tx$，$b=(1,-1)^T$，内力 $kb(b^Tx)^3$，$k=1$。驱动力为 $(F\sin\omega t,0)^T$。用七阶谐波、128 点采样，目标量 $A$ 是相对位移的基频幅值。
+![分支、带记忆与周期切线近似的稳定指数，以及对四个接触参数的导数](figures/contact_sensitivity.png)
 
-令 $Pq$ 提取相对位移的基频余弦和正弦系数。固定频率，在正则点解线性系统
+**上排的颜色看整条轨道。** 两个方向的主指数分别为 $\sigma_x,\sigma_y$。右上角的橙色虚线虽然低于零，同一轨道的 $\sigma_y$ 却大于零。下排从左到右为切向幅值的相对灵敏度、法向与切向增长率的参数导数乘以参数值。折点及事件序列变化处分段绘制。
 
-$$
-J=R_q,\quad Jq_k=-R_k,\quad A=\|Pq\|_2,\qquad
-A_k=\frac{(Pq)^T(Pq_k)}{A}.
-$$
+### 3.1　粘着起点也会受到扰动
 
-当 $J$ 在折点奇异时，固定频率灵敏度可能无界。图中对 6 个稳定性切换处各略去两个夹点，保留 [975 个灵敏度](../demo/results/reference/branch_stability/branches.csv)。沿 31 档外载，以上一档的解为初值，对每个折点直接校正
+法向子系统独立。按 $(y,\dot y,x,\dot x)$ 排列后，一周期机械变分矩阵为分块下三角，两个对角块即可确定四个机械乘子。切向块对法向扰动取零。滑移或分离时 $\delta T=0$。粘着时，进入该段的位移扰动 $\delta x_e$ 会被保存下来，
 
 $$
-R(q,\omega,F)=0,\qquad Jv=0,\qquad v^Tv=1.
+\delta T=k_x(\delta x-\delta x_e),\qquad
+\frac{d}{dt}
+\begin{bmatrix}\delta x\\ \delta\dot x\\ \delta x_e\end{bmatrix}
+=\begin{bmatrix}
+0&1&0\\-(40+k_x)&-0.4&k_x\\0&0&0
+\end{bmatrix}
+\begin{bmatrix}\delta x\\ \delta\dot x\\ \delta x_e\end{bmatrix}.
 $$
 
-`fold` 使用 $D_q(Jv)$ 的方向二阶导数。最终 [62 个折点](../demo/results/reference/branch_stability/folds.csv)均通过近零增长率核验。对本分支，折点和稳定性边界重合。其他系统也可能通过倍周期或准周期分岔失稳。
+[专用计算](../nhp/contact_stability.py)在粘着开始时复制扰动，在结束时只传递机械状态。首尾连续的粘着段要跨相位零点合并。整周粘着的情形缺少记忆重置，程序拒绝使用这个简化。对照曲线用周期切线构造 Hill 矩阵，强制滑块历史周期闭合。它可用于观察偏差，不能单独给这一类轨道判稳。
 
-在 $F=0.175$、$\omega=2.22$ rad/s 处，用单周期变分矩阵 $\Phi(T)$ 的最大特征值模计算 $\log\rho(\Phi(T))/T$，同时用 $k\pm10^{-5}$ 重求响应。[三组对照](../demo/results/reference/branch_stability/checks.csv)中，Hill 与时域增长率最大差约 $2.34\times10^{-8}$，刚度灵敏度与中心差分最大差约 $3.42\times10^{-11}$。三组初始状态来自截断 HB 轨道，单周期状态闭合误差最大约 $2.11\times10^{-7}$。
+设周期为 $P=2\pi/\omega$，分段传播为 $\Phi=F_m\cdots F_1$，乘子为 $\rho_i$，增长率 $\sigma_i=\log|\rho_i|/P$。最大增长率小于零表示局部渐近稳定。对照下表中间支，若误用灰色周期切线，切向衰减会被明显低估。
 
-## 复算与扩展
+| 10.3 rad/s | 分离时长占比 | $\sigma_x$（记忆） | $\sigma_x$（周期切线） | $\sigma_y$（记忆模型的法向块） | 稳定性 |
+|---|---:|---:|---:|---:|---|
+| 1 | 0% | −1.76636 | −0.60304 | −0.20000 | 稳定 |
+| 2 | 36.14% | −1.94094 | −0.76036 | +0.09406 | 失稳 |
+| 3 | 43.01% | −1.58793 | −0.82971 | −0.13645 | 稳定 |
+
+[独立的时域射击测试](../tests/test_contact_flow.py)给定三组事件顺序，用分段仿射流求解周期初值与切换相位。沿四个机械初值分别施加正负扰动，重新求切换时刻，保持激励相位固定。将单周期末状态差除以两倍扰动量，得到四列变分。用 $10^{-4}$ 和 $5\times10^{-5}$ 两档扰动核对。对三支的 12 个指数实部，十阶谐波平衡与射击的最大绝对差为 $1.55\times10^{-4}$ s⁻¹，四十阶时缩小到 $2.36\times10^{-6}$ s⁻¹。
+
+### 3.2　先求响应变化，再求指数变化
+
+沿用 [Petrov 2017](../examples/2017_stability_sensitivity/README.md) 的全导数思路。固定频率，$p$ 依次取 $k_x,k_y,N_0,\mu$。若切换条件为 $g(\theta_e,q,p)=0$，则
+
+$$
+Jq_p=-R_p,\quad
+D_p\theta_e=-\frac{g_p+g_q q_p}{g_\theta},\quad
+D_p\Delta t_j=\frac{D_p\theta_{j+1}-D_p\theta_j}{\omega}.
+$$
+
+粘着起点可能由滑移边界的极值确定。此时 $g=\partial_\theta(\pm\mu N-k_xx)$。即使力投影的一阶端点项相消，时长导数仍影响 $\Phi$。对每段的刚度及持续时间求导，再用乘积法则传播 $D_p\Phi$。对于简单非零乘子及左右特征向量 $\ell,r$，
+
+$$
+D_p\sigma_i=\frac{1}{P}\operatorname{Re}
+\left(\frac{\ell^H(D_p\Phi)r}{\rho_i\ell^H r}\right).
+$$
+
+在 10.3 rad/s，$D_{k_y}\sigma_y$ 三支依次约为 $0,-0.02314,+0.07528$。只在该点附近，增大法向刚度可降低中间支的增长率，却会减弱高幅支的衰减。折点处 $J$ 可能奇异，擦边处 $g_\theta$ 可能为零。重根或主导模态切换时也不能直接使用这条公式。
+
+[灵敏度代码](../demo/contact_sensitivity.py)用 $p\pm10^{-5}p$ 重解同一支的两个幅值、两方向的记忆模型增长率与两方向的周期切线近似。三支、四参数、六个指标共 72 项，十阶解析路径与中心差分的最大绝对差约 $9.81\times10^{-9}$。切换到 `--derivatives ad` 时，轨道及 $q_p$ 改用自动微分，事件时长与矩阵指数的导数仍按解析公式求解。两套轨道在同一截面的 72 项导数最大绝对差为 $9.51\times10^{-14}$。
+
+### 3.3　追踪两处中性点和目标增长率
+
+![法向波形峰值、分离比例和两条中性边界之间的频率差](figures/contact_boundary.png)
+
+按 [Petrov 2018](../examples/2018_instability_boundary/README.md) 设定目标增长率 $s$。[边界脚本](../demo/contact_boundary.py)从谐波平衡支提取重接触相位，以分段解析流校正法向轨道。每周期一次闭合、一次分离时，令 $u=y+N_0/k_y$，从 $u(0)=0$、$\dot u(0)=v>0$ 出发。四个未知量为 $\omega$、重接触激励相位、$v$ 和闭合时长 $t_c$。闭合与分离的总刚度分别为 $80+k_y$ 和 $80$。
+
+$$
+u(t_c)=0,\quad u(P)=0,\quad \dot u(P)=v,\qquad
+\det(\Phi_y-e^{sP}I)=0.
+$$
+
+只取主导正实乘子，$s=0$ 对应乘子 $+1$。转向速度、分段内部的位移符号与主导增长率还要单独核验。[独立积分](../tests/test_contact_boundary.py)用物理坐标回代两个基准中性点。图左只画发生分离的片段，纵轴为时程最大绝对位移。下面同时列出整周接触的低幅段。频率按弧长前进方向排列，转折处的频率来自校正后的法向分段流。
+
+| 基准支段 | 频率方向（rad/s） | 开区间内的判定 |
+|---|---|---|
+| 低幅支 | 9.95 → 10.395811 | 稳定 |
+| 中间支 | 10.395811 → 10.259342 | 失稳 |
+| 高幅支 | 10.259342 → 11.45 | 稳定 |
+
+两处折点本身为法向中性。9.95 和 11.45 是扫频窗端点。**两折点相隔 0.136470 rad/s，这段频带内同时存在稳定响应与失稳响应。** 对基准频响，检查了切向与法向两个块。图中、右两幅只延拓法向块，$k_y=40,45,\dots,100$，$N_0=220,230,\dots,480$。每组参数追踪两支及 $s=-0.1,0,+0.1$ s⁻¹，合计 2,106 个点，最大目标实部偏差约 $9.42\times10^{-12}$ s⁻¹。右图展示 351 组参数的法向折点间距。未对整个网格重求切向轨道，也未穷举倍周期、复乘子穿越、多次分离或孤立分支。
+
+## 从仓库根目录复算
 
 ```bash
-python -m demo.rub_peaks --derivatives analytic --no-show
-python -m demo.rub_peaks --derivatives ad --no-show --output demo/results/rub_peaks/ad
+python -m pip install -e ".[demo,notebooks]"
+python -m demo.contact_peaks --derivatives analytic --no-show
+python -m demo.contact_peaks --derivatives ad --no-show
 python -m demo.stiff_stops --refine --no-show
-python -m demo.branch_stability --no-show
-python -m demo.branch_stability --derivatives ad --no-show --output demo/results/branch_stability/ad
+python -m demo.contact_sensitivity --derivatives analytic --no-show
+python -m demo.contact_sensitivity --derivatives ad --no-show
+python -m demo.contact_boundary --no-show
+python -m unittest discover -s tests -p "test_contact*.py"
 ```
 
-本例的非线性力与载荷定义在脚本中，复用 `nhp` 求解器和统一绘图。三自由度例子同时计算两种截面导数，省略 `--refine` 可跳过九阶核验。七组独立计时见[微分基准](derivatives.md)。叶片有限元计划从[结构矩阵与接触映射](fem.md)开始，目前没有真实叶片 FE 复算结果。
+输出写在 `demo/results/<脚本名>/`。峰与灵敏度脚本再按 `analytic/`、`ad/` 隔离。`--refine` 为三自由度例子增加九阶核验。源 Notebook 不保存运行输出。旧版[转子同步碰摩](../demo/rub_peaks.py)和[耦合立方振子](../demo/branch_stability.py)仍可独立使用。下一步参见[叶盘有限元扩展计划](fem_plan.md)。

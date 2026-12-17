@@ -935,3 +935,296 @@ def plot_branch_stability(branches, folds, checks, drives, *, path, show=False):
         bbox_to_anchor=(0.5, 0.005),
     )
     return _finish(fig, path=path, dpi=180, show=show, close=True)
+
+
+def plot_contact_sensitivity(rows, checks, parameters, *, path, show=False):
+    """Compare cycle and periodic-tangent exponents along the same folded response."""
+
+    def values(key):
+        return np.array([float(r[key]) for r in rows])
+
+    w, growth = values("omega"), values("growth")
+    signs = growth > 0
+    folds = np.flatnonzero(np.diff(signs))
+    ink, stable, unstable = "#18384F", "#147F84", "#D25B21"
+    colors = ("#2954AB", "#D25B21", "#00857F", "#8F4A91")
+    fig, axes = plt.subplots(2, 3, figsize=(11.8, 6.4), sharex=True)
+    fig.subplots_adjust(left=0.065, right=0.985, top=0.85, bottom=0.12, wspace=0.31, hspace=0.38)
+    titles = (
+        "Normal response",
+        "Normal growth",
+        "Tangential growth",
+        "Tangential response",
+        "Normal sensitivity",
+        "Tangential sensitivity",
+    )
+    labels = (
+        r"$A_{1y}$",
+        r"$\sigma_y$ (1/s)",
+        r"$\sigma_x$ (1/s)",
+        r"$p\,\partial_p A_{1x}/A_{1x}$",
+        r"$p\,\partial_p \sigma_y$ (1/s)",
+        r"$p\,\partial_p \sigma_x$ (1/s)",
+    )
+    for ax, title, label in zip(axes.flat, titles, labels):
+        ax.set_title(title, loc="left", color=ink, fontsize=11, weight="bold")
+        ax.set(xlim=(10.12, 10.64), ylabel=label)
+        ax.spines[["top", "right"]].set_visible(False)
+        ax.tick_params(labelsize=9)
+        ax.grid(alpha=0.18)
+        ax.axvline(10.3, color="#8194A4", ls=":", lw=1, zorder=0)
+    for ax, key in zip(axes[0], ("Ay", "sigma_y", "sigma_x")):
+        data = values(key)
+        for mask, color, style in [(~signs, stable, "-"), (signs, unstable, "--")]:
+            ax.plot(w, np.where(mask, data, np.nan), color=color, lw=2, ls=style)
+        verified = [r["value"] for r in checks if r["metric"] == key and r["parameter"] == "kx"]
+        ax.scatter(
+            [10.3] * len(verified), verified, facecolor="white", edgecolor=ink, zorder=6, s=27
+        )
+    axes[0, 1].axhline(0, lw=0.8, color=ink)
+    axes[0, 2].plot(w, values("projected_x"), color="#788590", lw=1.6, ls="-.")
+    # Draw each regular stretch separately. Do not join derivatives across a fold or state change.
+    rules = np.array([r["sequence"] for r in rows])
+    breaks = np.unique(np.r_[folds, np.flatnonzero(rules[:-1] != rules[1:])])
+    for ax, metric in zip(axes[1], ("Ax", "sigma_y", "sigma_x")):
+        ax.set_xlabel(r"Frequency $\omega$ (rad/s)")
+        ax.set_yscale("symlog", linthresh=1)
+        for (name, scale), color in zip(parameters.items(), colors):
+            data = scale * values(f"d{metric}_{name}")
+            if metric == "Ax":
+                data /= values("Ax")
+            data[folds] = np.nan
+            data[folds + 1] = np.nan
+            for part in np.split(np.arange(len(w)), breaks + 1):
+                ax.plot(w[part], data[part], lw=1.45, color=color)
+    keys = [
+        Line2D([], [], color=stable, label="Stable"),
+        Line2D([], [], color=unstable, ls="--", label="Unstable"),
+        Line2D([], [], color="#788590", ls="-.", label="Periodic tangent"),
+        Line2D([], [], marker="o", ls="", mfc="white", mec=ink, label="Re-solved"),
+    ]
+    keys += [
+        Line2D([], [], color=c, label=t)
+        for c, t in zip(colors, (r"$k_x$", r"$k_y$", r"$N_0$", r"$\mu$"))
+    ]
+    fig.legend(handles=keys, frameon=False, ncols=8, loc="upper center", fontsize=10)
+    return _finish(fig, path=path, dpi=180, show=show, close=True)
+
+
+def plot_contact_peaks(paths, peaks, *, path, show=False):
+    """三行分别为切向主峰、分离区切向次峰、法向峰 / Preserve the folded FRFs."""
+    from itertools import groupby
+
+    ink = "#16314B"
+    palette = ("#008E88", "#2659A8", "#DA672E")
+    titles = {
+        "kx": r"Tangential $k_x$",
+        "ky": r"Normal $k_y$",
+        "n0": r"Preload $N_0$",
+        "mu": r"Friction $\mu$",
+    }
+    panels = [
+        ("x_main", "A1x", "Tangential  ·  main\n" + r"$A_{1x}$", (5.9, 8.5), (3.4, 12.65)),
+        ("x_local", "A1x", "Tangential  ·  local\n" + r"$A_{1x}$", (10, 10.96), (1.55, 2.88)),
+        ("y_main", "A1y", "Normal  ·  main\n" + r"$A_{1y}$", (9.8, 11.1), (4, 26.6)),
+    ]
+    fig, axes = plt.subplots(3, 4, figsize=(11.2, 7.45), sharey="row")
+    for j, (axis, title) in enumerate(titles.items()):
+        values = sorted(set(p["value"] for p in peaks if p["axis"] == axis))
+        levels = (values[0], values[len(values) // 2], values[-1])
+        for i, (target, field, label, xlim, ylim) in enumerate(panels):
+            ax = axes[i, j]
+            selected = [
+                p for p in peaks if p["target"] == target and p["axis"] == axis and p["kind"]
+            ]
+            for k in (0, 2, 1):
+                value = levels[k]
+                curve = paths["kx", 30.0] if k == 1 else paths[axis, value]
+                ax.plot(
+                    [c["omega_rad_s"] for c in curve],
+                    [c[field] for c in curve],
+                    color=palette[k],
+                    lw=1.65,
+                )
+                for p in selected:
+                    if p["value"] == value and p["kind"] == "stationary":
+                        ax.scatter(
+                            p["omega_rad_s"],
+                            p[field],
+                            color=palette[k],
+                            s=36,
+                            edgecolor="white",
+                            lw=0.95,
+                            zorder=6,
+                        )
+            # 间断处断线，尖点单独标注 / Exclude corners and gaps from the stationary locus.
+            for (segment, kind), entries in groupby(
+                selected, key=lambda p: (p["segment"], p["kind"])
+            ):
+                if segment and kind == "stationary":
+                    points = list(entries)
+                    ax.plot(
+                        [p["omega_rad_s"] for p in points],
+                        [p[field] for p in points],
+                        color=ink,
+                        lw=1.9,
+                        zorder=4,
+                    )
+            for p in selected:
+                if p["kind"] == "corner":
+                    ax.scatter(p["omega_rad_s"], p[field], marker="D", s=25, color=ink, zorder=5)
+            ax.set(xlim=xlim, ylim=ylim)
+            ax.spines[:].set_visible(False)
+            ax.grid(axis="y", color="#D9E4EC", lw=0.85)
+            ax.set_axisbelow(True)
+            ax.tick_params(colors="#4A6274", labelsize=8.5, length=0, pad=4)
+            if j == 0:
+                ax.set_ylabel(label, color=ink, fontsize=10, labelpad=6)
+            if i == 0:
+                ax.set_title(title, pad=22, color=ink, fontweight="bold", fontsize=11.5)
+                handles = [
+                    Line2D([], [], color=c, lw=2.1, label=f"{v:g}") for c, v in zip(palette, levels)
+                ]
+                ax.legend(
+                    handles=handles,
+                    frameon=False,
+                    fontsize=9,
+                    ncols=3,
+                    mode="expand",
+                    loc="lower left",
+                    bbox_to_anchor=(0, 0.99, 1, 0),
+                    handlelength=1.4,
+                    borderaxespad=0,
+                    handletextpad=0.35,
+                )
+            if i == 2 and axis in ("kx", "mu"):
+                ax.text(
+                    0.737,
+                    0.824,
+                    "Same normal FRF",
+                    ha="center",
+                    color="#405E71",
+                    fontsize=8.7,
+                    transform=ax.transAxes,
+                )
+            if i == 0 and axis == "ky":
+                ax.text(
+                    0.5,
+                    0.79,
+                    "Nearly coincident",
+                    ha="center",
+                    color="#405E71",
+                    fontsize=8.7,
+                    transform=ax.transAxes,
+                )
+    keys = [
+        Line2D([], [], color=ink, lw=1.9, label="Stationary peak locus"),
+        Line2D([], [], color=ink, marker="o", ls="", label="Corrected peak on a displayed FRF"),
+    ]
+    if any(p["kind"] == "corner" for p in peaks):
+        keys.append(Line2D([], [], color=ink, marker="D", ls="", label="Corner candidate"))
+    fig.legend(
+        handles=keys,
+        frameon=False,
+        loc="lower center",
+        ncols=len(keys),
+        labelcolor=ink,
+        fontsize=9.5,
+    )
+    fig.text(
+        0.53, 0.066, r"Excitation frequency $\omega$ (rad/s)", ha="center", color=ink, fontsize=10.5
+    )
+    fig.subplots_adjust(left=0.092, right=0.983, bottom=0.132, top=0.905, hspace=0.27, wspace=0.175)
+    return _finish(fig, path=path, dpi=180, show=show, close=True)
+
+
+def plot_contact_boundary(response, rows, *, path, show=False):
+    """仅标记法向分块 / The tangential memory modes are outside this calculation."""
+    from matplotlib.colors import LinearSegmentedColormap
+
+    blue, green, orange = "#20579a", "#008780", "#d86225"
+    fig, axes = plt.subplots(1, 3, figsize=(11.2, 4.0))
+    fig.subplots_adjust(left=0.066, right=0.985, bottom=0.275, top=0.811, wspace=0.345)
+    a, b, c = axes
+    w, peak, growth = np.array([[r["omega"], r["y_abs"], r["growth"]] for r in response]).T
+    for keep, color, label, ls in [
+        (growth < 0, blue, "Stable", "-"),
+        (growth > 0, orange, "Unstable", "--"),
+    ]:
+        a.plot(w, np.where(keep, peak, np.nan), c=color, ls=ls, lw=2, label=label)
+    neutral = [r for r in rows if r["target"] == 0]
+    original = [r for r in neutral if r["ky"] == 40 and r["n0"] == 300]
+    a.scatter(
+        [r["omega"] for r in original],
+        [r["y_abs"] for r in original],
+        color=green,
+        ec="white",
+        s=46,
+        zorder=4,
+        label="Neutral",
+    )
+    a.set(xlabel=r"Frequency $\omega$ (rad/s)", ylabel=r"Peak $|y|$", ylim=(6, 26.5))
+    a.legend(loc="lower right", fontsize=8, frameon=False)
+
+    for target, color, style in [(-0.1, blue, ":"), (0, green, "-"), (0.1, orange, "--")]:
+        for family in ("short", "long"):
+            selected = sorted(
+                [
+                    r
+                    for r in rows
+                    if r["branch"] == family and r["ky"] == 40 and r["target"] == target
+                ],
+                key=lambda r: r["n0"],
+            )
+            b.plot(
+                [r["n0"] for r in selected],
+                [100 * r["open_fraction"] for r in selected],
+                c=color,
+                lw=2,
+                ls=style,
+                label=rf"$s={target:g}$" if family == "short" else None,
+            )
+    b.scatter(
+        [300, 300],
+        [100 * r["open_fraction"] for r in original],
+        color=green,
+        ec="white",
+        s=46,
+        zorder=4,
+    )
+    b.set(xlabel=r"Preload $N_0$", ylabel="Time in separation (%)")
+    b.legend(
+        ncols=3,
+        loc="upper center",
+        fontsize=8,
+        frameon=False,
+        handlelength=1.7,
+        columnspacing=1.2,
+        bbox_to_anchor=(0.5, -0.25),
+    )
+    preload = np.unique([r["n0"] for r in neutral])
+    ky = np.unique([r["ky"] for r in neutral])
+    freq = {(r["ky"], r["n0"], r["branch"]): r["omega"] for r in neutral}
+    width = np.array([[freq[k, n, "short"] - freq[k, n, "long"] for n in preload] for k in ky])
+    cmap = LinearSegmentedColormap.from_list("width", ["#e6f5f5", "#54bbb0", "#145088"])
+    c.contourf(preload, ky, width, levels=24, cmap=cmap)
+    contours = c.contour(
+        preload, ky, width, levels=[0.2, 0.4, 0.6, 0.8, 1.0], colors="#17344c", linewidths=0.7
+    )
+    c.clabel(
+        contours,
+        fmt="%.1f",
+        fontsize=9,
+        inline=True,
+        manual=[(305, 45), (330, 59), (350, 73), (375, 85), (420, 98)],
+        colors=["#17344c"] * 3 + ["white"] * 2,
+    )
+    c.scatter(300, 40, s=46, c=green, ec="white", zorder=4, clip_on=False)
+    c.set(xlabel=r"Preload $N_0$", ylabel=r"Contact stiffness $k_y$")
+    for ax, title in zip(axes, ("Normal response", "Target growth (s⁻¹)", "Fold spacing (rad/s)")):
+        ax.set_title(title, loc="left", color="#17344c", fontweight="bold", fontsize=12, pad=10)
+        ax.spines[["right", "top"]].set_visible(False)
+        ax.tick_params(labelsize=9)
+        if ax is not c:
+            ax.grid(alpha=0.16)
+    return _finish(fig, path=path, dpi=180, show=show, close=True)

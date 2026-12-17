@@ -2,7 +2,7 @@
 
 [首页](../README.md) · [论文逐篇复算](../examples/) · [计算实验](notebooks/README.md) · [算法](algorithms.md) · [结果快照](../demo/results/reference/README.md)
 
-主页的三个进阶算例见[二维碰摩、超大刚度和稳定边界](showcase.md)，均附脚本、数值结果和交叉验证。
+[三个进阶算例](showcase.md)附模型图、公式与可运行的 Notebook。按顺序阅读 [01 摩擦分离与四参数追峰](../demo/01_contact_peaks.ipynb)、[02 三自由度高刚度限位](../demo/02_stiff_stops.ipynb)和 [03 灵敏度与稳定边界](../demo/03_contact_stability.ipynb)。新计算写入本机 `demo/results/`。原有的[转子碰摩](../demo/rub_peaks.py)和[立方振子折点](../demo/branch_stability.py)仍可单独运行。
 
 首次使用可先运行 [两自由度工作流](../demo/workflow.py)（`python -m demo.workflow --derivatives analytic`），同时查看原始支、参数组合与局部共振峰。微分的精度与耗时另见[标准算例](derivatives.md)。
 

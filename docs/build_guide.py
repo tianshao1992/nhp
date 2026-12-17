@@ -28,6 +28,7 @@ CHAPTERS.extend(
         ("check", "大刚度复核表", DOCS / "gap_1d_solver.md"),
         ("examples", "15 个算例", DOCS / "examples.md"),
         ("fe", "有限元矩阵接入", DOCS / "fem.md"),
+        ("fe-plan", "叶盘有限元扩展计划", DOCS / "fem_plan.md"),
         ("map", "架构与扩展", DOCS / "architecture.md"),
         ("papers", "Petrov 系列导读", DOCS / "petrov.md"),
         ("code", "开源实现对照", DOCS / "implementations.md"),
@@ -39,7 +40,10 @@ ANCHORS[OUTPUT] = "#start"
 
 def data_url(path):
     mime = {".png": "image/png", ".svg": "image/svg+xml"}[path.suffix]
-    return f"data:{mime};base64," + base64.b64encode(path.read_bytes()).decode("ascii")
+    data = path.read_bytes()
+    if path.suffix == ".svg":
+        data = data.replace(b"\r\n", b"\n")
+    return f"data:{mime};base64," + base64.b64encode(data).decode("ascii")
 
 
 def markdown(s, p):

@@ -2,7 +2,9 @@
 
 [首页](../README.md) · [完整算例](../demo/workflow.py) · [算法](algorithms.md) · [Petrov 论文导读](petrov.md) · [开源实现](implementations.md)
 
-## 两类摩擦扩展
+## 摩擦与接触扩展
+
+[两自由度接触稳定性](../nhp/contact_stability.py)从事件积分的分段结果重建粘滑、分离时长和导数。`contact_modes(problem, omega, q)` 接受扫频点，返回切向和法向的 Floquet 指数及参数导数、响应导数和状态序列。只适用于对角结构矩阵、单向法切耦合、每周期有记忆重置的 Jenkins 元件。与[通用 Hill 接口](../nhp/stability.py)分开，详见[三支验证](../demo/03_contact_stability.ipynb)和[叶盘扩展计划](fem_plan.md)。
 
 [固定频率的漂移接触](../nhp/forces/drift.py) 在 $x(\theta)+v\theta/\omega$ 上按速度转向和饱和事件投影，返回恒法载下的力和固定漂移切线。用于 [2019 高能碰摩](../examples/2019_high_energy_rubbing/README.md)。若继续延拓频率，还要计入漂移随频率的导数。
 
