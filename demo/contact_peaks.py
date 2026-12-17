@@ -24,7 +24,7 @@ from nhp import (
     NewtonSolver,
     PeakSearch,
 )
-from nhp.contact_stability import contact_modes
+from nhp.contact_stability import contact_growth
 from nhp.forces import Friction
 from nhp.forces.analytic.friction import prepare, state_durations
 from nhp.forces.events import closed_windows
@@ -52,22 +52,51 @@ FAILURES = (PeakNotFound, SolverError, torch.linalg.LinAlgError)
 
 
 # 加密次峰出现、消失附近 / Resolve changes in the number of local maxima.
-EXTRA = {"ky": (7.4, 7.5), "n0": (845, 846), "mu": (0.104, 0.105)}
+# fmt: off
+EXTRA = {
+    "ky": (7.4, 7.5),
+    "n0": (
+        -1200, -1119, -1118, -1100, -1050, -1000, -950, -948, -947, -940, -925,
+        -900, -850, -800, -775, -751, -749, -700, -650, -600, -550, -500, -475,
+        -470, -467, -450, -400, -350, -300, -250, -200, -150, -125, -100, -99.6,
+        -99, -90, -80, -70, -60, -50, -40, -30, -20, -10, -5, 0, 5, 845, 846,
+        1300, 1450, 1600, 1800, 2000, 2200, 2400, 2600, 2800, 2900, 2950, 2980,
+        2989, 2989.97, 2989.976, 2989.9765, 2989.977, 2989.978, 2989.979, 2989.9792,
+        2989.97923, 2990, 3000, 3400, 3700, 4000,
+    ),
+    "mu": (0.104, 0.105),
+}
+# fmt: on
 TRACK = {axis: sorted((*values, *EXTRA.get(axis, ()))) for axis, values in GRID.items()}
 RANGES = {axis: (values[0], values[-1]) for axis, values in TRACK.items()}
+# 端点的全周期状态 / Negative N₀ encodes a gap g = −N₀/k_y.
+PRELOAD_LIMITS = {-1200: "open", 4000: "elastic"}
 TARGETS = {
     "x_main": (0, 5.3, 8.6, 6.8),
     "x_local": (0, 9.0, 12.4, 10.45),
-    "y_main": (1, 9.0, 12.4, 10.3),
+    "y_main": (1, 8.4, 12.4, 10.3),
 }
 
 
 def build(*, kx=30.0, ky=40.0, n0=300.0, mu=0.3, harmonics=10, derivatives="analytic"):
-    """Petrov & Ewins (2003), Fig. 8, balanced variant / 法向内力已减去初压。"""
+    """Petrov & Ewins (2003), Fig. 8, balanced variant / 法向内力为 N − max(N₀, 0)。"""
     model = Model(K=[[40, 0], [0, 80]], C=[[0.4, 0], [0, 0.4]], M=[[1, 0], [0, 1]])
     load = HarmonicLoad((0, 1), sine=100)
     force = Friction((0, 1), kx=kx, ky=ky, n0=n0, mu=mu, integration="event")
     return HarmonicBalance(model, load, force, HBConfig(harmonics, 512, derivatives))
+
+
+def preload_bounds(omega):
+    """基准模型的预载边界 / Feasibility of open, closed and stuck periodic solutions."""
+    w = np.asarray(omega)
+    kx, ky, mu = BASE["kx"], BASE["ky"], BASE["mu"]
+    dynamic = -(w**2) + 0.4j * w
+    free_y = 100 / (80 + dynamic)
+    x = 100 / (40 + kx + dynamic)
+    y = 100 / (80 + ky + dynamic)
+    # 全粘允许一个常值剪力偏置。The Coulomb bounds must share a common offset.
+    stick = (abs(kx * x + mu * ky * y) + abs(kx * x - mu * ky * y)) / (2 * mu)
+    return -ky * abs(free_y), ky * abs(y), stick
 
 
 def open_fraction(problem, q):
@@ -77,6 +106,13 @@ def open_fraction(problem, q):
     normal[0, 0] += force.n0
     windows, _ = closed_windows(normal)
     return 1 - sum(b - a for a, b in windows) / tau
+
+
+def contact_intervals(model, q):
+    """周期内各状态及相位长度 / Contact states and durations in radians."""
+    pairs = q.detach().cpu().numpy().reshape(-1, 2, 2)
+    panels = state_durations(prepare(model.fn, pairs, model.config.samples))
+    return [(name, duration) for name, duration, _ in panels]
 
 
 def sweep(lo, hi):
@@ -111,6 +147,7 @@ def trace(axis, target, derivatives="analytic", *, values=None):
     if (
         values is None
         or target == "x_unstable"
+        or (axis == "n0" and any(v <= 0 or v > 1200 for v in values))
         or (axis == "ky" and any(v > 100 for v in values))
         or (axis == "mu" and target == "x_local" and any(v < 0.12 for v in values))
     ):
@@ -157,17 +194,21 @@ def peak_info(model, peak):
     """Return the contact sequence and the leading growth rate when defined."""
     q = peak.coefficients
     normal = q.reshape(-1, 2, 2)[:, :, 1]
-    panels = state_durations(prepare(model.fn, q.numpy().reshape(-1, 2, 2), model.config.samples))
-    states = [name for name, _, _ in panels]
+    states = [name for name, _ in contact_intervals(model, q)]
     growth = None
+    left_sequence = right_sequence = None
     if peak.kind != "stationary":
         reason = "nonsmooth peak"
+        # 尖峰中心可能含接近零时长的滑移。Preserve both one-sided histories.
+        left_sequence, right_sequence = (
+            "/".join(name for name, _ in contact_intervals(model, side.coefficients))
+            for side in (peak.left, peak.right)
+        )
     elif all(name == "elastic" for name in states):
         reason = "permanently stuck slider"
     else:
         try:
-            modes, _, _ = contact_modes(model, peak.frequency, q)
-            growth = max(float(roots.real.max()) for roots, _ in modes)
+            growth = contact_growth(model, peak.frequency, q)
             reason = ""
         except (ValueError, np.linalg.LinAlgError) as error:
             reason = str(error)
@@ -179,9 +220,12 @@ def peak_info(model, peak):
         A3y=float(normal[3].norm()) if len(normal) > 3 else None,
         windows=states.count("open"),
         sequence="/".join(states),
+        left_sequence=left_sequence,
+        right_sequence=right_sequence,
         growth=growth,
         residual=peak.residual,
-        slope=peak.slope,
+        slope_coordinate=peak.coordinate,
+        slope=peak.slope if peak.kind == "stationary" else None,
         left=peak.left.slope,
         right=peak.right.slope,
         left_amplitude=peak.left.amplitude,
@@ -190,10 +234,11 @@ def peak_info(model, peak):
     )
 
 
-def correct(model, dof, w, q, step=0.002, *, window=WINDOW):
+def correct(model, dof, w, q, step=0.002, *, window=WINDOW, check_step=1e-4):
     """Reuse every Fourier coefficient, including the mean and higher harmonics."""
     seed = torch.nn.functional.pad(q, (0, model.size - q.numel()))
-    return PeakSearch(sweep(*window), dof=dof, step=step).solve(model, w, coefficients=seed)
+    search = PeakSearch(sweep(*window), dof=dof, step=step, check_step=check_step)
+    return search.solve(model, w, coefficients=seed)
 
 
 def find_peaks(model, states, *, window=WINDOW):
@@ -207,9 +252,24 @@ def find_peaks(model, states, *, window=WINDOW):
             dq = max(float((b - q).norm()) for _, b, _ in adjacent)
             row = dict(dof="xy"[dof], index=i, seed=w)
             reason = ""
-            for step in (0.002, 0.0002):
+            # 先缩小定频核验间距。Near a fold, switch to a local arc coordinate.
+            local = states[max(0, i - 3) : i + 4]
+            delta = np.diff([s[0] for s in local])
+            near_fold = delta.min() <= 0 <= delta.max()
+            attempts = [(0.002, 1e-4), (0.0002, 1e-5)]
+            if near_fold:
+                attempts.append((None, 0.01))
+            for step, check in attempts:
                 try:
-                    peak = correct(model, dof, w, q, step, window=window)
+                    if step is None:
+                        search = PeakSearch(
+                            sweep(*window), dof=dof, check_step=check, max_err=1e-10
+                        )
+                        peak = search.solve_arc(
+                            model, [(a, b) for a, b, _ in states[i - 1 : i + 2]]
+                        )
+                    else:
+                        peak = correct(model, dof, w, q, step, window=window, check_step=check)
                     if abs(peak.frequency - w) > 2 * dw or (peak.coefficients - q).norm() > 2 * dq:
                         raise PeakNotFound("correction left the candidate neighbourhood")
                     yield row | peak_info(model, peak), peak
@@ -219,7 +279,8 @@ def find_peaks(model, states, *, window=WINDOW):
             else:
                 fields = (
                     "omega_rad_s A1x A1y open_fraction A2y A3y windows sequence "
-                    "growth residual slope left right left_amplitude right_amplitude"
+                    "left_sequence right_sequence growth residual slope_coordinate slope "
+                    "left right left_amplitude right_amplitude"
                 )
                 yield (
                     row | dict(kind="unresolved", **dict.fromkeys(fields.split()), reason=reason),
@@ -239,8 +300,10 @@ def edge_seed(axis, value, w, derivatives, harmonics=10):
 
 def scan(axis, value, *, window=WINDOW, arc=0.065, harmonics=10, derivatives="analytic"):
     """One complete low-to-high sweep, retaining folds and unconfirmed maxima."""
-    if axis not in GRID or not (0 < arc < np.inf and 0 < value < np.inf) or harmonics < 2:
-        raise ValueError("select a contact parameter, positive value and arc, and H >= 2")
+    if axis not in GRID or not (0 < arc < np.inf and np.isfinite(value)) or harmonics < 2:
+        raise ValueError("select a finite contact parameter, positive arc and H >= 2")
+    if axis != "n0" and value <= 0:
+        raise ValueError("stiffness and friction coefficient must be positive")
     model = build(**{axis: value}, harmonics=harmonics, derivatives=derivatives)
     config = replace(sweep(*window), arc_len=arc)
     steps = config.steps(model)
@@ -254,6 +317,11 @@ def scan(axis, value, *, window=WINDOW, arc=0.065, harmonics=10, derivatives="an
     states = [(float(w), q, info.residual_norm)]
     for w, q, info in steps:
         states.append((float(w), q, info.residual_norm))
+    if axis == "n0" and value in PRELOAD_LIMITS:
+        # 全闭合并不保证全粘。Check every accepted orbit for slip as well as lift-off.
+        for w, q, _ in states:
+            if [name for name, _ in contact_intervals(model, q)] != [PRELOAD_LIMITS[value]]:
+                raise RuntimeError(f"Unexpected contact state at N0={value}, omega={w}")
     path = [dict(omega_rad_s=w, **response(model, q), residual=r) for w, q, r in states]
     return path, list(find_peaks(model, states, window=window))
 
@@ -337,7 +405,7 @@ def loci(rows, grid=TRACK):
             target = "y_main"
         elif row["omega_rad_s"] < 9:
             target = "x_main"
-        elif (row["growth"] or 0) > 0:
+        elif row["axis"] == "mu" and (row["growth"] or 0) > 0:
             target = "x_unstable"
         else:
             target = "x_local"
@@ -356,19 +424,21 @@ def loci(rows, grid=TRACK):
             for value in values:
                 key = ("kx", BASE["kx"]) if value == BASE[axis] else (axis, value)
                 point = indexed.get((*key, target))
+                limit = PRELOAD_LIMITS.get(value) if axis == "n0" else None
                 if point and previous is None:
                     segment += 1
                 record = (point or empty) | dict(
                     axis=axis,
                     value=value,
                     target=target,
+                    limit=limit,
                     segment=segment if point else None,
                     status=point["kind"] if point else "no_peak",
                 )
                 record["left_slope"] = record.pop("left", None)
                 record["right_slope"] = record.pop("right", None)
                 yield record
-                previous = point if point and point["kind"] == "stationary" else None
+                previous = point
 
 
 def complete(paths, rows, derivatives, *, grid=TRACK, arc=0.065):
@@ -429,6 +499,7 @@ def main():
         args.output = result_dir(__file__, args.derivatives)
     torch.set_num_threads(1)
     paths, peaks = calculate(args.output, args.derivatives, jobs=args.jobs)
+    Display.plot_preload_peaks(peaks, path=args.output / "preload.png", show=not args.no_show)
     Display.plot_contact_peaks(paths, peaks, path=args.output / "figure.png", show=not args.no_show)
 
 

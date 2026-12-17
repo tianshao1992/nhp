@@ -1022,7 +1022,7 @@ def plot_contact_peaks(paths, peaks, *, path, show=False):
     columns = (
         ("kx", r"Tangential stiffness $k_x$", (2, 10, 30, 80, 160)),
         ("ky", r"Normal stiffness $k_y$", (5, 20, 40, 100, 180)),
-        ("n0", r"Preload $N_0$", (10, 150, 300, 700, 1200)),
+        ("n0", r"Preload $N_0$", (-600, 0, 300, 700, 1200)),
         ("mu", r"Friction $\mu$", (0.02, 0.1, 0.3, 0.6, 1)),
     )
     panels = (
@@ -1034,37 +1034,44 @@ def plot_contact_peaks(paths, peaks, *, path, show=False):
     zoom = {
         ("ky", "x_main"): ((5.3, 8.9), (0, 9.35)),
         ("ky", "x_local"): ((9, 12.4), (0.8, 3.85)),
-        ("n0", "x_local"): ((9.65, 11.25), (1.65, 2.55)),
+        ("n0", "x_main"): ((5.3, 8.9), (0, 43)),
+        ("n0", "x_local"): ((8.9, 11.25), (1.65, 2.58)),
         ("mu", "x_local"): ((10.15, 10.7), (1.42, 2.47)),
-        ("n0", "y_main"): ((9.4, 11.5), (0, 29)),
+        ("n0", "y_main"): ((8.4, 11.6), (0, 30)),
     }
+    # 峰线两端的实际扫频 / Endpoints of the preload continuation.
+    styles = {
+        "open": ("#536376", "--", "s", "Separated"),
+        "elastic": ("#562D43", ":", "^", "Fully stuck"),
+    }
+    tips = {(p["value"], p["target"]): p for p in peaks if p.get("limit") and p["kind"]}
+    limits = {p["value"]: styles[p["limit"]] for p in tips.values()}
 
     def locus(ax, axis, target, field, colors):
-        extra = target == "x_unstable"
-        color = red if extra else ink
         rows = [p for p in peaks if p["axis"] == axis and p["target"] == target]
         # 先分段再画，不能先删除缺失点。Keep missing rows as breaks in the locus.
-        for (segment, kind), group in groupby(rows, key=lambda p: (p["segment"], p["kind"])):
-            if kind not in ("stationary", "corner"):
+        for segment, group in groupby(rows, key=lambda p: p["segment"]):
+            if not segment:
                 continue
             points = list(group)
             w = [p["omega_rad_s"] for p in points]
             y = [p[field] for p in points]
-            if kind == "corner":
-                ax.scatter(w, y, marker="D", s=26, color=ink, zorder=6)
-                continue
-            if segment:
-                ax.plot(
-                    w,
-                    y,
-                    color=color,
-                    ls="--" if extra else "-",
-                    lw=2.1,
-                    zorder=4,
-                    path_effects=[withStroke(linewidth=3.6, foreground="white")],
-                )
+            ax.plot(
+                w,
+                y,
+                color=ink,
+                lw=2.1,
+                zorder=4,
+                path_effects=[withStroke(linewidth=3.6, foreground="white")],
+            )
+            unstable = [(p["growth"] or 0) > 0 for p in points]
+            if any(unstable):
+                part = np.where(unstable, y, np.nan)
+                ax.plot(w, part, color="white", lw=3, zorder=5)
+                ax.plot(w, part, color=red, ls="--", lw=2.1, zorder=5)
             for p in points:
-                if p["value"] in colors or len(points) == 1 or not segment:
+                if p["value"] in colors or len(points) == 1:
+                    extra = (p["growth"] or 0) > 0
                     face = "white" if extra else colors.get(p["value"], ink)
                     ax.scatter(
                         p["omega_rad_s"],
@@ -1094,6 +1101,27 @@ def plot_contact_peaks(paths, peaks, *, path, show=False):
                             lw=1.55,
                         )
             locus(ax, axis, target, field, colors)
+            if axis == "n0":
+                for value, (color, ls, marker, _) in limits.items():
+                    curve = paths[axis, value]
+                    ax.plot(
+                        [r["omega_rad_s"] for r in curve],
+                        [r[field] for r in curve],
+                        color=color,
+                        ls=ls,
+                        lw=1.7,
+                    )
+                    if p := tips.get((value, target)):
+                        ax.scatter(
+                            p["omega_rad_s"],
+                            p[field],
+                            marker=marker,
+                            s=75,
+                            facecolor="white",
+                            edgecolor=color,
+                            lw=1.6,
+                            zorder=5,
+                        )
             if target == "x_local" and axis == "mu":
                 locus(ax, axis, "x_unstable", field, colors)
             xlim, ylim = zoom.get((axis, target), (xlim, ylim))
@@ -1144,10 +1172,10 @@ def plot_contact_peaks(paths, peaks, *, path, show=False):
                     transform=ax.transAxes,
                 )
     keys = [
-        Line2D([], [], color=ink, lw=2, label="Stationary peak locus"),
+        Line2D([], [], color=ink, lw=2, label="Forced peak locus"),
         Line2D([], [], color=palette[2], marker="o", ls="", label="Peak on a displayed FRF"),
     ]
-    if any(p["target"] == "x_unstable" and p["kind"] == "stationary" for p in peaks):
+    if any((p["growth"] or 0) > 0 for p in peaks):
         keys.append(
             Line2D(
                 [],
@@ -1160,8 +1188,18 @@ def plot_contact_peaks(paths, peaks, *, path, show=False):
                 label="Unstable peak locus",
             )
         )
-    if any(p["kind"] == "corner" for p in peaks):
-        keys.append(Line2D([], [], color=ink, marker="D", ls="", label="Corner candidate"))
+    for value, (color, ls, marker, name) in limits.items():
+        keys.append(
+            Line2D(
+                [],
+                [],
+                color=color,
+                marker=marker,
+                markerfacecolor="white",
+                ls=ls,
+                label=rf"{name} ($N_0={value:g}$)",
+            )
+        )
     fig.legend(
         handles=keys,
         frameon=False,
@@ -1173,6 +1211,90 @@ def plot_contact_peaks(paths, peaks, *, path, show=False):
     fig.text(
         0.53, 0.064, r"Excitation frequency $\omega$ (rad/s)", ha="center", color=ink, fontsize=11
     )
+    return _finish(fig, path=path, dpi=180, show=show, close=True)
+
+
+def plot_preload_peaks(peaks, *, path=None, show=False):
+    """跟踪峰频、峰高及两处局部变化 / Resolve overlapping peaks on a preload axis."""
+    ink, red = "#142C45", "#B92654"
+    families = {
+        "x_main": ("Tangential · low", "#285DB0", "A1x"),
+        "x_local": ("Tangential · high", "#008574", "A1x"),
+        "y_main": ("Normal", "#D97523", "A1y"),
+    }
+    rows = [r for r in peaks if r["axis"] == "n0"]
+    fig, axes = plt.subplots(2, 2, figsize=(11.6, 7.1))
+    fig.subplots_adjust(left=0.09, right=0.98, bottom=0.1, top=0.86, hspace=0.49, wspace=0.24)
+    freq, amp, stability, corner = axes.flat
+    for target, (name, color, field) in families.items():
+        group = [r for r in rows if r["target"] == target]
+        # 未检出的次峰保留 NaN / Missing local maxima break both curves.
+        n = [r["value"] for r in group]
+        for ax, key in ((freq, "omega_rad_s"), (amp, field)):
+            a = [r[key] if r["kind"] else np.nan for r in group]
+            ax.plot(n, a, color=color, lw=1.9, marker=".", ms=3, label=name)
+            for j, marker in ((0, "s"), (-1, "^")):
+                if group[j].get("limit") and group[j]["kind"]:
+                    ax.scatter(
+                        n[j], a[j], marker=marker, s=45, fc="white", ec=color, lw=1.6, zorder=3
+                    )
+    for ax in (freq, amp):
+        ax.axvline(0, lw=1, ls=":", color="#8595AC")
+        ax.set(xlabel=r"Preload $N_0$", xticks=[-1200, 0, 1000, 2000, 3000, 4000])
+    freq.set(ylabel=r"$\omega_p$ (rad/s)", ylim=(5.8, 11.5))
+    amp.set(ylabel=r"$A_1$", ylim=(0, 43))
+
+    high = [r for r in rows if r["target"] == "x_local" and -850 <= r["value"] <= -400]
+    n = np.array([r["value"] for r in high])
+    growth = np.array([r["growth"] for r in high], dtype=float)
+    stability.axhline(0, color="#8595AC", lw=1)
+    stability.plot(n, growth, color=ink, lw=1.5)
+    stability.scatter(n, growth, s=25, c=np.where(growth > 0, red, ink), zorder=3)
+    stability.fill_between(n, 0, growth, where=growth > 0, color=red, alpha=0.1, interpolate=True)
+    stability.set(xlabel=r"Preload $N_0$", ylabel=r"Growth rate $\sigma$ (s$^{-1}$)")
+
+    low = [r for r in rows if r["target"] == "x_main" and 2989.976 <= r["value"] < 2990]
+    for r in low:
+        sharp = r["kind"] == "corner"
+        corner.scatter(
+            r["value"] - 2989,
+            r["omega_rad_s"],
+            color=red if sharp else ink,
+            marker="D" if sharp else "o",
+            s=32,
+            zorder=3,
+        )
+    corner.set(xlabel=r"$N_0-2989$", ylabel=r"$\omega_p$ (rad/s)")
+    corner.ticklabel_format(useOffset=False, style="plain")
+    corner.legend(
+        handles=[
+            Line2D([], [], ls="", marker=m, color=c, label=t)
+            for m, c, t in (("o", ink, "Stationary"), ("D", red, "Corner"))
+        ],
+        loc="upper left",
+        frameon=False,
+        fontsize=9,
+    )
+    titles = (
+        "Peak frequency",
+        "Peak amplitude",
+        "High tangential peak · stability",
+        "Low tangential peak · onset of stick",
+    )
+    for ax, title in zip(axes.flat, titles, strict=True):
+        ax.set_title(title, loc="left", fontsize=11, color=ink, fontweight="bold", pad=8)
+        ax.grid(axis="y", color="#D9E4EC")
+        ax.set_axisbelow(True)
+        ax.spines[:].set_visible(False)
+        ax.tick_params(colors="#4A6274", length=0, pad=4, labelsize=9)
+    keys = freq.get_legend_handles_labels()[0]
+    keys.extend(
+        [
+            Line2D([], [], marker=m, ls="", mfc="white", mec=ink, label=t)
+            for m, t in (("s", "Separated"), ("^", "Fully stuck"))
+        ]
+    )
+    fig.legend(handles=keys, loc="upper center", ncols=5, frameon=False, labelcolor=ink)
     return _finish(fig, path=path, dpi=180, show=show, close=True)
 
 

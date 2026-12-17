@@ -8,26 +8,114 @@ import torch
 
 from demo.contact_peaks import (
     BASE,
+    PRELOAD_LIMITS,
     TRACK,
     WINDOW,
     build,
     calculate,
+    contact_intervals,
     loci,
     open_fraction,
+    peak_info,
+    preload_bounds,
+    scan,
     sweep,
     trace,
 )
-from nhp import PeakSearch
+from nhp import NewtonSolver, PeakSearch
 
 
 class ContactPeaks(unittest.TestCase):
     def test_parameter_grid_and_original_frequency_window(self):
         self.assertEqual(WINDOW, (5.3, 12.4))
-        for key, limits in dict(kx=(2, 160), ky=(5, 180), n0=(10, 1200), mu=(0.02, 1)).items():
+        for key, limits in dict(kx=(2, 160), ky=(5, 180), n0=(-1200, 4000), mu=(0.02, 1)).items():
             grid = TRACK[key]
             self.assertEqual((min(grid), max(grid)), limits)
             self.assertIn(BASE[key], grid)
             self.assertTrue(np.all(np.diff(grid) > 0))
+
+    def test_preload_limits_match_the_linear_responses(self):
+        self.assertEqual(len(TRACK["n0"]), 102)
+        paths, peaks = calculate(grid={"n0": PRELOAD_LIMITS})
+        for n0, stiffness in [(-1200, (40, 80)), (4000, (70, 120))]:
+            with self.subTest(n0=n0):
+                curve = paths["n0", n0]
+                w = np.array([r["omega_rad_s"] for r in curve])
+                np.testing.assert_allclose(w[[0, -1]], WINDOW)
+                self.assertTrue(all(r["open_fraction"] == float(n0 < 0) for r in curve))
+                tips = [r for r in peaks if r["value"] == n0 and r["kind"]]
+                self.assertEqual([p["target"] for p in tips], ["x_main", "y_main"])
+                for axis, k, tip in zip("xy", stiffness, tips, strict=True):
+                    field = "A1" + axis
+                    expected = 100 / np.hypot(k - w**2, 0.4 * w)
+                    np.testing.assert_allclose(
+                        [r[field] for r in curve], expected, rtol=0, atol=1e-8
+                    )
+                    self.assertEqual(tip["sequence"], "open" if n0 < 0 else "elastic")
+                    self.assertEqual(tip["limit"], tip["sequence"])
+                    self.assertEqual(tip["segment"], 1)
+                    self.assertAlmostEqual(tip["omega_rad_s"], np.sqrt(k - 0.08), places=8)
+                    self.assertAlmostEqual(tip[field], 250 / np.sqrt(k - 0.04), places=8)
+
+    def test_arc_correction_at_nearby_folds(self):
+        # The usual ω±0.0001 check straddles the upper fold and cannot verify this peak.
+        for n0, expected in [(-751, 9.18160636), (-749, 9.18316441)]:
+            with self.subTest(n0=n0):
+                _, candidates = scan("n0", n0)
+                row, peak = next((r, p) for r, p in candidates if r["dof"] == "x" and r["seed"] > 9)
+                self.assertEqual(row["slope_coordinate"], "arc")
+                self.assertAlmostEqual(peak.frequency, expected, places=7)
+                self.assertLess(peak.residual, 1e-9)
+                self.assertGreater(peak.left.slope, 0)
+                self.assertLess(peak.right.slope, 0)
+                self.assertEqual(row["growth"] > 0, n0 == -749)
+
+    def test_peak_changes_to_a_corner_before_full_stick(self):
+        search = PeakSearch(sweep(*WINDOW), dof=0, step=0.002, check_step=1e-5)
+        for method in ("analytic", "ad"):
+            with self.subTest(method=method):
+                model = build(n0=2989.978, derivatives=method)
+                peak = search.solve(model, 8.36226)
+                self.assertEqual(peak.kind, "corner")
+                self.assertAlmostEqual(preload_bounds(peak.frequency)[2], 2989.978, places=7)
+                self.assertGreater(peak.left.slope, 0)
+                self.assertLess(peak.right.slope, 0)
+                row = peak_info(model, peak)
+                self.assertIsNone(row["slope"])
+                self.assertEqual(row["left_sequence"], "elastic")
+                self.assertEqual(row["right_sequence"], "elastic/positive/elastic/negative")
+
+    def test_zero_preload_and_permanent_contact_with_slip(self):
+        for method in ("analytic", "ad"):
+            with self.subTest(method=method):
+                zero = build(n0=0, derivatives=method)
+                q = NewtonSolver(zero).solve_w_X(9.85)
+                self.assertAlmostEqual(open_fraction(zero, q), 0.5504844, places=6)
+                closed = build(n0=1200, derivatives=method)
+                q = NewtonSolver(closed).solve_w_X(8.35)
+                self.assertEqual(open_fraction(closed, q), 0)
+                slip = sum(t for name, t in contact_intervals(closed, q) if name != "elastic")
+                self.assertAlmostEqual(slip / (2 * np.pi), 0.2218429, places=6)
+
+    def test_events_on_both_sides_of_preload_bounds(self):
+        # 在三个边界附近分别检查接触、分离和微滑移。Use integer loads on either side.
+        w = np.array([np.sqrt(80 - 0.08), np.sqrt(120 - 0.08), 8.36184])
+        bounds = np.diag(preload_bounds(w))
+        np.testing.assert_allclose(
+            bounds, [-1118.313602, 913.023112, 2989.979227], rtol=0, atol=1e-5
+        )
+
+        def states(n0, omega):
+            model = build(n0=n0)
+            q = NewtonSolver(model, max_iter=80, max_err=1e-11).solve_w_X(omega)
+            return {s for s, _ in contact_intervals(model, q)}
+
+        self.assertEqual(states(-1119, w[0]), {"open"})
+        self.assertNotEqual(states(-1118, w[0]), {"open"})
+        self.assertIn("open", states(913, w[1]))
+        self.assertNotIn("open", states(914, w[1]))
+        self.assertNotEqual(states(2989, w[2]), {"elastic"})
+        self.assertEqual(states(2990, w[2]), {"elastic"})
 
     def test_upper_arc_reenters_the_same_frequency_window(self):
         paths, rows = calculate(grid={"ky": [180]})

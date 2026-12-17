@@ -30,11 +30,12 @@ class ResponseSample:
 
 @dataclass(frozen=True)
 class LocalPeak(ResponseSample):
-    """两侧在相同参数下重新求解 / Both neighbours solve the same forced problem."""
+    """两侧在相同参数下重新求解 / Slopes refer to frequency or local arc coordinate."""
 
     kind: str
     left: ResponseSample
     right: ResponseSample
+    coordinate: str = "omega"
 
 
 @dataclass(frozen=True)
@@ -141,15 +142,69 @@ class PeakSearch:
                 step *= 1.8
             # 变号点可能是跳变 / A narrow bracket alone does not imply a root.
             w = brentq(lambda t: evaluate(t).slope, min(w, edge), max(w, edge), xtol=2e-12)
-        return self._verify(problem, evaluate(w))
-
-    def _verify(self, problem, center):
-        w, q = center.frequency, center.coefficients
-        if not self.sweep.start <= w - self.check_step < w + self.check_step <= self.sweep.stop:
+        if not lo <= w - self.check_step < w + self.check_step <= hi:
             raise PeakNotFound("two-sided check would leave the window")
+        center = evaluate(w)
+        return self._verify(
+            center, lambda h: self.sample(problem, w + h, coefficients=center.coefficients)
+        )
+
+    def solve_arc(self, problem, neighbours):
+        """折点附近用割线投影 s 作局部坐标 / Correct a harmonic peak along a folded FRF.
+
+        Pass three consecutive (ω, q) pairs in continuation order. For z=(q,ω),
+        solve [R; t·(z−z₀)−s]=0, then [R_z; tᵀ] z_s = [0; 1].
+        Left and right refer to increasing s, which need not increase ω.
+        """
+        if self.harmonic is None:
+            raise ValueError("arc correction requires a single harmonic")
+        pair = problem.harmonic_slice(self.dof, self.harmonic)
+        a, base, b = [
+            torch.cat((problem.coefficients(q), problem.scalar(w).reshape(1, 1)), dim=1)
+            for w, q in neighbours
+        ]
+        chord = b - a
+        if not chord.norm() > 0:
+            raise PeakNotFound("degenerate local chord")
+        t = chord / chord.norm()
+        lo, hi = (float(((z - base) * t).sum()) for z in (a, b))
+        if not lo < 0 < hi:
+            raise PeakNotFound("local projection does not bracket the seed")
+
+        def sample(s):
+            z = base + s * t
+            for _ in range(self.max_iter):
+                q, w = z[:, :-1], z[:, -1]
+                r, jac = problem.equilibrium(q, w, True, frequency=True)
+                matrix = torch.cat((jac[0], t))
+                error = torch.cat((r[0], ((z - base) * t).sum(dim=1) - s))
+                if error.abs().max() <= self.max_err:
+                    break
+                z = z - torch.linalg.solve(matrix, error)
+            else:
+                raise PeakNotFound("local arc correction did not converge")
+            if not self.sweep.start <= float(w) <= self.sweep.stop:
+                raise PeakNotFound("arc correction left the frequency window")
+            rhs = torch.zeros_like(error)
+            rhs[-1] = 1
+            dz = torch.linalg.solve(matrix, rhs)
+            slope = float(q[0, pair] @ dz[pair])
+            return ResponseSample(
+                float(w), self._amplitude(problem, q), slope, float(r.abs().max()), q
+            )
+
+        if not sample(lo).slope > 0 > sample(hi).slope:
+            raise PeakNotFound("no arc maximum between adjacent points")
+        s = brentq(lambda u: sample(u).slope, lo, hi, xtol=2e-12)
+        if not lo <= s - self.check_step < s + self.check_step <= hi:
+            raise PeakNotFound("two-sided check would leave the local arc")
+        return self._verify(sample(s), lambda h: sample(s + h), coordinate="arc")
+
+    def _verify(self, center, offset, *, coordinate="omega"):
+        q = center.coefficients
 
         def sides(dw):
-            left, right = (self.sample(problem, w + h, coefficients=q) for h in (-dw, dw))
+            left, right = (offset(h) for h in (-dw, dw))
             if not (
                 left.slope > 0 > right.slope
                 and center.amplitude > max(left.amplitude, right.amplitude)
@@ -174,7 +229,7 @@ class PeakSearch:
             kind = "stationary"
         else:
             raise PeakNotFound("unresolved slope reversal")
-        return LocalPeak(**vars(center), kind=kind, left=left, right=right)
+        return LocalPeak(**vars(center), kind=kind, left=left, right=right, coordinate=coordinate)
 
     def _restart(self, problem):
         """弧长扫频只给候选初值 / Re-correct discrete maxima in decreasing height order."""

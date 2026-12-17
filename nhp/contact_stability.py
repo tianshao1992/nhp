@@ -14,7 +14,7 @@ from .sensitivity import SensitivitySolver
 PARAMETERS = ("kx", "ky", "n0", "mu")
 
 
-def _segment(duration, stiffness, mass, damping, support, stick):
+def _segment(duration, stiffness, mass, damping, support, stick, *, derivatives):
     """机械变分的两个初值列 / The third state holds the entry displacement.
 
     During stick, δT = kx(δx - δx_entry) for purely tangential perturbations.
@@ -25,6 +25,8 @@ def _segment(duration, stiffness, mass, damping, support, stick):
     dk[1] = [-1 / mass, 0, float(stick) / mass]
     a += stiffness * dk
     start = np.array([[1, 0], [0, 1], [1, 0]])
+    if not derivatives:
+        return (expm(a * duration) @ start)[:2], None, None
     if stiffness:
         f, df = expm_frechet(a * duration, dk * duration)
     else:
@@ -45,12 +47,8 @@ def _exponents(flow, derivatives, period):
     return np.log(z[order]) / period, dl[order]
 
 
-def contact_modes(problem, omega, coefficients):
-    """Return modal data for x and y, the response gradient and the event sequence.
-
-    The two diagonal blocks determine the four mechanical multipliers. They
-    do not give coupled mode shapes. Parameter columns are kx, ky, n0 and mu.
-    """
+def _orbit(problem, omega, coefficients, *, derivatives):
+    """Reconstruct a cycle with at least one slip or separation interval."""
     fn = problem.fn
     w = problem.scalar(omega)
     omega = w.item()
@@ -66,16 +64,69 @@ def contact_modes(problem, omega, coefficients):
     if (
         not all(float(problem.model.M[i, i]) > 0 for i in (0, 1))
         or any(a[0, 1] != 0 or a[1, 0] != 0 for a in matrices)
-        or not all(float(getattr(fn, name)) > 0 for name in PARAMETERS)
+        or not all(float(getattr(fn, name)) > 0 for name in ("kx", "ky", "mu"))
         or not 0 < omega < np.inf
     ):
-        raise ValueError("requires diagonal M, C, K and positive contact parameters and frequency")
+        raise ValueError("requires diagonal M, C, K and positive stiffness, friction and frequency")
+    if derivatives and not float(fn.n0) > 0:
+        raise ValueError("contact_modes requires a positive preload")
 
     q = problem.coefficients(coefficients)
     projection = prepare(fn, q.cpu().numpy().reshape(-1, 2, 2), problem.config.samples)
     intervals = state_durations(projection)
     if all(state == "elastic" for state, _, _ in intervals):
         raise ValueError("permanently stuck slider retains an independent memory state")
+    return w, q, projection, intervals
+
+
+def _flows(problem, omega, projection, intervals, directions=None):
+    """周期传递矩阵与可选的参数导数 / One monodromy block per axis."""
+    matrices = problem.model.M, problem.model.C, problem.model.K
+    for axis in (0, 1):
+        mass, damping, support = [float(a[axis, axis]) for a in matrices]
+        flow = np.eye(2)
+        dp = None if directions is None else np.zeros((4, 2, 2))
+        for state, angle, gradient in intervals:
+            active = state == "elastic" if axis == 0 else state != "open"
+            k = projection.parameter_values[axis] if active else 0.0
+            f, ft, fk = _segment(
+                angle / omega,
+                k,
+                mass,
+                damping,
+                support,
+                axis == 0,
+                derivatives=directions is not None,
+            )
+            if directions is not None:
+                # D_p(P_n ... P_1) includes moving stick, slip and separation times.
+                dt = gradient @ directions / omega
+                df = dt[:, None, None] * ft
+                df[axis] += fk
+                dp = df @ flow + f @ dp
+            flow = f @ flow
+        yield flow, dp
+
+
+def contact_growth(problem, omega, coefficients) -> float:
+    """固定轨道的最大增长率 / Return log ρ(Φ) / T for any signed preload.
+
+    Only the two mechanical blocks are needed. No parameter sensitivity is
+    required at zero preload or when multipliers coincide.
+    """
+    w, _, projection, intervals = _orbit(problem, omega, coefficients, derivatives=False)
+    flows = _flows(problem, w.item(), projection, intervals)
+    radius = max(np.max(abs(np.linalg.eigvals(flow))) for flow, _ in flows)
+    return float(np.log(radius) * w.item() / (2 * np.pi))
+
+
+def contact_modes(problem, omega, coefficients):
+    """Return modal data for x and y, the response gradient and the event sequence.
+
+    The two diagonal blocks determine the four mechanical multipliers. They
+    do not give coupled mode shapes. Parameter columns are kx, ky, n0 and mu.
+    """
+    w, q, projection, intervals = _orbit(problem, omega, coefficients, derivatives=True)
     # R_q q_p = -R_p. Use the selected derivative backend for the orbit.
     if problem.config.derivatives == "analytic":
         jac = projection.jacobian
@@ -86,20 +137,6 @@ def contact_modes(problem, omega, coefficients):
             [solver.solve1(w, q, name).cpu().numpy().ravel() for name in PARAMETERS]
         )
     directions = np.vstack((dq, np.eye(4)))
-    modes = []
-    for axis in (0, 1):
-        mass, damping, support = [float(a[axis, axis]) for a in matrices]
-        flow = np.eye(2)
-        dp = np.zeros((4, 2, 2))
-        for state, angle, gradient in intervals:
-            active = state == "elastic" if axis == 0 else state != "open"
-            k = projection.parameter_values[axis] if active else 0.0
-            f, ft, fk = _segment(angle / omega, k, mass, damping, support, axis == 0)
-            # D_p(P_n ... P_1) includes moving stick, slip and separation times.
-            dt = gradient @ directions / omega
-            df = dt[:, None, None] * ft
-            df[axis] += fk
-            dp = df @ flow + f @ dp
-            flow = f @ flow
-        modes.append(_exponents(flow, dp, 2 * np.pi / omega))
+    flows = _flows(problem, w.item(), projection, intervals, directions)
+    modes = [_exponents(flow, dp, 2 * np.pi / w.item()) for flow, dp in flows]
     return modes, dq, [(state, angle) for state, angle, _ in intervals]

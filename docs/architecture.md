@@ -38,7 +38,7 @@ Model(K,C,M)       fl(ω)       fn       HBConfig(H,Nt,derivatives)
 | 频带、步长或试探频率 | [FrequencySweep](../nhp/sweep.py) | `solve` 收集结果，`steps` 逐点返回 $(\omega,q,\mathrm{info})$。`failure` 标记提前终止 |
 | 固定频率或独立工况 | [ParameterSweep 和 ParameterGrid](../nhp/sweep.py) | 前者延拓单个力参数，后者按笛卡尔积逐工况运行。二者都保留基准工况 |
 | 峰频初值、参数范围、自由度和谐波 | [PeakTrack](../nhp/resonance.py) | 校正局部驻点，正向或反向延拓至指定参数，逐点核对负曲率 |
-| 频窗、峰值定义、独立建模函数和参数序列 | [PeakSearch](../nhp/peak_search.py) | `sample` 给定频率求解与求导，`solve` 双侧复核，`trace` 返回每个工况的峰、分段编号和重扫状态 |
+| 频窗、峰值定义、独立建模函数和参数序列 | [PeakSearch](../nhp/peak_search.py) | `sample` 定频求解与求导，`solve` 双侧复核，`solve_arc` 在折点附近用局部割线投影校正，`trace` 返回各工况的峰与分段编号 |
 | 已接受的频响或参数支，选做点号 | [Stability 和 Sensitivity](../nhp/analysis.py) | 返回增长率与三态判据，或 $q_p,q_{pr}$。给定参数支会逐点恢复参数值 |
 
 `FrequencySweep` 未给步长时，用频带的 1% 估计初始弦长。只传 `probe` 或 `arc_len` 中的一种。默认按旧算例保留弧长步，允许最后一步跨过边界。`endpoints=True` 把初始点和校正后的精确终点也纳入结果。频率折返时不能排序或按频率去重。`indices` 指沿支的步号。

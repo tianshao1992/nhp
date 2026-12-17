@@ -17,7 +17,7 @@ The model follows [Petrov and Ewins (2003), Fig. 8](examples/2003_friction_inter
 $$
 \begin{aligned}
 \ddot x+0.4\dot x+40x+T &=100\sin\omega t,\qquad T=k_x(x-z),\\
-\ddot y+0.4\dot y+80y+N-N_0 &=100\sin\omega t,\qquad N=[N_0+k_y y]_+ .
+\ddot y+0.4\dot y+80y+N-[N_0]_+ &=100\sin\omega t,\qquad N=[N_0+k_y y]_+ .
 \end{aligned}
 $$
 
@@ -25,9 +25,15 @@ $$
 
 The dark lines connect **forced first-harmonic maxima** using the stationary criterion of [Petrov (2006)](https://doi.org/10.1115/GT2006-90147). The middle row shows a second tangential peak near the normal resonance. At baseline the normal peak occurs at 10.30709 rad/s. The local tangential peak follows at 10.46036 rad/s with 41.46% lift-off. Changing $k_x$ or $\mu$ leaves the normal response unchanged because coupling is one-way.
 
-**The frequency interval stays at 5.3–12.4 rad/s.** The four parameter ranges are $k_x=2$–$160$, $k_y=5$–$180$, $N_0=10$–$1200$ and $\mu=0.02$–$1$. Each column shows five representative frequency responses. The dashed red curve follows the additional unstable tangential peak at low friction.
+**The frequency interval stays at 5.3–12.4 rad/s.** The four parameter ranges are $k_x=2$–$160$, $k_y=5$–$180$, $N_0=-1200$ to $4000$ and $\mu=0.02$–$1$. Each column shows five representative frequency responses. Red dashes mark unstable peaks at negative preload and low friction.
 
-At $k_y=180$, the forward sweep reaches the upper frequency limit on the low-amplitude branch. Continuing stiffness at 12.4 rad/s and sweeping back from the high-amplitude solution recovers the normal peak at 12.15897 and the tangential peak at 12.27273 rad/s. Both derivative backends found **289 maxima in 97 independent cases**. The maximum frequency difference was $1.42\times10^{-14}$ rad/s at order ten.
+**The preload column tracks both main peaks from full separation to full stick.** Squares on the dashed line mark an initial gap $g=30$, encoded by $N_0=-k_y g=-1200$. Triangles on the dotted line mark continuous contact without slip at $N_0=4000$. The orange curve at $N_0=1200$ matches the fully stuck normal response, yet the slider still slips near tangential resonance. The tangential peak reaches **13.66** at 1200 and **29.89** at 4000. [Preload bounds](docs/figures/preload_bounds.png)
+
+![Peak frequency and amplitude over 102 preload levels, with a close look at unstable peaks and the transition to full stick](docs/figures/preload_peaks.png)
+
+Both main peaks span all 102 levels. The high-frequency tangential peak appears at 61 sampled values from −947 to 845. Near a fold, `PeakSearch.solve_arc` corrects the peak using a local arc coordinate. The lower right panel shows five corners identified by one-sided slopes just before full stick.
+
+At $k_y=180$, the forward sweep reaches the upper frequency limit on the low-amplitude branch. Continuing stiffness at 12.4 rad/s and sweeping back from the high-amplitude solution recovers the normal peak at 12.15897 and the tangential peak at 12.27273 rad/s. Across all four columns we identified **477 maxima in 171 independent cases**. At order ten, peak frequencies from analytic and automatic differentiation differed by at most $4.85\times10^{-12}$ rad/s.
 
 [Notebook 01](demo/01_contact_peaks.ipynb) · [Model and tracking](demo/contact_peaks.py) · [Separate study of two lift-offs per cycle](docs/contact_wide.md)
 
