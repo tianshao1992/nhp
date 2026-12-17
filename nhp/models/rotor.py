@@ -6,6 +6,9 @@ import torch
 
 from nhp.harmonic import DynamicStiffness, Model
 
+# nhp/models/rotor.py → repository root. Same file as Benchmark --model.
+ROTOR_MODEL = Path(__file__).resolve().parents[2] / "matlab.mat"
+
 
 def load_rotor_matrices(path):
     """读取转子模型 / Load M₀, C₀, C₁, K₀, K₁, K₂ from a MATLAB v7.3 file."""

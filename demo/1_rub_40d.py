@@ -5,7 +5,7 @@ from pathlib import Path
 
 from nhp import FrequencySweep, HarmonicBalance, HBConfig, UnbalanceLoad
 from nhp.forces import Rub
-from nhp.models.rotor import RotorModel, load_rotor_matrices
+from nhp.models.rotor import ROTOR_MODEL, RotorModel, load_rotor_matrices
 from nhp.tools import Display, Experiment
 from nhp.tools.Results import save_mat
 
@@ -15,8 +15,8 @@ def main():
     parser.add_argument(
         "--model",
         type=Path,
-        default=Path(__file__).resolve().parents[1] / "matlab.mat",
-        help="转子矩阵 / MATLAB v7.3 rotor matrices",
+        default=ROTOR_MODEL,
+        help="仓库根目录 matlab.mat / MATLAB v7.3 rotor matrices",
     )
     args = Experiment.parse_demo(parser, __file__)
     output = args.output
@@ -49,7 +49,7 @@ def main():
 
     Display.plot_sweeps(sweeps, path=output / "result_rubs.svg", close=args.no_show)
     labels = [(f"Local displacement {j}", f"Local force {j}") for j in (1, 2)]
-    Display.plot_loops(sweeps, path=args.output / "loops.svg", labels=labels, show=not args.no_show)
+    Display.plot_loops(sweeps, path=output / "loops.svg", labels=labels, show=not args.no_show)
 
 
 if __name__ == "__main__":

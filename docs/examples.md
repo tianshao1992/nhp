@@ -24,7 +24,7 @@
 | [1_friction_2d](../demo/1_friction_2d.py) | 6 / 512 | 法向运动耦合，8 档切向刚度 |
 | [1_blade_lumped](../demo/1_blade_lumped.py) | 4 / 512 | 4 个扇区，16 个自由度，8 档预载 |
 | [1_rub_2d](../demo/1_rub_2d.py) | 6 / 4096 | 同步不平衡载荷，正向扫至 $1.5\sqrt{K/M}$ |
-| [1_rub_40d](../demo/1_rub_40d.py) | 5 / 1024 | 固定激励位置，移动六组碰摩自由度。需原始模型 |
+| [1_rub_40d](../demo/1_rub_40d.py) | 5 / 1024 | 固定激励位置，移动六组碰摩自由度。读取仓库根目录 `matlab.mat` |
 
 四个 `1_friction_*` 入口均可选 `--integration aft|event`，除寻峰外默认 `aft`。其余未标记的力元使用采样。
 
@@ -51,9 +51,10 @@ python -m demo.1_friction_2d --derivatives ad --integration aft --no-show
 
 ```powershell
 python -m nhp.tools.Benchmark --output demo/results/run_01 --jobs 2
-python -m nhp.tools.Benchmark --model "input/matlab.mat" --output demo/results/run_01
+python -m demo.1_rub_2d --no-show
+python -m demo.1_rub_40d --model matlab.mat --no-show
 ```
 
-`--model` 指向 MATLAB v7.3 文件，`Model` 组必须含 `M0, C0, C1, K0, K1, K2` 六个 $40\times40$ 矩阵。缺少模型的 40 自由度计算标为 `blocked`。已有结果目录会复用带 `summary.json` 的记录，补齐原模型后可重试受阻的转子。加载历史结果时会重新核对缺失模型的路径。修改算法后请指定新输出目录。
+`1_rub_40d` 和批处理器默认都读取仓库根目录的 `matlab.mat`。这是 MATLAB v7.3 文件，`Model` 组必须含 `M0, C0, C1, K0, K1, K2` 六个 $40\times40$ 矩阵。在项目根目录运行时，`1_rub_2d` 写入 `demo/results/1_rub_2d/<ad或analytic>/result_rub.svg`，`1_rub_40d` 写入 `demo/results/1_rub_40d/<ad或analytic>/` 下的 `mat_(10, 11).mat` 至 `mat_(20, 21).mat`、`result_rubs.svg` 和 `loops.svg`。批处理把同一批文件放在 `<脚本名>/<后端>/results/`。缺少 `matlab.mat` 时，40 自由度计算标为 `blocked`。已有非 `blocked` 记录会复用；补上该文件后，`blocked` 记录按当前 `--model` 重试。修改算法后请指定新输出目录。
 
 报告中 `solves.csv` 的 `coefficient_row` 指向 `coefficients.npz` 的 `X` 行。`accepted` 包括初始 Newton 点、试探频率和峰值校正等求解调用，因此通常比曲线点数多。`stages.csv` 的父阶段包含子阶段，不可逐行相加。并行时墙钟时间会受系统负载影响。`curve_comparison.csv` 只在同一横坐标网格上给出逐点误差，弧长曲线允许频率折返。

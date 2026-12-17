@@ -22,6 +22,7 @@ from weakref import WeakKeyDictionary
 
 import numpy as np
 
+from nhp.models.rotor import ROTOR_MODEL
 from nhp.timing import Timings
 
 from .Results import write_csv
@@ -565,7 +566,7 @@ def _report(root, rows):
 def main():
     parser = ArgumentParser(description=__doc__)
     parser.add_argument("--demo", nargs="+", choices=DEMOS, default=DEMOS)
-    parser.add_argument("--model", type=Path, default=PROJECT / "matlab.mat")
+    parser.add_argument("--model", type=Path, default=PROJECT / ROTOR_MODEL.name)
     parser.add_argument(
         "--jobs", type=int, default=1, help="number of independent demo pairs to run concurrently"
     )

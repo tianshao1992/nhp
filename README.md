@@ -1,6 +1,4 @@
-<p align="center">
-  <a href="docs/logo.md"><img src="docs/figures/nhp-resonance.png" width="288" alt="nhp"></a>
-</p>
+![nhp](docs/figures/nhp-resonance.png)
 
 # nhp · 非线性振动的谐波平衡求解器
 
@@ -100,7 +98,7 @@ $$
 | `derivatives="analytic"` | 显式组装区间矩、移动端点项与粘着历史的导数 | 批量计算、核查推导、二阶方向导数 |
 | `derivatives="ad"` | 将数值事件根接回 PyTorch 计算图，对区间投影与历史递推求导 | 验证新力律、交叉检查手推切线 |
 
-**一个能手算的例子**　令 $x=a_0+\cos\theta$，$f=10[x-0.5]_+$。在 $a_0=0$ 处，两个事件后端都得到平均力的二阶导数 $F_0''=20/(\pi\sqrt{3})\approx3.675526$。改用固定 1024 点采样，两者都得到零。平均力仅相差约 $2.9\times10^{-6}$，但固定采样下参与接触的点数在局部不变，一阶导数形成了阶梯。
+**一个能手算的例子**　令 $$ x=a_0+\cos\theta $$，$f=10[x-0.5]_+$。在 $a_0=0$ 处，两个事件后端都得到平均力的二阶导数 $F_0''=20/(\pi\sqrt{3})\approx3.675526$。改用固定 1024 点采样，两者都得到零。平均力仅相差约 $2.9\times10^{-6}$，但固定采样下参与接触的点数在局部不变，一阶导数形成了阶梯。
 
 ![接触区间移动，一阶导数的采样阶梯，以及事件积分和固定采样在曲率上的差异](docs/figures/event_derivatives.png)
 
@@ -163,7 +161,7 @@ $$
 ## 深入阅读与复现
 
 - **学习算法**　[理论](docs/theory.md) · [求解过程](docs/algorithms.md) · [7 本带输出的 Notebook](docs/notebooks/README.md) · [架构与扩展](docs/architecture.md)
-- **选择问题**　[15 个教学算例](docs/examples.md) · [30 条文献记录](examples/README.md)，其中 9 项部分复算原模型、7 项验证方法、14 项列出缺失输入。40 自由度转子需要另备原始矩阵。
+- **选择问题**　[15 个教学算例](docs/examples.md) · [30 条文献记录](examples/README.md)，其中 9 项部分复算原模型、7 项验证方法、14 项列出缺失输入。40 自由度转子需要另备仓库根目录的 `matlab.mat`。
 - **离线阅读**　克隆后用浏览器打开 `docs/guide.html` 和 `examples/index.html`。图、表和公式随仓库提供。论文原文按 DOI 访问。
 
 ```bash
