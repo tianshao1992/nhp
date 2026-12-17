@@ -4,13 +4,59 @@
 
 # nhp · 非线性振动的谐波平衡求解器
 
-**Nonlinear Harmonic Balance in PyTorch**　[English](README.en.md) · [图解入门](docs/README.md) · [七个数值实验](docs/notebooks/README.md) · [Petrov 论文复算](examples/README.md)
+**Nonlinear Harmonic Balance in PyTorch**　[English](README.en.md) · [算例解析](docs/showcase.md) · [图解入门](docs/README.md) · [七个数值实验](docs/notebooks/README.md) · [Petrov 论文复算](examples/README.md)
 
-**接触只持续一个周期的万分之几，怎样算准它对共振峰的影响？** `nhp` 从质量、阻尼、刚度矩阵出发，求解多自由度系统的周期响应。它把 Petrov 的分段接触积分与 PyTorch 自动微分结合起来，保留一套手推解析导数，方便在同一个模型上核对精度、比较速度、追查收敛问题。
+**同一个转速，转子可以有几种响应？求到的共振峰稳定吗？** `nhp` 用 PyTorch 求解多自由度系统的非线性周期振动。从 $M,C,K$、外载和非线性力出发，沿折返分支扫频，追踪受迫共振峰，计算灵敏度与稳定性。
 
-![五档激振幅值下的基频与二次谐波频响、受迫共振峰轨迹和反向滑移尖峰](docs/figures/response_atlas.png)
+开发新力律时，**自动微分**让你直接对力的投影求导。批量扫参时，可切换到**手推解析微分**，复用同一套求解器。两条路径都能处理 Petrov 式的分段接触积分。[看七组精度与速度对照](docs/derivatives.md) · [三个算例的方程与验证](docs/showcase.md)
 
-**读图**　纵轴采用对数刻度。实线是五档激振幅值的扫频结果，虚线连接随激励变化的共振峰。右图橙色菱形处，二次谐波在 **3.449725 rad/s** 达到尖峰。此时粘着区里刚出现一段反向滑移，导数从正跳到负。图中 $a=180$ 与 $181$ 之间的虚线断开，因为加密后仍无法确认两峰连续。[图 4 模型与数据](examples/2006_direct_resonance/README.md) · [尖峰诊断](docs/notebooks/06_nonsmooth_resonance.ipynb) · [重绘此图](docs/figures/response_atlas.py)
+## 01　二维转子碰摩，峰值降低时轨道反而失稳
+
+![改变不平衡量与摩擦系数时的转子频响、受迫峰线和稳定性转变](demo/results/reference/rub_peaks/figure.png)
+
+深色虚线连接不同参数下的**受迫响应峰**。实心圆表示峰上轨道稳定，空心圆表示失稳。右图固定不平衡量 $U=80$ g·mm，将摩擦系数从 0.20 提高到 0.70，峰值半径由 **158.85 降至 121.02 μm**，但峰上轨道在 $\mu\approx0.375095$ 越过稳定边界。只看峰高会错过这个变化。
+
+两套微分后端分别计算 9 条独立频响和 123 条峰记录。用同步圆轨道方程复核峰频，再用旋转坐标系变分方程复核 Hill 增长率。[代码](demo/rub_peaks.py) · [频响](demo/results/reference/rub_peaks/sweeps.csv) · [峰值和判稳](demo/results/reference/rub_peaks/peaks.csv)
+
+## 02　三自由度、三个限位，刚度达到 $10^{12}$ N/m
+
+![三自由度系统四次折返，96 rad/s 处五个交点，右侧三段限位接触均在相邻采样点之间](demo/results/reference/stiff_stops/figure.png)
+
+沿同一条支从 40 扫到 130 rad/s，保留 **710 个点、四次折返**。在 96 rad/s 的截面上分别校正出五组解。右图放大第一质量块基频幅值最大的那组解。三段接触都落在相邻采样点之间，1,024 点等距采样给出的三个平均力全部为零，事件积分得到 **3.395、2.324、0.597 N**。
+
+这里保持波形不变，只切换积分方式。再从较低刚度沿另一条路径复算这五组解。从五阶增至九阶后，最大解的第一质量块基频幅值降低约 5.1%。积分精度和谐波截断误差需要分开判断。[代码](demo/stiff_stops.py) · [频响](demo/results/reference/stiff_stops/sweeps.csv) · [三档刚度与两种截断复核](demo/results/reference/stiff_stops/checks.csv)
+
+## 03　沿折返支追踪灵敏度和稳定边界
+
+![耦合立方振子的多值频响、刚度灵敏度及两条中性稳定折点轨迹](demo/results/reference/branch_stability/figure.png)
+
+三档激励下，实线稳定、虚线失稳。中图给出固定频率下相对位移基频幅值对立方刚度的灵敏度。靠近折点时，微小的刚度变化就可能显著改变响应。右图沿激励幅值追踪两条折点线，标出这条支上的三解区。
+
+在 $F=0.175$、$\omega=2.22$ rad/s 处，三个周期解的最大增长率分别为 **−0.04260、+0.09274、−0.04020**。中间支失稳。时域变分与 Hill 计算的增长率最大绝对差为 $2.34\times10^{-8}$。[代码](demo/branch_stability.py) · [975 个灵敏度](demo/results/reference/branch_stability/branches.csv) · [62 个折点](demo/results/reference/branch_stability/folds.csv) · [同频三解复核](demo/results/reference/branch_stability/checks.csv)
+
+## 运行三个算例
+
+推荐 Python 3.11。在仓库根目录运行，结果写到 `demo/results/<算例名>/`。下面的 Python 片段只求一个碰摩峰，可以先用它对比两套微分后端。
+
+```bash
+git clone https://github.com/tianshao1992/nhp.git
+cd nhp
+python -m pip install -e ".[demo,notebooks]"
+python -m demo.rub_peaks --no-show
+python -m demo.stiff_stops --refine --no-show
+python -m demo.branch_stability --no-show
+```
+
+```python
+from demo.rub_peaks import SEARCH, rotor
+
+for backend in ("analytic", "ad"):
+    problem = rotor(unbalance=80, mu=0.70, derivatives=backend)
+    peak = SEARCH.solve(problem, 200.0)
+    print(backend, f"{peak.frequency:.6f} rad/s", f"{peak.amplitude*1e6:.3f} μm")
+```
+
+两个后端都给出 **200.088968 rad/s、121.022 μm**。初值 200 rad/s 用来选定局部峰。完整模型在 [`rotor`](demo/rub_peaks.py) 中组装。首次接触谐波平衡，可从[两自由度图解与最小代码](docs/README.md)开始。
 
 ## 从 Petrov 的解析推导到自动微分
 
@@ -53,53 +99,11 @@ $$
 
 相对差为两套结果之差的 Frobenius 范数除以两者范数的较大值。高刚度下还要独立核验接触窗与绝对误差。计时使用 PyTorch CPU、float64、两轮预热、交替顺序和 11 次重复。[完整精度与计时图](demo/results/reference/derivatives/comparison.png) · [逐次记录](demo/results/reference/derivatives/timings.csv) · [差分步长与高精度积分复核](docs/derivatives.md)
 
-## 跑通第一条频响
+## Petrov 论文复算与核心功能
 
-建议使用 Python 3.11。下面的命令安装本项目、绘图和 Notebook 依赖，运行两自由度间隙模型，再复测上表。
+![五档激振幅值下的基频与二次谐波频响、受迫共振峰轨迹和反向滑移尖峰](docs/figures/response_atlas.png)
 
-```bash
-git clone https://github.com/tianshao1992/nhp.git
-cd nhp
-python -m pip install -e ".[demo,notebooks]"
-python -m demo.workflow --derivatives analytic --no-show
-python -m demo.compare_derivatives --repeat 11 --no-show
-```
-
-![两自由度间隙系统，第一质量块受到简谐激励和单侧限位，第二质量块经弹簧耦合](docs/figures/gap_model.svg)
-
-```python
-from nhp import FrequencySweep, HarmonicBalance, HarmonicLoad, HBConfig, Model
-from nhp.forces import Gap
-
-model = Model(K=[[40, -4], [-4, 80]], C=[[0.4, 0], [0, 0.6]], M=[[1, 0], [0, 1]])
-fl = HarmonicLoad((0,), sine=10)
-fn = Gap((0,), g=1, k=2, integration="event")
-config = HBConfig(harmonics=3, samples=256, derivatives="ad")
-problem = HarmonicBalance(model, fl, fn, config)
-
-curve = FrequencySweep(4, 8, arc_len=0.15, endpoints=True).solve(problem)
-if curve.failure:
-    raise RuntimeError(curve.failure)
-omega, A1 = curve.values, curve.harmonic_amplitude(dof=0)
-```
-
-上面得到扫频点。以离散最大值为初值，再联立平衡方程与驻值条件校正峰频。
-
-```python
-from nhp import PeakTrack
-
-i = A1.argmax()
-track = PeakTrack("k", start=2, stop=4, frequency=omega[i], arc_len=0.5)
-peaks = track.solve(problem, coefficients=curve.coefficients[i])
-for p in (peaks[0], peaks[-1]):
-    print(f"k={p.parameter:g}  ω*={float(p.frequency):.6f}  A₁={p.amplitude:.6f}")
-```
-
-![两自由度频响与局部共振峰放大图](demo/results/reference/workflow.png)
-
-把限位弹簧刚度从 2 加到 4，基频峰从 **6.338814** 移到 **6.388557 rad/s**，幅值由 **3.883326** 降到 **3.850843**。[完整脚本](demo/workflow.py) · [两套后端的峰值表](demo/results/reference/README.md) · [物理量与代码逐项对照](docs/README.md)
-
-## 核心功能与主要算例
+**读图**　纵轴采用对数刻度。实线是五档激振幅值的扫频结果，虚线连接随激励变化的共振峰。右图橙色菱形处，二次谐波在 **3.449725 rad/s** 达到尖峰。此时粘着区里刚出现一段反向滑移，导数从正跳到负。图中 $a=180$ 与 $181$ 之间的虚线断开，因为加密后仍无法确认两峰连续。[图 4 模型与数据](examples/2006_direct_resonance/README.md) · [尖峰诊断](docs/notebooks/06_nonsmooth_resonance.ipynb) · [重绘此图](docs/figures/response_atlas.py)
 
 | 研究问题 | 求解入口 | 可复核的结果 |
 |---|---|---|
@@ -112,6 +116,10 @@ for p in (peaks[0], peaks[-1]):
 | 能否接入已有结构矩阵？ | [nhp.fem](nhp/fem/) | [ANSYS 与 Abaqus 矩阵导入](docs/fem.md)、自由度映射、降阶及教学矩阵对照 |
 
 **适用范围**　当前重点是多自由度和降阶系统。`PeakTrack` 处理光滑驻点，`PeakSearch` 要求频率可作局部坐标。事件合并或擦边时，经典导数可能不存在。带滑块历史的摩擦需要额外的状态变分，当前 Hill 接口不对它给出稳定性判定。
+
+## 下一步　叶片有限元
+
+目前可读入 [ANSYS 和 Abaqus 导出的矩阵](docs/fem.md)，也有[集中参数叶片模型](demo/1_blade_lumped.py)。下一阶段将接入真实叶片的矩阵、接触面自由度映射和激励，先核对线性模态，再验证降阶后的接触响应与峰线。**当前三组结果均来自低维模型。**
 
 ## 与相关工作的联系
 
@@ -133,6 +141,7 @@ for p in (peaks[0], peaks[-1]):
 
 ```bash
 python -m unittest discover -s tests
+python -m demo.compare_derivatives --repeat 11 --no-show
 python -m examples.2006_direct_resonance.separation
 python -m examples.2006_direct_resonance.overlay
 python docs/figures/response_atlas.py

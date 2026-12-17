@@ -13,6 +13,7 @@ ROOT = DOCS.parent
 OUTPUT = DOCS / "guide.html"
 CHAPTERS = [
     ("start", "两自由度图解", DOCS / "README.md"),
+    ("showcase", "三个进阶算例", DOCS / "showcase.md"),
     ("intro", "阅读与运行", DOCS / "notebooks/README.md"),
     ("theory", "谐波平衡理论", DOCS / "theory.md"),
     ("algorithms", "求解器逐步解读", DOCS / "algorithms.md"),

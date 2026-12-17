@@ -680,3 +680,258 @@ def plot_workflow(curve, cases, peaks, *, path, show=False):
     return plot_panels(
         panels, columns=2, path=path, dpi=155, show=show, close=not show, fig_size=(11, 4.1)
     )
+
+
+def plot_stops(rows, states, pulses, omega, *, path, show=False):
+    """三自由度频响和放大的接触窗 / Response and contact windows on the phase grid."""
+    ink = "#153752"
+    colors = ("#204C89", "#008B85", "#DB682C")
+    fig = plt.figure(figsize=(11.2, 4.15))
+    grid = fig.add_gridspec(
+        1, 2, width_ratios=(1.65, 1), wspace=0.24, left=0.068, right=0.98, top=0.82, bottom=0.2
+    )
+    ax = fig.add_subplot(grid[0])
+    freq = [r["omega_rad_s"] for r in rows]
+    ax.axvline(omega, lw=1, color="#97aabd", ls=":")
+    for i, c in enumerate(colors, 1):
+        ax.plot(freq, [r[f"x{i}_mm"] for r in rows], color=c, lw=1.85, label=f"Mass {i}")
+    amp = [_array(q).reshape(-1, 2, 3)[1, :, 0] for q in states]
+    ax.scatter(
+        [omega] * len(amp),
+        1000 * np.linalg.norm(amp, axis=1),
+        ec=ink,
+        fc="white",
+        s=28,
+        zorder=5,
+        lw=1.5,
+    )
+    ax.set(
+        xlim=(40, 130),
+        ylim=(0, 1.62),
+        xlabel=r"Frequency $\omega$ (rad/s)",
+        ylabel="Fundamental amplitude (mm)",
+    )
+    ax.set_title(
+        r"Five solutions at $\omega=96$ rad/s",
+        loc="left",
+        pad=17,
+        weight="bold",
+        color=ink,
+        fontsize=13,
+    )
+    ax.legend(loc="upper left", frameon=False, fontsize=9)
+    ax.spines[["top", "right"]].set_visible(False)
+    ax.grid(alpha=0.16)
+    ax.set_axisbelow(True)
+    ax.annotate(
+        "Largest of five",
+        xy=(omega, 1000 * np.linalg.norm(amp[0])),
+        xytext=(80, 1.48),
+        xycoords="data",
+        color=ink,
+        ha="center",
+        fontsize=9,
+        arrowprops=dict(arrowstyle="-", color=ink, shrinkB=6),
+    )
+    small = grid[1].subgridspec(3, 1, hspace=0.59)
+    for i, ((samples, force), c) in enumerate(zip(pulses, colors, strict=True)):
+        win = fig.add_subplot(small[i])
+        win.fill_between(samples, force / 1000, color=c, alpha=0.12)
+        win.plot(samples, force / 1000, color=c, lw=1.8)
+        win.plot(samples[[0, -1]], force[[0, -1]] / 1000, "o", color=c, clip_on=False)
+        win.set_xticks([samples[0], samples[-1]])
+        win.set(xlim=(samples[0], samples[-1]), ylim=(0, force.max() / 680), yticks=[])
+        win.text(
+            0.99,
+            0.80,
+            f"Stop {i + 1}   {force.max() / 1000:.2f} kN",
+            ha="right",
+            color=c,
+            transform=win.transAxes,
+            fontsize=9,
+            weight="bold",
+        )
+        win.tick_params(length=0, labelsize=9, colors=ink)
+        win.spines[["left", "right", "top"]].set_visible(False)
+        win.spines["bottom"].set_color("#adbeca")
+        if i == 0:
+            win.set_title(
+                "Between adjacent samples",
+                loc="left",
+                pad=17,
+                weight="bold",
+                color=ink,
+                fontsize=13,
+            )
+    win.set_xlabel(r"Phase index $1024\,\theta / (2\pi)$")
+    return _finish(fig, path=path, dpi=180, show=show, close=True)
+
+
+def plot_rub_peaks(paths, peaks, unbalances, frictions, gap, *, path, show=False):
+    ink = "#16314B"
+    palette = ["#778EA6", "#157F98", "#224FA2", "#07987B", "#DB6A31"]
+    fig, axes = plt.subplots(1, 2, figsize=(11.2, 4.3), facecolor="white")
+    for ax, axis, settings in zip(axes, ("U", "mu"), (unbalances, frictions)):
+        left = axis == "U"
+        locus = [p for p in peaks if p["axis"] == axis]
+        colors = palette if left else [palette[j] for j in (4, 3, 1, 0, 2)]
+        for value, color in zip(settings, colors):
+            u, mu = (value, 0.7) if left else (80, value)
+            curve = paths[u, mu]
+            label = str(value) if left else f"{value:.2f}"
+            ax.plot(
+                [c["omega_rad_s"] for c in curve],
+                [c["radius_um"] for c in curve],
+                color=color,
+                lw=1.9,
+                label=label,
+            )
+            marker = next(p for p in locus if p["U_g_mm"] == u and p["mu"] == mu)
+            face = ink if marker["status"] == "stable" else "white"
+            ax.scatter(
+                marker["omega_rad_s"],
+                marker["radius_um"],
+                s=37,
+                edgecolor=ink,
+                facecolor=face,
+                linewidth=1.5,
+                zorder=5,
+            )
+        ax.plot(
+            [p["omega_rad_s"] for p in locus],
+            [p["radius_um"] for p in locus],
+            lw=2.1,
+            color=ink,
+            ls=(0, (3, 1.7)),
+            zorder=4,
+        )
+        ax.axhline(gap * 1e6, color="#95A6B4", ls=(0, (2, 3)), lw=1.15, zorder=1.8)
+        ax.set_title(
+            r"Unbalance $U$ (g mm)   /   $\mu=0.70$"
+            if left
+            else r"Friction $\mu$   /   $U=80$ g mm",
+            loc="left",
+            weight="bold",
+            color=ink,
+            fontsize=13,
+            pad=31,
+        )
+        ax.set(
+            xlim=(115, 285) if left else (166, 233),
+            ylim=(10, 168) if left else (85, 168),
+            xlabel=r"Rotor speed $\omega$ (rad/s)",
+            ylabel=r"Orbit radius $R$ ($\mu$m)",
+        )
+        ax.grid(axis="y", color="#E0E9EF")
+        ax.set_axisbelow(True)
+        ax.spines[:].set_visible(False)
+        ax.tick_params(colors="#4E6174", length=0, pad=5)
+        ax.legend(
+            frameon=False,
+            ncols=5,
+            loc="lower left",
+            labelcolor=ink,
+            mode="expand",
+            bbox_to_anchor=(0, 1.0, 1, 0),
+            handlelength=1.8,
+            borderaxespad=0,
+        )
+    neutral = next(p for p in peaks if p["status"] == "neutral")
+    x, y = neutral["omega_rad_s"], neutral["radius_um"]
+    axes[1].scatter(x, y, color="#EF913D", marker="D", edgecolor=ink, s=60, zorder=7)
+    axes[1].annotate(
+        rf"Neutral at $\mu={neutral['mu']:.4f}$",
+        (x, y),
+        xytext=(168, 155),
+        color=ink,
+        arrowprops=dict(arrowstyle="-", color=ink, shrinkB=7),
+    )
+    axes[0].annotate(
+        rf"Clearance  {gap * 1e6:g} $\mu$m",
+        (123, gap * 1e6),
+        xytext=(118, 128),
+        color="#526C80",
+        arrowprops=dict(
+            arrowstyle="-", color="#526C80", connectionstyle="angle,angleA=180,angleB=90"
+        ),
+    )
+    keys = [Line2D([], [], color=ink, ls="--", lw=2, label="Forced peak locus")]
+    for label, face in (("Stable peak", ink), ("Unstable peak", "white")):
+        keys.append(Line2D([], [], marker="o", ls="", mfc=face, mec=ink, mew=1.5, label=label))
+    fig.legend(handles=keys, ncols=3, loc="lower center", frameon=False, labelcolor=ink)
+    fig.subplots_adjust(left=0.073, right=0.977, bottom=0.205, top=0.80, wspace=0.26)
+    return _finish(fig, path=path, dpi=180, show=show, close=True)
+
+
+def plot_branch_stability(branches, folds, checks, drives, *, path, show=False):
+    """频率折返处保留原顺序 / Draw each connected branch in continuation order."""
+    colors = ("#2683c1", "#174771", "#008980")
+    orange = "#dd6428"
+    fig, axes = plt.subplots(1, 3, figsize=(11.2, 4.0))
+    fig.subplots_adjust(left=0.065, right=0.985, top=0.85, bottom=0.265, wspace=0.32)
+    for color, (w, amp, growth, slope, changes) in zip(colors, branches):
+        spans = [0, *(changes + 1), len(w)]
+        for a, b in zip(spans, spans[1:]):
+            unstable = growth[a] > 0
+            section = slice(a, b)
+            for ax, values in zip(axes[:2], (amp, slope)):
+                ax.plot(
+                    w[section],
+                    values[section],
+                    color=color,
+                    lw=1.8,
+                    ls=(0, (3, 1.8)) if unstable else "-",
+                )
+    planes = np.array([[r["drive"], r["omega"]] for r in folds]).reshape(-1, 2, 2)
+    drive = planes[:, 0, 0]
+    high, low = planes[:, 0, 1], planes[:, 1, 1]
+    axes[2].fill_betweenx(drive, low, high, color="#fff0df")
+    axes[2].plot(low, drive, color=orange, lw=1.9)
+    axes[2].plot(high, drive, color=orange, lw=1.9)
+    for color, f in zip(colors, drives):
+        pair = [r for r in folds if np.isclose(r["drive"], f)]
+        loc = [r["omega"] for r in pair]
+        axes[0].scatter(
+            loc, [r["amplitude"] for r in pair], color=orange, ec="white", lw=0.7, zorder=4
+        )
+        axes[2].plot(loc, [f, f], color=color, marker="o", lw=1.4, ms=4)
+    axes[2].text(2.26, 0.213, "3 solutions", ha="center", color="#87421b", fontsize=9)
+    for ax, key in zip(axes[:2], ("amplitude", "dA_dk")):
+        ax.axvline(checks[0]["omega"], color="#9baebc", lw=0.9, ls=":", zorder=0)
+        ax.scatter(
+            [row["omega"] for row in checks],
+            [row[key] for row in checks],
+            facecolor="white",
+            edgecolor=colors[1],
+            s=24,
+            lw=1.3,
+            zorder=5,
+        )
+    axes[0].set(xlim=(1.78, 2.75), ylim=(0, 1.44), ylabel=r"Relative amplitude $A$")
+    axes[1].set(
+        xlim=(1.78, 2.75), ylabel=r"$\partial A/\partial k$ at fixed $\omega$", ylim=(-2.55, 2.55)
+    )
+    axes[1].axhline(0, color="#9baebc", lw=0.7, zorder=0)
+    axes[2].set(xlim=(1.95, 2.65), ylim=(0.088, 0.262), ylabel=r"Drive $F$")
+    for ax, title in zip(axes, ("Folded response", "Stiffness sensitivity", "Neutral stability")):
+        ax.set_title(title, loc="left", color="#17344c", fontweight="bold", fontsize=12, pad=10)
+        ax.set_xlabel(r"Frequency $\omega$ (rad/s)")
+        ax.spines[["right", "top"]].set_visible(False)
+        ax.grid(alpha=0.18)
+        ax.tick_params(labelsize=9)
+    handles = [Line2D([], [], lw=2, color=c, label=f"F = {f:g}") for f, c in zip(drives, colors)]
+    handles += [
+        Line2D([], [], color="#425366", label="Stable"),
+        Line2D([], [], color="#425366", ls="--", label="Unstable"),
+        Line2D([], [], color=orange, marker="o", ls="", label="Fold"),
+        Line2D([], [], color=colors[1], marker="o", mfc="white", ls="", label="Independent checks"),
+    ]
+    fig.legend(
+        handles=handles,
+        ncols=len(handles),
+        frameon=False,
+        fontsize=9,
+        loc="lower center",
+        bbox_to_anchor=(0.5, 0.005),
+    )
+    return _finish(fig, path=path, dpi=180, show=show, close=True)

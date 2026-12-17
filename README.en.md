@@ -4,49 +4,55 @@
 
 [中文](README.md) · [Documentation](docs/README.md) · [Numerical experiments](docs/notebooks/README.md) · [Petrov studies](examples/README.md)
 
-**When does a friction damper turn a smooth resonance into a sharp corner?** `nhp` solves for periodic motion in mechanical systems with multiple degrees of freedom. It exposes the contact intervals, Fourier coefficients and derivatives needed to investigate questions like this one.
+**A lower resonance peak can be unstable.** `nhp` follows forced responses through folds, tracks their peaks and computes sensitivities and stability. Define the mass, damping and stiffness matrices, the load and the nonlinear force. Switch between hand-derived tangents and PyTorch autograd without changing the model or the continuation solver.
 
-![Fundamental and second harmonic sweeps for five excitation amplitudes. The second harmonic has a corner at 3.4497 rad/s.](docs/figures/response_atlas.png)
+## 01　Rotor rub and peak stability
 
-These [computed responses](examples/2006_direct_resonance/README.md) use the oscillator from [Petrov (2006)](https://doi.org/10.1115/GT2006-90147), Fig. 4. Each color holds the excitation amplitude $a$ fixed. Both vertical scales are logarithmic. Dashed lines connect local maxima as $a$ varies. The break between $a=180$ and $181$ marks a step where additional solves could not establish a continuous peak trajectory.
+![Forced responses and peak loci under changes in unbalance and friction](demo/results/reference/rub_peaks/figure.png)
 
-At $a=400$ and $3.4497$ rad/s, a short interval of reverse slip appears near the orange diamond. [Experiment 06](docs/notebooks/06_nonsmooth_resonance.ipynb) locates the transition twice, first from the response slopes and then by solving for tangency to the friction limit.
+At $U=80$ g·mm, increasing friction from 0.20 to 0.70 reduces the peak radius from **158.85 to 121.02 μm**. The orbit at the peak loses stability near $\mu=0.375095$. Filled circles mark stable peaks and open circles mark unstable peaks. The dashed paths connect forced maxima as a parameter varies.
 
-## Run a two-mass oscillator
+Both backends computed 1,457 points along nine distinct sweeps and 123 peak records. The synchronous circular solution checks the peak locations. A rotating-frame variational equation checks the Hill growth rates. [Model and solver](demo/rub_peaks.py) · [Peak records](demo/results/reference/rub_peaks/peaks.csv)
 
-Use Python 3.11 or later. From the repository root, install the package with the plotting and notebook dependencies.
+## 02　Three masses, three stops and five responses at one frequency
+
+![Five solutions at 96 rad/s and three contact pulses missed by the phase grid](demo/results/reference/stiff_stops/figure.png)
+
+At a stop stiffness of $10^{12}$ N/m, the five-harmonic branch turns four times between 40 and 130 rad/s. At 96 rad/s, five corrected solutions lie on this branch. For the solution with the largest first-mass fundamental amplitude, all three contacts fall **between** uniform samples. On the same waveform, 1,024 samples return zero mean force at all three stops. Event integration gives **3.395, 2.324 and 0.597 N**.
+
+An independent continuation path reaches these solutions by increasing stiffness. Increasing the order from five to nine reduces the largest first-mass fundamental amplitude at this section by 5.1%. [Reproduce](demo/stiff_stops.py) · [Frequency responses](demo/results/reference/stiff_stops/sweeps.csv) · [Projection and derivative checks](demo/results/reference/stiff_stops/checks.csv)
+
+## 03　Sensitivity and stability through folds
+
+![Three forced-response branches, stiffness sensitivities and two fold loci](demo/results/reference/branch_stability/figure.png)
+
+Solid curves are stable and dashed curves unstable. The middle panel tracks the fixed-frequency sensitivity of relative amplitude to cubic stiffness. The right panel follows two folds as the drive varies. Together they bound the three-solution region on this branch.
+
+For $F=0.175$ and $\omega=2.22$ rad/s the three growth rates are **−0.04260, +0.09274 and −0.04020**. Time-domain variational integration agrees with Hill analysis to within $2.34\times10^{-8}$ at these states. [Model](demo/branch_stability.py) · [62 fold points](demo/results/reference/branch_stability/folds.csv) · [Independent checks](demo/results/reference/branch_stability/checks.csv)
+
+## Run the examples
+
+Use Python 3.11 or later. Figures and tables go to `demo/results/<case>/`. The Python snippet below runs just one rub peak with each derivative backend.
 
 ```bash
+git clone https://github.com/tianshao1992/nhp.git
+cd nhp
 python -m pip install -e ".[demo,notebooks]"
-python -m demo.workflow --derivatives analytic --no-show
+python -m demo.rub_peaks --no-show
+python -m demo.stiff_stops --refine --no-show
+python -m demo.branch_stability --no-show
 ```
-
-![Two unit masses coupled by a spring. The first mass meets a unilateral stop after one unit of travel.](docs/figures/gap_model.svg)
-
-The coupling spring contributes $+4$ to both diagonal entries of $K$ and $-4$ to the off-diagonals. The stop adds a restoring force $2\max(x_1-1,0)$ on the first mass. All degree-of-freedom indices in Python start at zero.
 
 ```python
-from nhp import FrequencySweep, HarmonicBalance, HarmonicLoad, HBConfig, Model, PeakTrack
-from nhp.forces import Gap
+from demo.rub_peaks import SEARCH, rotor
 
-model = Model(K=[[40, -4], [-4, 80]], C=[[0.4, 0], [0, 0.6]], M=[[1, 0], [0, 1]])
-load = HarmonicLoad((0,), sine=10)
-stop = Gap((0,), g=1, k=2, integration="event")
-config = HBConfig(harmonics=3, samples=256, derivatives="analytic")
-problem = HarmonicBalance(model, load, stop, config)
-
-curve = FrequencySweep(start=4, stop=8, arc_len=0.15, endpoints=True).solve(problem)
-assert curve.failure is None, curve.failure
-i = curve.harmonic_amplitude(dof=0, harmonic=1).argmax()
-track = PeakTrack("k", start=2, stop=4, frequency=curve.values[i], arc_len=0.5)
-peaks = track.solve(problem, coefficients=curve.coefficients[i])
-for point in (peaks[0], peaks[-1]):
-    print(point.parameter, float(point.frequency), point.amplitude)
+for backend in ("analytic", "ad"):
+    problem = rotor(unbalance=80, mu=0.70, derivatives=backend)
+    peak = SEARCH.solve(problem, 200.0)
+    print(backend, f"{peak.frequency:.6f} rad/s", f"{peak.amplitude*1e6:.3f} μm")
 ```
 
-The pseudo-arclength sweep supplies an initial guess. `PeakTrack` corrects the peak frequency and follows the stationary point as the stop stiffens. The fundamental peak moves from **6.338814 to 6.388557 rad/s**. Keep the sweep in continuation order. Sorting by frequency can connect distinct parts of a folded response.
-
-![Computed frequency responses and the peak trajectory under changes in stop stiffness](demo/results/reference/workflow.png)
+Both calls return **200.088968 rad/s and 121.022 μm**. The frequency guess selects the local peak of interest. See the [model assembly](demo/rub_peaks.py) and [validation details](docs/showcase.md).
 
 ## Separate integration error from derivative error
 
@@ -87,7 +93,17 @@ Newton iteration counts matched in every pair. The analytic path was faster for 
 
 [Summary](demo/results/reference/derivatives/summary.csv) · [Individual measurements](demo/results/reference/derivatives/timings.csv) · [Comparison plot](demo/results/reference/derivatives/comparison.png)
 
-## Reproduce and extend
+## Planned blade finite element study
+
+The [matrix interface](docs/fem.md) reads ANSYS and Abaqus exports. A [lumped blade model](demo/1_blade_lumped.py) is available. A full blade FE example still requires matrices, contact mappings, loading and validation against linear modes and reduced responses. All three examples above use low-dimensional models.
+
+## Petrov studies and related implementations
+
+![Fundamental and second harmonic sweeps for five excitation amplitudes. The second harmonic has a corner at 3.4497 rad/s.](docs/figures/response_atlas.png)
+
+These [computed responses](examples/2006_direct_resonance/README.md) use the oscillator from [Petrov (2006)](https://doi.org/10.1115/GT2006-90147), Fig. 4. Each color holds the excitation amplitude $a$ fixed. Both vertical scales are logarithmic. Dashed lines connect local maxima as $a$ varies. The break between $a=180$ and $181$ marks a step where additional solves could not establish a continuous peak trajectory.
+
+At $a=400$ and $3.4497$ rad/s, a short interval of reverse slip appears near the orange diamond. [Experiment 06](docs/notebooks/06_nonsmooth_resonance.ipynb) locates the transition twice, first from the response slopes and then by solving for tangency to the friction limit.
 
 ```bash
 python -m demo.compare_derivatives --repeat 11 --no-show

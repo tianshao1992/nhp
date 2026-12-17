@@ -2,6 +2,8 @@
 
 [首页](../README.md) · [论文逐篇复算](../examples/) · [计算实验](notebooks/README.md) · [算法](algorithms.md) · [结果快照](../demo/results/reference/README.md)
 
+主页的三个进阶算例见[二维碰摩、超大刚度和稳定边界](showcase.md)，均附脚本、数值结果和交叉验证。
+
 首次使用可先运行 [两自由度工作流](../demo/workflow.py)（`python -m demo.workflow --derivatives analytic`），同时查看原始支、参数组合与局部共振峰。微分的精度与耗时另见[标准算例](derivatives.md)。
 
 在项目根目录运行 `python -m demo.1_cubic_2d --derivatives analytic`。把最后一个模块名换成表中的任意入口。以下 15 个算例均有 `--derivatives ad|analytic`、`--no-show`、`--profile`。$H$ 是最高谐波阶数，$N_t$ 是每周期采样数。`event` 的求解力系数来自连续积分，时程图仍采用相位采样。
