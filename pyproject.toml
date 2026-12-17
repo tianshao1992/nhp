@@ -14,7 +14,7 @@ Repository = "https://github.com/tianshao1992/nhp"
 Documentation = "https://github.com/tianshao1992/nhp/blob/main/docs/README.md"
 
 [project.optional-dependencies]
-demo = ["matplotlib"]
+demo = ["matplotlib", "sympy"]
 notebooks = ["matplotlib", "ipykernel", "nbclient", "nbformat"]
 
 [tool.setuptools.packages.find]

@@ -15,6 +15,7 @@ CHAPTERS = [
     ("start", "两自由度图解", DOCS / "README.md"),
     ("showcase", "三个进阶算例", DOCS / "showcase.md"),
     ("wide", "宽域寻峰与双分离", DOCS / "contact_wide.md"),
+    ("isola", "立方弹簧的孤立环", DOCS / "cubic_isola.md"),
     ("intro", "阅读与运行", DOCS / "notebooks/README.md"),
     ("theory", "谐波平衡理论", DOCS / "theory.md"),
     ("algorithms", "求解器逐步解读", DOCS / "algorithms.md"),
@@ -107,7 +108,7 @@ aside small{font:600 11px/1.8 Consolas,monospace;color:#13756e;letter-spacing:1.
 nav{margin:26px 0;padding-bottom:15px;border-bottom:1px solid #dce7ea}
 nav a{display:block;padding:5px 10px;line-height:1.55;border-radius:5px;color:#435a6b;text-decoration:none;font-size:15px;}
 nav a.active,nav a:hover{background:#dfeeea;color:#075c53;font-weight:600}
-nav a:nth-child(7),nav a:nth-child(14){margin-top:13px}
+nav a[href="#lab01"],nav a[href="#check"]{margin-top:13px}
 button{font:inherit;color:#215a63;cursor:pointer;border:1px solid #c7dade;background:#fff;padding:4px 12px;border-radius:6px;font-size:14px}
 main{margin-left:252px;background:white;border-inline:1px solid #e0e9ed;padding:20px 5% 80px;min-width:0}
 section{padding:28px 0 44px;border-bottom:1px solid #dce5ea}

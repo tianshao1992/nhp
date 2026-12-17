@@ -1,6 +1,6 @@
 # 从两块质量到一条非线性频响
 
-[主页](../README.md) · [三个进阶算例](showcase.md) · [宽域寻峰与双分离](contact_wide.md) · [可运行脚本](../demo/workflow.py) · [七个数值实验](notebooks/README.md) · [离线图文版](guide.html)
+[主页](../README.md) · [三个进阶算例](showcase.md) · [宽域寻峰与双分离](contact_wide.md) · [立方弹簧的孤立环](cubic_isola.md) · [可运行脚本](../demo/workflow.py) · [八个数值实验](notebooks/README.md) · [离线图文版](guide.html)
 
 **限位弹簧加硬后，第一块质量的共振会往哪里移动？** 先做一次两自由度扫频，再用相同的模型校正峰频。理解这条路径后，就能把外载换成不平衡力，或把间隙弹簧换成摩擦元件。
 
@@ -92,6 +92,7 @@ for p in (points[0], points[-1]):
 
 | 目的 | 文档与入口 |
 |---|---|
+| 找出扫频遗漏的孤立解 | [定频求根与闭环延拓](notebooks/08_cubic_isola.ipynb) · [论文图表对照](cubic_isola.md) |
 | 从模型推到残差和灵敏度 | [基本理论](theory.md) · [求解器算法](algorithms.md) · [隐式求导](notebooks/02_sensitivity.ipynb) |
 | 复算文献 | [逐篇索引](../examples/README.md) · [Petrov 方法导读](petrov.md) · [开源实现对照](implementations.md) |
 | 新增模型或接入有限元矩阵 | [架构](architecture.md) · [有限元接口](fem.md) · [14 个教学脚本](examples.md) |

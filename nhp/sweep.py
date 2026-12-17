@@ -1,12 +1,13 @@
 """在已接受点提取频响与时程 / Record accepted states in continuation order."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from itertools import product
 from math import isfinite
 from warnings import warn
 
 import numpy as np
 import torch
+from scipy.optimize import root
 
 from .solver import ArcLengthSolver, NewtonSolver, SolverError
 
@@ -34,6 +35,76 @@ class Sweep:
             raise ValueError("select a global DOF and a retained positive harmonic")
         return np.linalg.norm(q[:, harmonic, :, dof], axis=1)
 
+    def crossings(self, problem, w, *, rtol=1e-7, max_err=1e-11):
+        """定频截面的不同交点 / Re-solve transverse crossings in continuation order.
+
+        Use the full Fourier vector to distinguish responses with equal amplitude.
+        Tangencies or crossings skipped between two saved points need finer tracing.
+        """
+        if self.coordinate != "w" or not isfinite(w) or w <= 0 or not 0 < rtol < 1:
+            raise ValueError("require a frequency sweep, positive frequency and tolerance")
+        solver = NewtonSolver(problem, max_iter=25, max_err=max_err)
+        delta = self.values - float(w)
+        roots = []
+        for i in range(len(delta)):
+            if delta[i] == 0:
+                seed = self.coefficients[i]
+            elif i and delta[i - 1] * delta[i] < 0:
+                fraction = delta[i - 1] / (delta[i - 1] - delta[i])
+                left, right = self.coefficients[i - 1 : i + 1]
+                seed = left + fraction * (right - left)
+            else:
+                continue
+            q = solver.solve_w_X(w, X0=seed)
+            if not any(_same_state(q, other, rtol) for other in roots):
+                roots.append(q)
+        return roots
+
+
+def _same_state(q, other, rtol):
+    scale = max(torch.linalg.vector_norm(q), torch.linalg.vector_norm(other))
+    return bool(torch.linalg.vector_norm(q - other) <= rtol * scale)
+
+
+def correct_fold(problem, w, q):
+    """校正光滑的简单折点 / Solve R = 0, Jv = 0, vᵀv = 1 near a frequency reversal."""
+    n = problem.size
+    q = problem.coefficients(q)
+    omega = problem.scalar(w)
+    _, j = problem.equilibrium(q, omega, True)
+    # 排除直流正弦占位 / The dummy block can dominate the smallest singular value.
+    active = np.r_[: problem.Nf, 2 * problem.Nf : n]
+    v = np.zeros(n)
+    v[active] = np.linalg.svd(j.cpu().numpy()[0][np.ix_(active, active)])[2][-1]
+    # Use force units for R and Jv, including micrometre-scale oscillations.
+    scale = max(1.0, problem.forcing(omega).abs().max().item())
+    length = torch.linalg.vector_norm(q).item()
+    if length == 0:
+        raise ValueError("a fold needs a nonzero response seed")
+
+    def equations(z):
+        omega = problem.scalar(z[n])
+        v = z[n + 1 :]
+        r, tangent = problem.equilibrium(problem.coefficients(z[:n]), omega, True, frequency=True)
+        tangent = tangent.cpu().numpy()[0]
+        j = tangent[:, :n]
+        residual = np.r_[r.cpu().numpy()[0] / scale, (length / scale) * (j @ v), v @ v - 1]
+        # D_q(Jv) 只需 Hessian 的方向导数 / Contract the Hessian with v.
+        jac = np.zeros((2 * n + 1, 2 * n + 1))
+        jac[:n, : n + 1] = tangent / scale
+        h = problem.aft.get_jacobian(vec2=problem.coefficients(v))
+        jac[n:-1, :n] = h.detach().cpu().numpy()[0]
+        jac[n:-1, n] = problem.linear.get_DADw(omega).cpu().numpy()[0] @ v
+        jac[n:-1, n + 1 :] = j
+        jac[n:-1] *= length / scale
+        jac[-1, n + 1 :] = 2 * v
+        return residual, jac
+
+    result = root(equations, np.r_[q.cpu().numpy()[0], omega.item(), v], jac=True, tol=1e-11)
+    if not result.success or not result.x[n] > 0 or not np.linalg.norm(result.fun, np.inf) <= 1e-8:
+        raise RuntimeError(f"fold correction failed at {w}: {result.message}")
+    return result.x[n], result.x[:n]
+
 
 @dataclass(frozen=True)
 class FrequencySweep:
@@ -60,6 +131,43 @@ class FrequencySweep:
         return _collect(
             problem.aft, self.steps(problem, initial=initial), keep_history=self.keep_history
         )
+
+    def solve_loop(self, problem, *, initial, rtol=1e-7):
+        """追踪闭合支 / Require a same-direction return to the initial section.
+
+        start is a regular frequency inside the loop. stop sets the initial
+        direction and an outer guard. A partial trace has a nonempty failure.
+        """
+        if not 0 < rtol < 1:
+            raise ValueError("require 0 < rtol < 1")
+        options = {"max_iter": 20, "max_err": self.max_err} | (self.newton_options or {})
+        sweep = replace(self, endpoints=True, newton_options=options)
+        solver = NewtonSolver(problem, **options)
+        direction = 1 if self.stop > self.start else -1
+
+        def trace():
+            steps = sweep.steps(problem, initial=initial)
+            w0, q0, info = next(steps)
+            yield w0, q0, info
+            previous, delta = q0, 0.0
+            departed = False
+            for w, q, info in steps:
+                current = direction * (w.item() - self.start)
+                # 反向经过同频的另一解时继续走。Correct only a forward return.
+                if departed and delta < 0 <= current:
+                    seed = previous + (q - previous) * (-delta / (current - delta))
+                    if torch.norm(seed - q0) <= torch.norm(q - previous):
+                        end = solver.solve_w_X(w0, X0=seed)
+                        if _same_state(end, q0, rtol):
+                            yield w0, end, solver.last_info
+                            return
+                        problem.equilibrium(q, w, False)  # Restore the accepted AFT state.
+                yield w, q, info
+                departed |= current > 0
+                previous, delta = q, current
+            raise SweepLimit("reached frequency guard before closing the loop")
+
+        return _collect(problem.aft, trace(), keep_history=self.keep_history)
 
     def steps(self, problem, *, initial=None):
         """Yield (ω, X, info), with ω in rad/s and the AFT cache at this point.

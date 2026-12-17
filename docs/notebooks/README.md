@@ -2,7 +2,7 @@
 
 [项目首页](../../README.md) · [离线图文版](../guide.html) · [基本理论](../theory.md) · [算法解读](../algorithms.md)
 
-七个独立的 Jupyter Notebook 都已保存代码、运行输出和图。每本都从本项目导入求解器，无需读取历史结果。可以先看结论，再从头运行并改变一个参数。[论文复算](../../examples/) 按年份和关键词组织，另行标注原文输入、必要假设和可核验的读数。
+八个独立的 Jupyter Notebook 都已保存代码、运行输出和图。每本都从本项目导入求解器，无需读取历史结果。可以先看结论，再从头运行并改变一个参数。[论文复算](../../examples/) 按年份和关键词组织，另行标注原文输入、必要假设和可核验的读数。
 
 | 实验 | 可以直接复核的现象 | 推荐练习 |
 | --- | --- | --- |
@@ -13,6 +13,9 @@
 | [05 · 摩擦、粘滑与分离](05_friction_events.ipynb) | 采样加密后，力误差和切线误差有时朝不同方向变化 | 调小法向波动，观察分离区间消失 |
 | [06 · 摩擦分离与非光滑共振峰](06_nonsmooth_resonance.ipynb) | 尖峰两侧 $d(A_2^2/2)/d\omega$ 分别约为 $+260.59$ 和 $-46.95$，新滑移段在峰附近出现 | 改变检查间距、二分次数与频窗，核对哪些峰可以连线 |
 | [07 · 为什么接触力的二阶导数会消失？](07_event_derivatives.ipynb) | 手推和 AD 在事件积分下均得到 3.675526，固定采样下均为零 | 移动平均位移，比较力、切线与二阶导数 |
+| [08 · 扫频漏掉的孤立环怎样找回来？](08_cubic_isola.ipynb) | 70 Hz 有两个解在独立闭环上，80 Hz 的三个解都在主支上 | 比较 37 Hz 的升阶初值与延拓交点，再改变多起点扰动方向 |
+
+[实验 08 的 PDF 讲义](../../output/pdf/nhp_cubic_isola.pdf) · [孤立环的论文对照](../cubic_isola.md)
 
 [尖峰与接触状态图](../figures/peak_corner.png) · [分段与越窗图](../figures/peak_segments.png) · [完整图 4 与算例说明](../../examples/2006_direct_resonance/README.md)
 
@@ -22,6 +25,7 @@
 
 ```powershell
 python -m pip install -r requirements.txt
+python -m pip install -e ".[demo,notebooks]"
 python -m pip install jupyterlab
 python -m jupyterlab docs/notebooks
 ```
@@ -32,5 +36,6 @@ python -m jupyterlab docs/notebooks
 
 - **残差**衡量指定离散方程的平衡。先确认所跟踪的分支，再核对独立积分和谐波加密。
 - **导数**要比较同一工作点、同一积分规则和同一接触状态序列。擦边和切换重合时不宜强行解释二阶导数。
+- **解的覆盖范围**取决于初值、延拓分支和谐波截断。单个解的残差很小，仍可能漏掉同一频率上的其他解。
 - **稳定性**描述微扰是否增长。Newton 能收敛到失稳轨道，带记忆摩擦的稳定性还需要扩展状态。
 - **峰值**要说明自由度、谐波阶数和参数范围。本组实验是程序数值验证，教学参数和原 demo 的取值在各章单独标明。

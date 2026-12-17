@@ -2,13 +2,23 @@
 
 # nhp · 非线性振动的谐波平衡求解器
 
-**Nonlinear Harmonic Balance in PyTorch**　[English](README.en.md) · [算例解析](docs/showcase.md) · [图解入门](docs/README.md) · [七个数值实验](docs/notebooks/README.md) · [Petrov 论文复算](examples/README.md)
+**Nonlinear Harmonic Balance in PyTorch**　[English](README.en.md) · [算例解析](docs/showcase.md) · [图解入门](docs/README.md) · [八个数值实验](docs/notebooks/README.md) · [Petrov 论文复算](examples/README.md)
 
-**同一个激励频率，为什么能同时得到两种稳定响应？** 在 Petrov 的摩擦接触模型里，10.3 rad/s 对应三条周期解。低幅支始终接触，高幅支有约 43% 的时间处于分离，夹在两者之间的第三条支会放大扰动。
+**同一套方程，70 Hz 和 80 Hz 都有三个周期解。为什么沿主支扫频，在 70 Hz 只能找到一个？**
 
 `nhp` 从 $M,C,K$、激励和非线性力出发，用谐波平衡和伪弧长延拓追踪频响、共振峰与稳定边界。新力律可先用 **PyTorch 自动微分**，批量扫参可换成**手推解析微分**。两者共用平衡方程和求解器。[七组精度与速度对照](docs/derivatives.md) · [从零搭建一个模型](docs/README.md)
 
-## 01　摩擦、接触与分离，为什么切向有两个峰？
+## 01　四质量立方弹簧，怎样找到孤立环？
+
+![70 Hz 的孤立环和 80 Hz 的主支折返，以及十阶出现的新折返](docs/figures/cubic_isola.png)
+
+[Wang 等（2022）第 4.1 节](https://doi.org/10.1007/s12206-022-0108-8) 的四质量模型中，**70 Hz 的另外两个解位于橙色孤立环上，80 Hz 的三个解都在主支上。** 缩小主支的延拓步长也无法到达孤立环。
+
+`CubicSearch` 把单个立方弹簧的基波方程凝聚为一元三次方程，逐一核对主支遗漏的根，再从遗漏解出发延拓。独立符号消元确认本例单谐波模型在正频率上共有四个折点。
+
+升到十阶，孤立环在 **63.6541–73.6937 Hz**。独立的多起点计算也找到了 70 Hz 的三个解。高阶仍可能有额外分支。[算法实验与实算图](docs/notebooks/08_cubic_isola.ipynb) · [算例 Notebook](demo/04_cubic_isola.ipynb) · [算例代码](demo/cubic_isola.py) · [原文图 6–10、NACLab 与两种搜索路线](docs/cubic_isola.md)
+
+## 02　摩擦、接触与分离，为什么切向有两个峰？
 
 ![单个质量的切法向运动、单边预压弹簧和 Jenkins 摩擦滑块](docs/figures/contact_model.png)
 
@@ -37,9 +47,9 @@ $$
 
 **为什么第二列需要反向延拓？** 当 $k_y=180$，从低频扫到上限时只到达低幅支。固定在 12.4 rad/s 增加刚度，从高幅解反向扫回同一频窗，才能看到 **12.15897 rad/s 的法向峰和 12.27273 rad/s 的切向峰**。图中两段曲线分别绘制。
 
-四列合计 **171 个独立工况、477 个局部峰**。十阶解析微分与自动微分的最大峰频差为 $4.85\times10^{-12}$ rad/s，见 [算例解析](docs/showcase.md)。[Notebook 01](demo/01_contact_peaks.ipynb) · [扫频与追峰代码](demo/contact_peaks.py) · [独立专题，低预载双分离](docs/contact_wide.md)。
+四列合计 **171 个独立工况、477 个局部峰**。十阶解析微分与自动微分的最大峰频差为 $4.85\times10^{-12}$ rad/s，见 [算例解析](docs/showcase.md)。[运行 Notebook](demo/01_contact_peaks.ipynb) · [扫频与追峰代码](demo/contact_peaks.py) · [独立专题，低预载双分离](docs/contact_wide.md)。
 
-## 02　三自由度，三个刚度达 $10^{12}$ N/m 的限位
+## 03　三自由度，三个刚度达 $10^{12}$ N/m 的限位
 
 ![三质量链、耦合弹簧及各自的单侧限位](docs/figures/stiff_stops_model.png)
 
@@ -47,13 +57,15 @@ $$
 
 ![三自由度频响的五个交点和相邻网格点之间的接触脉冲](demo/results/reference/stiff_stops/figure.png)
 
-右图放大第一质量基频幅值最大的解。**同一条位移波形**上，1,024 个等距相位点漏掉全部三段接触，事件积分给出平均力 **3.395、2.324、0.597 N**。换一条延拓路径也能找回五个解。把截断从五阶加到九阶，最大解的第一质量基频幅值仍下降约 5.1%。[Notebook 02](demo/02_stiff_stops.ipynb) · [高刚度算例](demo/stiff_stops.py)
+右图放大第一质量基频幅值最大的解。**同一条位移波形**上，1,024 个等距相位点漏掉全部三段接触，事件积分给出平均力 **3.395、2.324、0.597 N**。换一条延拓路径也能找回五个解。把截断从五阶加到九阶，最大解的第一质量基频幅值仍下降约 5.1%。[运行 Notebook](demo/02_stiff_stops.ipynb) · [高刚度算例](demo/stiff_stops.py)
 
-## 03　回到摩擦模型，哪一支会失稳？
+## 04　回到摩擦模型，哪一支会失稳？
+
+**同一个激励频率，为什么能同时得到两种稳定响应？** 在 Petrov 的摩擦接触模型里，10.3 rad/s 对应三条周期解。低幅支始终接触，高幅支有约 43% 的时间处于分离，夹在两者之间的第三条支会放大扰动。
 
 ![两自由度摩擦分离模型的多值频响、带记忆增长率和四参数灵敏度](docs/figures/contact_sensitivity.png)
 
-沿算例 01 的折返支，把 [2017 年的指数灵敏度](https://doi.org/10.1115/GT2017-64023)用于带滑块记忆的一周期变分。令 $P=2\pi/\omega$，单周期矩阵为 $\Phi$，最大增长率 $\sigma=\log\rho(\Phi)/P$。上排橙色虚线表示整条轨道失稳。灰色点划线展示直接使用周期切线时的偏差。
+沿算例 02 的摩擦接触折返支，把 [2017 年的指数灵敏度](https://doi.org/10.1115/GT2017-64023)用于带滑块记忆的一周期变分。令 $P=2\pi/\omega$，单周期矩阵为 $\Phi$，最大增长率 $\sigma=\log\rho(\Phi)/P$。上排橙色虚线表示整条轨道失稳。灰色点划线展示直接使用周期切线时的偏差。
 
 | 10.3 rad/s 的十阶解 | 法向基频幅值 | 分离占比 | $\sigma$（s⁻¹） | $\partial\sigma/\partial k_y$ | 判定 |
 |---|---:|---:|---:|---:|---|
@@ -67,16 +79,17 @@ $$
 
 按 [2018 年的目标增长率思路](https://doi.org/10.1115/GT2018-76545)，在 351 组预载与法向刚度下追踪两条法向边界。基准折点为 **10.259342 和 10.395811 rad/s**。两折点之间，失稳的中间支与稳定解共存。右图显示折点间距。双参数图只计算单次分离的法向正实乘子，未搜索倍周期、准周期或独立的切向边界。
 
-[Notebook 03](demo/03_contact_stability.ipynb) · [响应与指数灵敏度](demo/contact_sensitivity.py) · [双参数追踪](demo/contact_boundary.py) · [三例方程与核验](docs/showcase.md)
+[运行 Notebook](demo/03_contact_stability.ipynb) · [响应与指数灵敏度](demo/contact_sensitivity.py) · [双参数追踪](demo/contact_boundary.py) · [三例方程与核验](docs/showcase.md)
 
-## 运行三个算例
+## 运行四个算例
 
-推荐 Python 3.11。在仓库根目录运行，脚本将数据和图写入 `demo/results/`。三个 Notebook 保留源代码，文档插图可以直接阅读。
+推荐 Python 3.11。在仓库根目录运行，脚本将数据和图写入 `demo/results/`。四个 Notebook 保留源代码，文档插图可以直接阅读。
 
 ```bash
 git clone https://github.com/tianshao1992/nhp.git
 cd nhp
 python -m pip install -e ".[demo,notebooks]"
+python -m demo.cubic_isola --refine --no-show
 python -m demo.contact_peaks --jobs 4 --no-show
 python -m demo.stiff_stops --refine --no-show
 python -m demo.contact_sensitivity --no-show
@@ -148,13 +161,14 @@ $$
 | 导数不连续时怎样追峰？ | `PeakSearch` 双侧复解、局部重扫、参数二分 | [周期分离](examples/2006_direct_resonance/results/fig4_tracking.csv)的 637 个工况中，574 个光滑峰、41 个尖峰候选，22 个窗内未确认 |
 | 设计参数变化会怎样影响响应？ | `Sensitivity`、隐式一阶与二阶导数 | [扰动重算](docs/notebooks/02_sensitivity.ipynb)与[共振峰灵敏度](examples/2009_peak_sensitivity/README.md) |
 | 同一频率下的多条响应支都稳定吗？ | `Stability`、Hill 谱 | [Duffing 同频三解](docs/notebooks/03_stability.ipynb)的中间支失稳，另用时域变分独立核验 |
+| 主支之外还有孤立解吗？ | `CubicSearch`、`Sweep.crossings`、`FrequencySweep.solve_loop` | [四质量立方弹簧](docs/cubic_isola.md)在 70 Hz 的三条轨道与独立多起点核验 |
 | 能否接入已有结构矩阵？ | [nhp.fem](nhp/fem/) | [ANSYS 与 Abaqus 矩阵导入](docs/fem.md)、自由度映射、降阶及教学矩阵对照 |
 
-**适用范围**　当前重点是多自由度和降阶系统。`PeakTrack` 处理光滑驻点。`PeakSearch.solve` 用频率作局部坐标，`solve_arc` 用三个相邻弧长点校正指定谐波峰。事件合并或擦边时，经典导数可能不存在。带滑块历史的摩擦需要额外的状态变分，通用 Hill 接口会拒绝这类问题。算例 03 的[专用变分算法](nhp/contact_stability.py)要求对角结构矩阵、单向耦合且每周期发生滑移或分离。
+**适用范围**　当前重点是多自由度和降阶系统。`PeakTrack` 处理光滑驻点。`PeakSearch.solve` 用频率作局部坐标，`solve_arc` 用三个相邻弧长点校正指定谐波峰。事件合并或擦边时，经典导数可能不存在。带滑块历史的摩擦需要额外的状态变分，通用 Hill 接口会拒绝这类问题。算例 04 的[专用变分算法](nhp/contact_stability.py)要求对角结构矩阵、单向耦合且每周期发生滑移或分离。
 
 ## 下一步　叶片有限元
 
-目前可读入 [ANSYS 和 Abaqus 导出的矩阵](docs/fem.md)，也有[集中参数叶片模型](demo/1_blade_lumped.py)。[分阶段计划](docs/fem_plan.md)从一对叶冠接触节点开始，核对约束、预载和线性模态，用 Craig–Bampton 降阶保留接触坐标，再验证多接触、行波激励和稳定性。**当前三组结果均来自低维模型。**
+目前可读入 [ANSYS 和 Abaqus 导出的矩阵](docs/fem.md)，也有[集中参数叶片模型](demo/1_blade_lumped.py)。[分阶段计划](docs/fem_plan.md)从一对叶冠接触节点开始，核对约束、预载和线性模态，用 Craig–Bampton 降阶保留接触坐标，再验证多接触、行波激励和稳定性。**当前四组结果均来自低维模型。**
 
 ## 与相关工作的联系
 
@@ -172,7 +186,7 @@ $$
 
 ## 深入阅读与复现
 
-- **学习算法**　[理论](docs/theory.md) · [求解过程](docs/algorithms.md) · [7 本带输出的 Notebook](docs/notebooks/README.md) · [架构与扩展](docs/architecture.md)
+- **学习算法**　[理论](docs/theory.md) · [求解过程](docs/algorithms.md) · [8 本带输出的 Notebook](docs/notebooks/README.md) · [架构与扩展](docs/architecture.md)
 - **选择问题**　[14 个教学算例](docs/examples.md) · [30 条文献记录](examples/README.md)，其中 9 项部分复算原模型、7 项验证方法、14 项列出缺失输入。
 - **离线阅读**　克隆后用浏览器打开 `docs/guide.html` 和 `examples/index.html`。图、表和公式随仓库提供。论文原文按 DOI 访问。
 

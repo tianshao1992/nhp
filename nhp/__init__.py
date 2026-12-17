@@ -1,6 +1,7 @@
 """nhp · Nonlinear_Harmonic_pytorch."""
 
 from .analysis import Sensitivity, Stability
+from .cubic_search import CubicSearch
 from .harmonic import HarmonicBalance, HBConfig, Model
 from .loads import HarmonicLoad, UnbalanceLoad
 from .peak_search import PeakNotFound, PeakSearch
@@ -18,6 +19,7 @@ __all__ = [
     "ArcLengthSolver",
     "SolverError",
     "FrequencySweep",
+    "CubicSearch",
     "Sweep",
     "ParameterGrid",
     "ParameterSweep",

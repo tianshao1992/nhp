@@ -1647,3 +1647,95 @@ def plot_contact_boundary(response, rows, *, path, show=False):
         if ax is not c:
             ax.grid(alpha=0.16)
     return _finish(fig, path=path, dpi=180, show=show, close=True)
+
+
+def plot_isola(curves, sections, *, path, show=False):
+    """Wang §4.1, Figs. 6 and 9. Each line follows one connected component."""
+    navy, teal, orange, grey = "#133352", "#007D82", "#C34E19", "#8795A7"
+    fig, ((a, b), (c, d)) = plt.subplots(2, 2, figsize=(11.4, 6.8), layout="constrained")
+    for ax, h, title in (
+        (a, 1, "A    One harmonic"),
+        (b, 1, "B    Same root count, different branches"),
+        (c, 10, "C    Ten harmonics"),
+        (d, 10, "D    Additional folds near 39 Hz"),
+    ):
+        if h == 10:
+            ax.plot(*curves[1, "main"], "--", color=grey, lw=1.35, label="H = 1")
+        color = navy if h == 1 else teal
+        ax.plot(*curves[h, "main"], color=color, lw=1.8, label=f"Main  ·  H = {h}")
+        if ax is not d:
+            ax.plot(*curves[h, "isola"], color=orange, lw=2.1, label="Isola")
+        _style(ax, "Excitation frequency (Hz)", r"Peak $|x_4-x_3|$ (µm)", legend=False)
+        ax.set_title(title, color=navy, loc="left", pad=10, weight="bold")
+        if ax is not b:
+            ax.legend(frameon=False, fontsize=9, loc="upper right" if ax is not d else "upper left")
+    a.set(xlim=(10, 100), ylim=(0, 72))
+    c.set(xlim=(10, 100), ylim=(0, 88))
+    b.set(xlim=(61, 85), ylim=(6, 56), xticks=[62, 66, 70, 74, 78, 80, 84])
+    d.set(xlim=(34, 44), ylim=(40, 85))
+    for f, text in [(70, "1 main + 2 isola"), (80, "3 main")]:
+        b.axvline(f, ls=":", color=grey, lw=1.2)
+        b.text(f, 52, text, color=navy, ha="center", fontsize=9, weight="bold")
+    for row in sections:
+        if row["H"] == 1 and row["Hz"] in (70, 80):
+            edge = orange if row["branch"] == "isola" else navy
+            b.scatter(row["Hz"], row["peak_um"], s=36, fc="white", ec=edge, lw=1.7, zorder=5)
+    a.axvspan(61, 85, color=navy, alpha=0.045)
+    c.axvspan(34, 44, color=teal, alpha=0.08)
+    c.annotate(
+        "18.8 Hz",
+        xy=(18.8, 33),
+        xytext=(12, 55),
+        color=navy,
+        fontsize=9,
+        arrowprops=dict(arrowstyle="->", color=navy),
+    )
+    return _finish(fig, path=path, dpi=165, show=show, close=not show)
+
+
+def plot_isola_orders(orbits, response, errors, spectrum, *, path, show=False):
+    """Wang §4.1, Figs. 7, 8 and 10. Compare the same orbit across HB orders."""
+    colors = ("#C34E19", "#007D82", "#133352")
+    fig, ((a, b), (c, d)) = plt.subplots(2, 2, figsize=(11.4, 6.8), layout="constrained")
+    for i, (label, color) in enumerate(zip(("Inner", "Middle", "Outer"), colors)):
+        for h, (x, v) in orbits.items():
+            a.plot(x[i], v[i], color=color, ls="--" if h == 1 else "-", lw=1.4)
+        b.semilogy(
+            np.arange(1, len(errors) + 1),
+            errors[:, i],
+            "o-",
+            label=label,
+            color=color,
+            lw=1.45,
+            ms=3.8,
+        )
+    b.axhline(1e-6, color="#8795A7", ls=":", lw=1.2)
+    for h, (x, v) in response.items():
+        c.plot(
+            x,
+            v,
+            label=f"H = {h}",
+            color=colors[2] if h == 1 else colors[1],
+            lw=1.7,
+            ls="--" if h == 1 else "-",
+        )
+    bars = d.bar(np.arange(1, len(spectrum) + 1), spectrum, color=colors[1], width=0.62)
+    d.bar_label(
+        bars, labels=[f"{r:.3f}" if r > 1e-3 else "" for r in spectrum], fontsize=9, padding=3
+    )
+    d.set(ylim=(0, 1.15), xticks=range(1, len(spectrum) + 1))
+    for ax in (a, c):
+        _style(ax, "Relative displacement (µm)", "Relative velocity (mm/s)")
+    _style(b, "Harmonic order H", "Relative error vs H = 20")
+    _style(d, "Harmonic number h", r"$|r_h|/|r_1|$")
+    for ax, title in zip(
+        (a, b, c, d),
+        (
+            "A    70 Hz   ·   H = 1 dashed, H = 3 solid",
+            "B    70 Hz   ·   Four-mass coefficient error",
+            "C    39 Hz   ·   Relative motion",
+            "D    39 Hz   ·   Normalized spectrum at H = 10",
+        ),
+    ):
+        ax.set_title(title, loc="left", pad=10, color=colors[-1], weight="bold")
+    return _finish(fig, path=path, dpi=165, show=show, close=not show)

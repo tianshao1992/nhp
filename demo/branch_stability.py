@@ -5,7 +5,6 @@ from pathlib import Path
 
 import numpy as np
 from scipy.integrate import solve_ivp
-from scipy.optimize import root
 
 from nhp import (
     FrequencySweep,
@@ -20,6 +19,7 @@ from nhp import (
 from nhp.forces import CoupledCubic
 from nhp.sensitivity import SensitivitySolver
 from nhp.stability import StabilitySolver
+from nhp.sweep import correct_fold as fold
 from nhp.tools import Display
 from nhp.tools.Experiment import result_dir
 from nhp.tools.Results import write_csv
@@ -71,33 +71,6 @@ def trace(drive, arc_len=0.009, derivatives="analytic"):
     slope = np.full_like(w, np.nan)
     slope[regular] = derivative(q[regular], dk)
     return w, q, modes.growth, slope, changes
-
-
-def fold(problem, w, q):
-    """联立平衡与零特征向量方程 / R = 0, Jv = 0, vᵀv = 1."""
-    n = problem.size
-
-    def equations(z):
-        omega = problem.scalar(z[n])
-        v = z[n + 1 :]
-        r, tangent = problem.equilibrium(problem.coefficients(z[:n]), omega, True, frequency=True)
-        j = tangent.numpy()[0, :, :n]
-        residual = np.r_[r.numpy()[0], j @ v, v @ v - 1]
-        # D_q(Jv) is a directional Hessian. The forcing is independent of q.
-        jac = np.zeros((2 * n + 1, 2 * n + 1))
-        jac[:n, : n + 1] = tangent.numpy()[0]
-        jac[n:-1, :n] = problem.aft.get_jacobian(vec2=problem.coefficients(v)).detach().numpy()[0]
-        jac[n:-1, n] = problem.linear.get_DADw(omega).numpy()[0] @ v
-        jac[n:-1, n + 1 :] = j
-        jac[-1, n + 1 :] = 2 * v
-        return residual, jac
-
-    _, j = problem.equilibrium(problem.coefficients(q), problem.scalar(w), True)
-    v = np.linalg.svd(j.numpy()[0])[2][-1]
-    result = root(equations, np.r_[q, w, v], jac=True, tol=1e-10)
-    if not result.success or np.linalg.norm(result.fun, np.inf) > 1e-8:
-        raise RuntimeError(result.message)
-    return result.x[n], result.x[:n]
 
 
 def boundaries(first, derivatives="analytic"):

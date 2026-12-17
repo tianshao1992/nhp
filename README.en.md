@@ -4,11 +4,21 @@
 
 [中文](README.md) · [Documentation](docs/README.md) · [Numerical experiments](docs/notebooks/README.md) · [Petrov studies](examples/README.md)
 
-**Two stable vibrations at the same frequency.** At 10.3 rad/s, one solution stays in contact for the entire cycle. A second stable orbit separates for 43% of the cycle. Between them lies a third, unstable orbit. All three satisfy the same forced equations.
+**A four-mass system has three periodic responses at both 70 and 80 Hz. Why does a sweep along the main branch find only one at 70 Hz?**
 
 `nhp` follows periodic solutions through folds, tracks forced peaks and computes sensitivities and stability. Choose PyTorch autograd for a new force law or hand-derived derivatives for repeated solves. Both backends share the harmonic balance residual, event geometry and continuation solver.
 
-## 01　Friction with lift-off and three forced peak loci
+## 01　A four-mass cubic spring and a detached resonance curve
+
+![Detached roots at 70 Hz, a connected triple crossing at 80 Hz and extra folds with ten harmonics](docs/figures/cubic_isola.png)
+
+In [Wang et al. (2022), Section 4.1](https://doi.org/10.1007/s12206-022-0108-8), **the other two responses at 70 Hz lie on the orange isola. At 80 Hz the main branch visits all three.** Even a finer continuation step along the main branch cannot reach the isola.
+
+`CubicSearch` reduces one cubic spring to a scalar first-harmonic polynomial. Comparing its roots with corrected main-branch crossings gives a seed for the missing loop. Independent symbolic elimination counts four folds over all positive frequencies for this H = 1 model.
+
+With ten harmonics the isola spans **63.6541–73.6937 Hz**. A separate multistart search recovers the same three responses at 70 Hz. Higher-order completeness remains open. [Numerical experiment](docs/notebooks/08_cubic_isola.ipynb) · [Demo notebook](demo/04_cubic_isola.ipynb) · [Source](demo/cubic_isola.py) · [Figures 6–10 and search benchmarks](docs/cubic_isola.md)
+
+## 02　Friction with lift-off and three forced peak loci
 
 ![Two coordinates, unilateral normal contact and a tangential Jenkins slider](docs/figures/contact_model.png)
 
@@ -35,9 +45,9 @@ Both main peaks span all 102 levels. The high-frequency tangential peak appears 
 
 At $k_y=180$, the forward sweep reaches the upper frequency limit on the low-amplitude branch. Continuing stiffness at 12.4 rad/s and sweeping back from the high-amplitude solution recovers the normal peak at 12.15897 and the tangential peak at 12.27273 rad/s. Across all four columns we identified **477 maxima in 171 independent cases**. At order ten, peak frequencies from analytic and automatic differentiation differed by at most $4.85\times10^{-12}$ rad/s.
 
-[Notebook 01](demo/01_contact_peaks.ipynb) · [Model and tracking](demo/contact_peaks.py) · [Separate study of two lift-offs per cycle](docs/contact_wide.md)
+[Notebook](demo/01_contact_peaks.ipynb) · [Model and tracking](demo/contact_peaks.py) · [Separate study of two lift-offs per cycle](docs/contact_wide.md)
 
-## 02　Three masses, three stops and five responses at one frequency
+## 03　Three masses, three stops and five responses at one frequency
 
 ![Spring chain with a different gap at each stop](docs/figures/stiff_stops_model.png)
 
@@ -45,13 +55,15 @@ Each stop contributes $f_{n,i}=k_s[x_i-g_i]_+$ with $k_s=10^{12}$ N/m. The five-
 
 ![Five solutions and three contact pulses missed by a uniform phase grid](demo/results/reference/stiff_stops/figure.png)
 
-On the orbit with the largest first-mass fundamental, 1,024 samples miss all three contacts. Event integration on the same waveform gives mean forces of **3.395, 2.324 and 0.597 N**. A second continuation path recovers the five solutions. Increasing the order from five to nine changes the largest first-mass fundamental by −5.1%. [Notebook 02](demo/02_stiff_stops.ipynb) · [Reproduce](demo/stiff_stops.py)
+On the orbit with the largest first-mass fundamental, 1,024 samples miss all three contacts. Event integration on the same waveform gives mean forces of **3.395, 2.324 and 0.597 N**. A second continuation path recovers the five solutions. Increasing the order from five to nine changes the largest first-mass fundamental by −5.1%. [Notebook](demo/02_stiff_stops.ipynb) · [Reproduce](demo/stiff_stops.py)
 
-## 03　Sensitivity and stability of the same frictional contact
+## 04　Sensitivity and stability of the same frictional contact
+
+**Two stable vibrations at the same frequency.** At 10.3 rad/s, one solution stays in contact for the entire cycle. A second stable orbit separates for 43% of the cycle. Between them lies a third, unstable orbit. All three satisfy the same forced equations.
 
 ![Folded responses, normal and tangential growth rates and sensitivities to four contact parameters](docs/figures/contact_sensitivity.png)
 
-Applying [Petrov's 2017 sensitivity approach](https://doi.org/10.1115/GT2017-64023) to the first model requires propagating the slider's memory. We differentiate the switching times and the one-period map $\Phi$. The leading growth rate is $\sigma=\log\rho(\Phi)/P$ with period $P=2\pi/\omega$.
+Applying [Petrov's 2017 sensitivity approach](https://doi.org/10.1115/GT2017-64023) to the contact model in Example 02 requires propagating the slider's memory. We differentiate the switching times and the one-period map $\Phi$. The leading growth rate is $\sigma=\log\rho(\Phi)/P$ with period $P=2\pi/\omega$.
 
 At 10.3 rad/s the three growth rates are **−0.20000, +0.09406 and −0.13645 s⁻¹**. Increasing $k_y$ locally decreases the middle branch's growth rate but increases the upper branch's rate. Across 72 derivative checks the largest absolute discrepancy against centered re-solves was $9.81\times10^{-9}$. Against [independent time-domain shooting](tests/test_contact_flow.py), the largest error in the twelve exponent real parts dropped from $1.55\times10^{-4}$ at order ten to $2.36\times10^{-6}$ s⁻¹ at order forty.
 
@@ -59,16 +71,17 @@ At 10.3 rad/s the three growth rates are **−0.20000, +0.09406 and −0.13645 s
 
 Using the [2018 target-growth criterion](https://doi.org/10.1115/GT2018-76545), we follow two normal boundaries over 351 preload and stiffness pairs. At baseline the folds lie at **10.259342 and 10.395811 rad/s**. The unstable middle branch coexists with stable responses in this interval. This map covers positive real normal multipliers and a single separation window. Tangential boundaries, period doubling and complex crossings are outside the map.
 
-[Notebook 03](demo/03_contact_stability.ipynb) · [Sensitivities](demo/contact_sensitivity.py) · [Boundary tracking](demo/contact_boundary.py) · [Methods and checks](docs/showcase.md)
+[Notebook](demo/03_contact_stability.ipynb) · [Sensitivities](demo/contact_sensitivity.py) · [Boundary tracking](demo/contact_boundary.py) · [Methods and checks](docs/showcase.md)
 
 ## Run the examples
 
-Use Python 3.11 or later. Scripts write local figures and tables under `demo/results/`. The three source notebooks have no saved outputs.
+Use Python 3.11 or later. Scripts write local figures and tables under `demo/results/`. The four source notebooks have no saved outputs.
 
 ```bash
 git clone https://github.com/tianshao1992/nhp.git
 cd nhp
 python -m pip install -e ".[demo,notebooks]"
+python -m demo.cubic_isola --refine --no-show
 python -m demo.contact_peaks --jobs 4 --no-show
 python -m demo.stiff_stops --refine --no-show
 python -m demo.contact_sensitivity --no-show
@@ -126,7 +139,7 @@ Newton iteration counts matched in every pair. The analytic path was faster for 
 
 ## Planned blade finite element study
 
-The [matrix interface](docs/fem.md) reads ANSYS and Abaqus exports. A [lumped blade model](demo/1_blade_lumped.py) is available. The [development plan](docs/fem_plan.md) starts with a single interface pair, checks the linear working point and preserves contact coordinates through Craig–Bampton reduction. Full blade validation requires engineering matrices and interface data. All three examples above use low-dimensional models.
+The [matrix interface](docs/fem.md) reads ANSYS and Abaqus exports. A [lumped blade model](demo/1_blade_lumped.py) is available. The [development plan](docs/fem_plan.md) starts with a single interface pair, checks the linear working point and preserves contact coordinates through Craig–Bampton reduction. Full blade validation requires engineering matrices and interface data. All four examples above use low-dimensional models.
 
 ## Petrov studies and related implementations
 

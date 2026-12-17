@@ -52,7 +52,7 @@ class SensitivitySolver:
 
     def _tangent(self, w, X):
         self.aft.process(X)
-        return (self.linear.get_A(w) + self.aft.get_jacobian()).detach()
+        return (self.problem.matrix(w) + self.aft.get_jacobian()).detach()
 
     def _first_partial(self, w, X, name, parameters):
         if name == "w":

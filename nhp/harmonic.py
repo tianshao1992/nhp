@@ -227,7 +227,13 @@ class HarmonicBalance:
 
     @timed("solver.linear_model")
     def matrix(self, w):
-        return self.linear.get_A(w).detach()
+        matrix = self.linear.get_A(w).detach()
+        # sin(0θ) 恒为零。Constrain the dummy coefficient itself, even if K is
+        # singular (e.g. a purely cubic attachment). Keep the physical DC block.
+        if type(self.linear) is DynamicStiffness:
+            slot = slice(self.Nf, 2 * self.Nf)
+            matrix[:, slot, slot] = torch.eye(self.Nf, dtype=matrix.dtype, device=matrix.device)
+        return matrix
 
     @timed("solver.equilibrium")
     def equilibrium(
