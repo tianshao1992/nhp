@@ -1138,6 +1138,265 @@ def plot_contact_peaks(paths, peaks, *, path, show=False):
     return _finish(fig, path=path, dpi=180, show=show, close=True)
 
 
+def plot_contact_wide(paths, peaks, *, path, show=False):
+    """宽域扫参 / Compare peak families without sorting a folded FRF by frequency."""
+    ink, blue, green, orange = "#17344C", "#2659A8", "#008780", "#D15B27"
+    fig, axes = plt.subplots(2, 2, figsize=(11.6, 7.3))
+    fig.subplots_adjust(left=0.075, right=0.976, top=0.92, bottom=0.09, wspace=0.22, hspace=0.42)
+    a, b, c, d = axes.flat
+    titles = (
+        "Peak exchange",
+        r"Local peaks at $\mu=0.02$",
+        "Low preload",
+        "Contact at the high-frequency peak",
+    )
+    for ax, title in zip(axes.flat, titles):
+        _style(ax, FREQUENCY, r"Tangential amplitude $A_{1x}$", legend=False)
+        ax.set_title(title, loc="left", color=ink, fontweight="bold", fontsize=12, pad=10)
+        ax.tick_params(labelsize=9)
+
+    # 同一工况的四种参数标签可以共用一条基准曲线。Reuse the baseline only at its own settings.
+    base = (("kx", 30), ("ky", 40), ("n0", 300), ("mu", 0.3))
+
+    def case(axis, value):
+        key = (axis, value)
+        if key in base and key not in paths:
+            return next(k for k in base if k in paths)
+        return key
+
+    def curve(axis, value):
+        rows = paths[case(axis, value)]
+        return np.array([(r["omega_rad_s"], r["A1x"]) for r in rows]).reshape(-1, 2).T
+
+    def maxima(axis, value, lo, hi):
+        axis, value = case(axis, value)
+        return [
+            p
+            for p in peaks
+            if p["axis"] == axis
+            and p["value"] == value
+            and p["dof"] == "x"
+            and p["kind"] == "stationary"
+            and lo <= p["omega_rad_s"] < hi
+        ]
+
+    # Missing or ambiguous maxima break the locus. Equal height is a graphical interpolation.
+    # 缺失或多峰处断线，等高位置只作插值标注。
+    grid = sorted({v for axis, v in paths if axis == "kx" and 20 <= v <= 160})
+    bands = []
+    for lo, hi, color, label in [
+        (5.5, 9.5, blue, "Low frequency"),
+        (9.5, 12, green, "High frequency"),
+    ]:
+        groups = [maxima("kx", v, lo, hi) for v in grid]
+        y = np.array([g[0]["A1x"] if len(g) == 1 else np.nan for g in groups])
+        bands.append(y)
+        a.plot(grid, y, "o-", color=color, lw=2, ms=4, label=label)
+    delta = bands[0] - bands[1]
+    for i in np.flatnonzero((delta[:-1] > 0) & (delta[1:] <= 0)):
+        t = delta[i] / (delta[i] - delta[i + 1])
+        k = grid[i] + t * (grid[i + 1] - grid[i])
+        height = bands[0][i] + t * (bands[0][i + 1] - bands[0][i])
+        a.scatter(k, height, s=55, color=ink, edgecolors="white", zorder=4)
+        a.annotate(
+            rf"$k_x \approx {k:.0f}$",
+            (k, height),
+            xytext=(0, 40),
+            textcoords="offset points",
+            ha="center",
+            color=ink,
+            arrowprops=dict(arrowstyle="-", color=ink),
+        )
+    a.set(xlabel=r"Tangential stiffness $k_x$", ylabel=r"Peak amplitude $A_{1x}$")
+    a.legend(frameon=False, fontsize=9)
+
+    # 判稳只针对校正后的峰。A line carries no stability label between these points.
+    b.plot(*curve("mu", 0.02), lw=2, color=blue)
+    b.set(xlim=(10.24, 10.42), ylim=(1.51, 1.59))
+    for p in maxima("mu", 0.02, *b.get_xlim()):
+        growth = p["growth"]
+        if growth is None or abs(growth) < 1e-8:
+            continue
+        stable = growth < 0
+        color = green if stable else orange
+        w, y = p["omega_rad_s"], p["A1x"]
+        b.scatter(
+            w, y, s=60, edgecolor=color, facecolor=color if stable else "white", lw=2, zorder=4
+        )
+        b.annotate(
+            f"{'Stable' if stable else 'Unstable'}  {w:.4f}",
+            (w, y),
+            xytext=(0, -20) if stable else (78, 14),
+            textcoords="offset points",
+            ha="center",
+            color=color,
+            arrowprops=None if stable else dict(arrowstyle="-", color=color, shrinkB=6),
+        )
+
+    c.set(xlim=(4.2, 6.7))
+    for n, color in [(300, blue), (10, orange)]:
+        c.plot(*curve("n0", n), lw=2, color=color, label=rf"$N_0={n}$")
+    c.legend(loc="upper center", frameon=False, fontsize=9, bbox_to_anchor=(0.65, 1.0))
+    for p in maxima("n0", 10, 4.2, 5.5):
+        w, y = p["omega_rad_s"], p["A1x"]
+        zoom = c.inset_axes([0.085, 0.55, 0.38, 0.36])
+        zoom.plot(*curve("n0", 10), lw=1.7, color=orange)
+        zoom.set(xlim=(w - 0.08, w + 0.1), ylim=(0.95 * y, 1.03 * y))
+        zoom.tick_params(labelsize=8)
+        for ax in (c, zoom):
+            ax.scatter(w, y, s=40, facecolor=orange, edgecolor="white", zorder=4)
+        c.annotate(
+            "",
+            (w, y),
+            xytext=(0.275, 0.455),
+            textcoords="axes fraction",
+            arrowprops=dict(arrowstyle="->", color=ink, lw=0.9, shrinkB=6),
+        )
+        break
+
+    d.set(xlim=(9.2, 11.2), ylim=(1.5, 4.35))
+    for k, color in [(10, green), (40, blue)]:
+        d.plot(*curve("ky", k), lw=2, color=color, label=rf"$k_y={k}$")
+        for p in maxima("ky", k, *d.get_xlim()):
+            w, y = p["omega_rad_s"], p["A1x"]
+            d.scatter(w, y, s=48, facecolor=color, edgecolor="white", zorder=4)
+            d.annotate(
+                f"{p['open_fraction']:.1%} open",
+                (w, y),
+                xytext=(12, 23),
+                textcoords="offset points",
+                color=color,
+                fontsize=9,
+                arrowprops=dict(arrowstyle="-", color=color, shrinkB=5),
+            )
+    d.legend(frameon=False, fontsize=9, loc="upper right")
+    return _finish(fig, path=path, dpi=180, show=show, close=True)
+
+
+def plot_contact_map(paths, peaks, *, path, show=False):
+    """宽域峰值分布 / Show corrected maxima without inferring connections across cases."""
+    from matplotlib.ticker import NullLocator
+
+    columns = (
+        ("kx", r"Tangential stiffness $k_x$", 30, [2, 5, 10, 20, 40, 80, 160]),
+        ("ky", r"Normal stiffness $k_y$", 40, [5, 10, 20, 40, 80, 180]),
+        ("n0", r"Preload $N_0$", 300, [10, 20, 50, 100, 300, 600, 1200]),
+        ("mu", r"Friction $\mu$", 0.3, [0.02, 0.05, 0.1, 0.2, 0.5, 1]),
+    )
+    styles = {
+        ("x", "stable"): ("o", 4, "#2458AB", "#2458AB"),
+        ("y", "stable"): ("D", 6, "#00867B", "none"),
+        ("x", "unstable"): ("^", 6, "#D15B27", "#D15B27"),
+        ("y", "unstable"): ("v", 7, "#D15B27", "none"),
+        ("x", "unclassified"): ("o", 6, "#17344C", "none"),
+        ("y", "unclassified"): ("D", 6, "#17344C", "none"),
+    }
+    fig, axes = plt.subplots(2, 4, figsize=(12.6, 6.2), sharex="col", sharey="row")
+    fig.subplots_adjust(left=0.07, right=0.984, top=0.815, bottom=0.105, wspace=0.12, hspace=0.14)
+    handles = {}
+    base = next(((k, v) for k, _, v, _ in columns if (k, v) in paths), None)
+    for (key, title, ref, ticks), (top, bottom) in zip(columns, axes.T):
+        # 基准仅求解一次，在每个参数的对应横坐标处绘制。Reuse the shared baseline.
+        groups = {}
+        for p in peaks:
+            if p["kind"] != "stationary":
+                continue
+            if p["axis"] == key:
+                x = p["value"]
+            elif (p["axis"], p["value"]) == base and (key, ref) not in paths:
+                x = ref
+            else:
+                continue
+            growth, dof = p["growth"], p["dof"]
+            state = "unclassified"
+            if growth is not None and abs(growth) >= 1e-8:
+                state = "stable" if growth < 0 else "unstable"
+            groups.setdefault((dof, state), []).append((x, p["omega_rad_s"], p["A1" + dof]))
+
+        top.set_title(title, fontsize=12, color="#17344C", fontweight="bold", pad=10)
+        bottom.set_xscale("log")
+        bottom.set_xticks(ticks, [f"{v:g}" for v in ticks])
+        bottom.xaxis.set_minor_locator(NullLocator())
+        for ax in (top, bottom):
+            ax.tick_params(labelsize=9)
+            ax.grid(axis="y", color="#DAE2E9", lw=0.7)
+            ax.spines[["top", "right"]].set_visible(False)
+            ax.set_axisbelow(True)
+            baseline = ax.axvline(ref, color="#7B8FA2", ls=":", lw=1.4, zorder=1)
+        for group, (marker, size, edge, face) in styles.items():
+            if group not in groups:
+                continue
+            x, w, amplitude = np.array(groups[group]).T
+            for ax, y in ((top, w), (bottom, amplitude)):
+                (handles[group],) = ax.plot(x, y, ls="", marker=marker, ms=size, mec=edge, mfc=face)
+
+    axes[0, 0].set(ylabel=r"Peak frequency $\omega$ [rad/s]", yticks=[3, 5, 7, 9, 11, 13])
+    amp = axes[1, 0]
+    amp.set(yscale="log", ylabel=r"Peak amplitude $A_1$")
+    ticks = [1, 2, 5, 10, 20, 40]
+    amp.set_yticks(ticks, ticks)
+    amp.yaxis.set_minor_locator(NullLocator())
+    order = [key for key in styles if key in handles]
+    fig.legend(
+        [handles[key] for key in order] + [baseline],
+        [f"{dof} · {state}" for dof, state in order] + ["Baseline"],
+        loc="upper center",
+        ncol=len(order) + 1,
+        frameon=False,
+        bbox_to_anchor=(0.52, 0.98),
+    )
+    return _finish(fig, path=path, dpi=180, show=show, close=True)
+
+
+def plot_separation_bands(bands, peaks, grazings, *, path, show=False):
+    """两个低频局部窗口 / Read the open intervals vertically at fixed frequency."""
+    ink, blue, teal, amber = "#17344C", "#2659A8", "#008780", "#C65823"
+    fig, axes = plt.subplots(3, 2, figsize=(11, 6.8), sharex="col", height_ratios=[1, 1, 1.35])
+    fig.subplots_adjust(left=0.10, right=0.97, top=0.88, bottom=0.10, wspace=0.22, hspace=0.15)
+    for column, (w, amplitudes, phase, trial) in zip(axes.T, bands, strict=True):
+        left, right = sorted(p["omega"] for p in grazings if w[0] < p["omega"] < w[-1])
+        column[0].set_title(
+            f"Two separations per cycle   {left:.5f} – {right:.5f} rad/s",
+            loc="left",
+            pad=11,
+            color=ink,
+            fontsize=11,
+            fontweight="bold",
+        )
+        for ax, y, dof, color in zip(column[:2], amplitudes.T, "xy", [blue, teal]):
+            ax.axvspan(left, right, color="#FFF0E3")
+            ax.plot(w, y, lw=2, color=color)
+            ax.set_ylabel(rf"$A_{{1{dof}}}$")
+            ax.grid(axis="y", alpha=0.18)
+            for p in peaks:
+                if (
+                    p["axis"] == "n0"
+                    and p["value"] == 10
+                    and p["H"] == 20
+                    and p["dof"] == dof
+                    and w[0] < p["omega_rad_s"] < w[-1]
+                ):
+                    ax.scatter(
+                        p["omega_rad_s"], p["A1" + dof], s=45, color=color, ec="white", zorder=4
+                    )
+        # The phase cut is inside a closed interval throughout each band.
+        ax = column[-1]
+        ax.contourf(
+            w, phase, trial.T, levels=[trial.min(), 0, trial.max()], colors=["#F5BA84", "#E5F4F3"]
+        )
+        ax.contour(w, phase, trial.T, levels=[0], colors=[amber], linewidths=1.2)
+        ax.set(xlabel=FREQUENCY, ylabel=r"Phase $\theta / 2\pi$", yticks=[0.2, 0.4, 0.6, 0.8, 1])
+        ax.text(0.04, 0.62, "Open", color="#75330E", transform=ax.transAxes, fontsize=10)
+        ax.text(0.04, 0.075, "Closed", color="#075E59", transform=ax.transAxes, fontsize=10)
+        for ax in column:
+            ax.set_xlim(w[0], w[-1])
+            for cut in (left, right):
+                ax.axvline(cut, color=ink, lw=1, ls="--")
+            ax.spines[["top", "right"]].set_visible(False)
+            ax.tick_params(labelsize=9)
+    return _finish(fig, path=path, dpi=180, show=show, close=True)
+
+
 def plot_contact_boundary(response, rows, *, path, show=False):
     """仅标记法向分块 / The tangential memory modes are outside this calculation."""
     from matplotlib.colors import LinearSegmentedColormap

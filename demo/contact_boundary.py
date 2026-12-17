@@ -54,6 +54,8 @@ def cycle(x, n0, ky, samples=None):
 
 def boundary(seed, n0=300, ky=40, target=0):
     """联立三项闭合条件和目标乘子 / Match R = 0, det(Φ − exp(σ T) I) = 0."""
+    if not (0 < n0 < np.inf and 0 < ky < np.inf and np.isfinite(target)):
+        raise ValueError("Expected positive preload and contact stiffness and a finite growth rate")
 
     def residual(x):
         closure, phi = cycle(x, n0, ky)
@@ -63,9 +65,84 @@ def boundary(seed, n0=300, ky=40, target=0):
     return x, diagnostics(x, n0, ky, defect, target)
 
 
+def cusp_points():
+    """两折点合并的三个临界工况 / Normal fold mergers on two parameter slices.
+
+    The contact angle α is a local coordinate. At a fold dω/dα = 0,
+    so the derivative of g = det(Φ − I) along the orbit is just ∂g/∂α.
+    Both segments have the same damping. For closed A and open B, Φ = BA,
+    det Φ is independent of α and ∂g/∂α = (ky/ω) (AB)₁₂ = (ky/ω) Φ₁₂.
+    只追踪每周期一次分离的法向主支，初值分别靠近三个合并点。
+    """
+    seeds = (
+        #             ω     φ     v    α    variable (N₀ or ky)
+        ("n0", [10.0, 0.1, 100, 3.7, 150]),
+        ("n0", [10.8, 0.0, 100, 5.3, 730]),
+        ("ky", [9.9, 0.0, 130, 4.6, 24]),
+    )
+    rows = []
+    for axis, seed in seeds:
+
+        def residual(u):
+            n0, ky = (u[4], 40) if axis == "n0" else (300, u[4])
+            closure, phi = cycle(u[:4], n0, ky)
+            return np.r_[closure, np.linalg.det(phi - np.eye(2)), ky * phi[0, 1] / u[0]]
+
+        u, defect = checked_root(residual, seed, tol=1e-9)
+        n0, ky = (u[4], 40) if axis == "n0" else (300, u[4])
+        row = diagnostics(u[:4], n0, ky, defect, target=0)
+        rows.append(dict(axis=axis, **row))
+    return rows
+
+
+def grazing_points():
+    """N₀=10 的双分离区间端点 / Solve closure and z(β) = ż(β) = 0.
+
+    α 和 β 均从再接触相位 φ 起算。α 为接触持续角，β 为内部擦边点的相对相位。
+    As ω increases, a minimum inside contact creates a second opening (split).
+    A maximum inside separation ends the intervening contact (merge).
+    """
+    n0, ky = 10, 40
+    bias = (80 + ky) * n0 / ky
+    # 初值来自低频扫频 / Seeds near changes in the number of open intervals.
+    seeds = (
+        #           ω     φ     v     α     β
+        ("split", [3.35, 5.83, 8.7, 4.38, 3.47]),
+        ("merge", [3.36, 5.97, 10.4, 3.20, 4.23]),
+        ("split", [4.99, 6.15, 19.3, 4.11, 2.27]),
+        ("merge", [5.11, 0.40, 15.8, 2.16, 3.95]),
+    )
+    rows = []
+    for event, seed in seeds:
+
+        def residual(u):
+            w, phase, speed, alpha, beta = u
+            closure, _ = cycle(u[:4], n0, ky)
+            end = beta if event == "split" else alpha
+            z, _ = segment(80 + ky, w, phase, end / w, bias, [0, speed])
+            if event == "merge":
+                z, _ = segment(80, w, phase + alpha, (beta - alpha) / w, bias, z)
+            return np.r_[closure, z]
+
+        u, defect = checked_root(residual, seed, tol=1e-9)
+        _, phase, _, alpha, beta = u
+        acceleration = 100 * np.sin(phase + beta) + bias
+        if event == "split":
+            valid = 0 < beta < alpha and acceleration > 0
+        else:
+            valid = alpha < beta < tau and acceleration < 0
+        if not valid:
+            raise RuntimeError(f"Invalid {event} grazing: {u}")
+        row = diagnostics(u[:4], n0, ky, defect)
+        rows.append(dict(event=event, alpha=alpha, beta=beta, **row))
+    return rows
+
+
 def diagnostics(x, n0, ky, defect, target=None):
     w, phase, speed, angle = x
-    if not (0 < angle < tau and w > 0 and speed > 0):
+    if not np.isfinite([*x, n0, ky, defect]).all() or not (
+        0 < angle < tau and w > 0 and speed > 0 and n0 > 0 and ky > 0
+    ):
         raise RuntimeError(f"Invalid contact or period: {x}")
     closed, opened = cycle(x, n0, ky, 1025)
     if closed[-1, 1] >= 0 or closed[:, 0].min() < -1e-6 or opened[:, 0].max() > 1e-6:
@@ -182,6 +259,8 @@ def main():
     write_csv(args.output / "response.csv", response)
     write_csv(args.output / "boundaries.csv", rows)
     write_csv(args.output / "intervals.csv", list(intervals(rows)))
+    write_csv(args.output / "cusps.csv", cusp_points())
+    write_csv(args.output / "grazings.csv", grazing_points())
     Display.plot_contact_boundary(
         response, rows, path=args.output / "figure.png", show=not args.no_show
     )

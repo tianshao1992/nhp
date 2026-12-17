@@ -27,6 +27,14 @@ The dark lines connect **forced first-harmonic maxima** using the stationary cri
 
 Each backend ran nine distinct frequency responses and checked 204 peaks on both sides. The peak frequencies agree to within $1.8\times10^{-15}$ rad/s at order ten. The 2003 comparison uses waveform maxima, a different response metric. [Notebook 01](demo/01_contact_peaks.ipynb) · [Model and tracking](demo/contact_peaks.py)
 
+### Which peak would a steady sweep miss?
+
+![Peak-height exchange, stability at low friction, a new low-preload peak and a peak without lift-off](docs/figures/contact_wide.png)
+
+Across 91 independent cases from 3 to 18 rad/s, the extended search found 286 first-harmonic maxima. At $\mu=0.02$, the larger of two nearby tangential peaks is **unstable** at 10.2804 rad/s. The smaller one at 10.3511 rad/s is stable. Independent time-domain shooting confirms the growth signs. At $N_0=10$, two bands below the original frequency window exhibit **two lift-offs per forcing cycle**.
+
+Run `python -m demo.contact_wide --jobs 4 --refine --no-show` for the [four parameter sweeps and phase maps](docs/contact_wide.md). [Search and verification](demo/contact_wide.py)
+
 ## 02　Three masses, three stops and five responses at one frequency
 
 ![Spring chain with a different gap at each stop](docs/figures/stiff_stops_model.png)

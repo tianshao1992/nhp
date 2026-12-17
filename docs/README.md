@@ -1,6 +1,6 @@
 # 从两块质量到一条非线性频响
 
-[主页](../README.md) · [三个进阶算例](showcase.md) · [可运行脚本](../demo/workflow.py) · [七个数值实验](notebooks/README.md) · [离线图文版](guide.html)
+[主页](../README.md) · [三个进阶算例](showcase.md) · [宽域寻峰与双分离](contact_wide.md) · [可运行脚本](../demo/workflow.py) · [七个数值实验](notebooks/README.md) · [离线图文版](guide.html)
 
 **限位弹簧加硬后，第一块质量的共振会往哪里移动？** 先做一次两自由度扫频，再用相同的模型校正峰频。理解这条路径后，就能把外载换成不平衡力，或把间隙弹簧换成摩擦元件。
 

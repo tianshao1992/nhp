@@ -27,6 +27,14 @@ $$
 
 彩线是独立扫频，深色线连接按 [Petrov（2006）](https://doi.org/10.1115/GT2006-90147) 指定谐波驻值条件校正的**受迫基频峰**。四个参数各取 17 档，三类峰共 204 条记录。两套微分都通过峰两侧复算，峰频最大绝对差约 $1.8\times10^{-15}$ rad/s。原图按时程位移峰值对照，两种指标的区别见 [Notebook 01](demo/01_contact_peaks.ipynb) · [扫频与追峰代码](demo/contact_peaks.py)。
 
+### 扩大扫频范围后，最高的峰还稳定吗？
+
+![两个切向峰互换高低，小摩擦时较高的局部峰失稳，低预载产生新峰，全周期接触也有次峰](docs/figures/contact_wide.png)
+
+将频率扩到 **3–18 rad/s**，在 91 个独立工况下沿频响支搜索两坐标的局部峰。$\mu=0.02$ 时，右上图的两个切向峰只差约 0.071 rad/s。较高的峰在 **10.2804 rad/s**，扰动增长。较低的峰在 **10.3511 rad/s**，扰动衰减。独立时域射击确认了这个差别。
+
+**预载降到 10 后，一个激励周期内可以分离两次。** 两段频带都落在原来的扫频下限 5.3 rad/s 以下。十阶手推和自动微分、弧长步长减半、二十阶独立重扫均找到 286 个局部峰。两套微分在十阶下的最大峰频差为 $1.82\times10^{-14}$ rad/s。查看[四参数峰值分布和双分离相位图](docs/contact_wide.md) · [宽域搜索代码](demo/contact_wide.py)。
+
 ## 02　三自由度，三个刚度达 $10^{12}$ N/m 的限位
 
 ![三质量链、耦合弹簧及各自的单侧限位](docs/figures/stiff_stops_model.png)
@@ -66,6 +74,7 @@ git clone https://github.com/tianshao1992/nhp.git
 cd nhp
 python -m pip install -e ".[demo,notebooks]"
 python -m demo.contact_peaks --no-show
+python -m demo.contact_wide --jobs 4 --refine --no-show
 python -m demo.stiff_stops --refine --no-show
 python -m demo.contact_sensitivity --no-show
 python -m demo.contact_boundary --no-show
