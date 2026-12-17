@@ -1,0 +1,422 @@
+"""Analytic first and second directional tangents of periodic Jenkins contact."""
+
+from dataclasses import dataclass
+from math import tau
+
+import numpy as np
+from scipy.optimize import brentq
+
+from ..events import closed_windows, find_crossings
+from .fourier import basis, interval_matrix, weights
+
+
+@dataclass(frozen=True)
+class _Series:
+    coefficients: np.ndarray
+    jacobian: np.ndarray
+
+
+@dataclass(frozen=True, eq=False)
+class _Phase:
+    value: float
+    guard: str | None = None
+    order: int = 0
+    target: "_Offset | None" = None
+
+
+@dataclass(frozen=True, eq=False)
+class _Offset:
+    value: float
+    samples: tuple[tuple[float, str, _Phase], ...]
+
+
+@dataclass(frozen=True)
+class _Panel:
+    left: _Phase
+    right: _Phase
+    law: str
+    offset: _Offset | None = None
+
+
+def _evaluate(coefficients, phase):
+    pairs = coefficients.reshape(-1, 2)
+    angle = (phase % tau) * np.arange(1, len(pairs))
+    return float(pairs[0, 0] + np.cos(angle) @ pairs[1:, 0] + np.sin(angle) @ pairs[1:, 1])
+
+
+def _turns(laws):
+    roots = []
+    for name in ("lower", "upper"):
+        pairs = laws[name].coefficients.reshape(-1, 2)[1:]
+        orders = np.arange(1, len(pairs) + 1)
+        slopes = np.vstack(
+            ([0.0, 0.0], np.column_stack((orders * pairs[:, 1], -orders * pairs[:, 0])))
+        )
+        phases, crossing, _ = find_crossings(slopes)
+        for phase in phases[crossing]:
+            angle = float(phase % tau)
+            roots.append((0.0 if min(angle, tau - angle) < 1e-12 else angle, name))
+    knots = {}
+    last = None
+    for angle, name in sorted(roots):
+        if last is not None and angle - last < 1e-12:
+            knots[last][name] = _Phase(angle, name, 1)
+        else:
+            last = angle
+            knots[last] = {name: _Phase(angle, name, 1)}
+    knots.update(
+        {
+            angle + tau: {name: _Phase(root.value + tau, name, 1) for name, root in sides.items()}
+            for angle, sides in knots.items()
+        }
+    )
+    return knots
+
+
+def _periodic_offset(limits):
+    def clip(offset, lower, upper):
+        if offset.value < lower.value:
+            return lower
+        if offset.value > upper.value:
+            return upper
+        return offset
+
+    lower, upper = limits[0]
+    for left, right in limits[1:]:
+        lower = clip(lower, left, right)
+        upper = clip(upper, left, right)
+    if lower is upper:
+        return lower
+    samples = tuple(
+        (0.5 * weight, name, phase)
+        for source in (lower, upper)
+        for weight, name, phase in source.samples
+    )
+    return _Offset(0.5 * lower.value + 0.5 * upper.value, samples)
+
+
+def _switch(phase, earlier, later):
+    # 入滑移由 c_bound(θ) = c_stick 定位。Slip starts when the bound reaches the stick offset.
+    # 滑移释放在边界极值处，力及其一阶参数导数连续。
+    # At release, traction and its first parameter derivative agree at the extremum.
+    if earlier[2] == "elastic" and later[2] != "elastic":
+        guard = "lower" if later[2] == "negative" else "upper"
+        return _Phase(phase, guard, target=earlier[3])
+    return _Phase(phase)
+
+
+def _contact_panels(laws, windows, whole):
+    turns = _turns(laws)
+    bounds = ("lower", "upper")
+    for start, stop in windows:
+        knots = [start, *sorted(phase for phase in turns if start < phase < stop), stop]
+        limits = []
+        for index, knot in enumerate(knots):
+            if not whole and index in (0, len(knots) - 1):
+                # At N=0 the two Coulomb edges share the same recontact history.
+                phase = _Phase(knot, "normal")
+                offset = -_evaluate(laws["elastic"].coefficients, knot)
+                sample = _Offset(offset, ((-1.0, "elastic", phase),))
+                limits.append((sample, sample))
+                continue
+            roots = turns.get(knot, {})
+            default = next(iter(roots.values()), _Phase(knot))
+            limits.append(
+                tuple(
+                    _Offset(
+                        _evaluate(laws[name].coefficients, knot),
+                        ((1.0, name, roots.get(name, default)),),
+                    )
+                    for name in bounds
+                )
+            )
+
+        offset = _periodic_offset(limits) if whole else limits[0][0]
+        panels = []
+
+        def append(left, right, name, history=None):
+            if right <= left:
+                return
+            if panels and panels[-1][2] == name and panels[-1][3] is history:
+                left = panels.pop()[0]
+            panels.append((left, right, name, history))
+
+        for index, (left, right) in enumerate(zip(knots[:-1], knots[1:])):
+            low, high = limits[index + 1]
+            if low.value <= offset.value <= high.value:
+                append(left, right, "elastic", offset)
+                continue
+            side = int(offset.value > high.value)
+            next_offset = limits[index + 1][side]
+            before = limits[index][side].value - offset.value
+            after = next_offset.value - offset.value
+            crossing = left
+            if before < 0 < after or after < 0 < before:
+                coefficients = laws[bounds[side]].coefficients
+
+                def level(phase):
+                    if phase == left:
+                        return before
+                    if phase == right:
+                        return after
+                    return _evaluate(coefficients, phase) - offset.value
+
+                crossing = brentq(level, left, right, xtol=5e-15)
+            append(left, crossing, "elastic", offset)
+            append(crossing, right, "positive" if side else "negative")
+            offset = next_offset
+
+        if whole:
+            first = _switch(start, panels[-1], panels[0])
+            last = _Phase(stop, first.guard, first.order, first.target)
+        else:
+            first, last = _Phase(start, "normal"), _Phase(stop, "normal")
+        ends = [
+            first,
+            *(_switch(right[0], left, right) for left, right in zip(panels[:-1], panels[1:])),
+            last,
+        ]
+        for panel, left, right in zip(panels, ends[:-1], ends[1:]):
+            yield _Panel(left, right, panel[2], panel[3])
+
+
+class _FrictionDerivatives:
+    """解析求事件相位和历史偏置的导数。Differentiate event phases and stick offsets."""
+
+    def __init__(self, result, direction=None):
+        self.result = result
+        self.direction = direction
+        self.changes = None if direction is None else result._coefficient_changes(direction)
+        self.phases = {}
+        self.offsets = {}
+
+    def _basis(self, phase, order=0):
+        return basis(phase.value % tau, self.result.nh, order)
+
+    def phase(self, phase, second=False):
+        key = phase, second
+        if key not in self.phases:
+            self.phases[key] = self._phase(phase, second)
+        return self.phases[key]
+
+    def _phase(self, phase, second):
+        # y = [X, p]，事件方程 G = g(θ, y) - c(y) 给出 θ_y = -G_y/G_θ。
+        # Compute the root gradient at fixed event topology and with a nonzero slope.
+        zero = self.result.zero
+        if phase.guard is None:
+            return zero, zero
+        law = self.result.laws[phase.guard]
+        b = self._basis(phase, phase.order)
+        b1 = self._basis(phase, phase.order + 1)
+        slope = b1 @ law.coefficients
+        scale = self.result.orders ** (phase.order + 1) @ np.abs(law.coefficients)
+        cutoff = 16 * np.finfo(float).eps * scale
+        if abs(slope) <= cutoff:
+            if self.direction is not None:
+                raise ValueError("second friction derivative is undefined at a degenerate event")
+            # 退化根的一阶采用固定相位。First order uses a fixed phase at this limit.
+            return zero, zero
+        target_jac, target_change = self.offset(phase.target)
+        gradient = (target_jac - b @ law.jacobian) / slope
+        if not second or self.direction is None:
+            return gradient, zero
+        shift = gradient @ self.direction
+        b2 = self._basis(phase, phase.order + 2)
+        slope_change = b1 @ law.jacobian @ self.direction + (b2 @ law.coefficients) * shift
+        partial_change = b @ self.changes[phase.guard] + (b1 @ law.jacobian) * shift - target_change
+        # 沿 v 对 G_θ θ_y + G_y = 0 再求导。
+        # D_v θ_y = -(D_v G_y + θ_y D_v G_θ)/G_θ.
+        return gradient, -(partial_change + gradient * slope_change) / slope
+
+    def offset(self, offset):
+        if offset is None:
+            return self.result.zero, self.result.zero
+        if offset not in self.offsets:
+            total = np.zeros_like(self.result.zero)
+            change = np.zeros_like(total)
+            for weight, name, phase in offset.samples:
+                law = self.result.laws[name]
+                b, b1 = self._basis(phase), self._basis(phase, 1)
+                explicit = b @ law.jacobian
+                rate = b1 @ law.coefficients
+                stationary = phase.guard == name and phase.order == 1
+                # 历史量 c_y = ∂_y g + g_θ θ_y，边界极值处 g_θ = 0。
+                # A stored offset includes its source-phase derivative unless g_θ vanishes.
+                if stationary and self.direction is None:
+                    total += weight * explicit
+                    continue
+                gradient, phase_change = self.phase(phase, second=not stationary)
+                total += weight * (explicit if stationary else explicit + rate * gradient)
+                if self.direction is not None:
+                    shift = gradient @ self.direction
+                    tangent_change = b @ self.changes[name] + (b1 @ law.jacobian) * shift
+                    if not stationary:
+                        rate_change = b1 @ law.jacobian @ self.direction
+                        rate_change += (self._basis(phase, 2) @ law.coefficients) * shift
+                        tangent_change += rate_change * gradient + rate * phase_change
+                    change += weight * tangent_change
+            self.offsets[offset] = total, change
+        return self.offsets[offset]
+
+
+class _FrictionProjection:
+    def __init__(self, force, pairs):
+        prescribed = force.a0 is not None
+        self.shape = pairs.shape
+        self.nh = max(len(pairs), 2) if prescribed else len(pairs)
+        self.parameters = ("kx", "ky", "n0", "mu", "a0") if prescribed else ("kx", "ky", "n0", "mu")
+        values = [getattr(force, name) for name in self.parameters]
+        self.parameter_values = tuple(
+            float(value.detach()) if hasattr(value, "detach") else float(value) for value in values
+        )
+        self.orders = np.repeat(np.arange(self.nh, dtype=float), 2)
+        kt, kn, preload, mu = self.parameter_values[:4]
+        if not np.isfinite(self.parameter_values).all() or kt < 0 or mu < 0:
+            raise ValueError("friction parameters must be finite, with nonnegative kx and mu")
+        size = pairs.size + len(self.parameters)
+        self.zero = np.zeros(size)
+        self.dc = np.zeros(2 * self.nh)
+        self.dc[0] = 1.0
+        self._parameter_jac = np.eye(len(self.parameters), size, k=pairs.size)
+        kt_y, kn_y, preload_y, mu_y = self._parameter_jac[:4]
+
+        self._tangential = np.zeros((2 * self.nh, size))
+        self._vertical = np.zeros_like(self._tangential)
+        width = pairs.shape[-1]
+        rows = np.arange(2, 2 * len(pairs))
+        self._tangential[rows, width * rows] = 1.0
+        if not prescribed:
+            rows = np.r_[0, rows]
+            self._vertical[rows, width * rows + 1] = 1.0
+        inputs = np.r_[pairs.ravel(), self.parameter_values]
+        tangential = self._tangential @ inputs
+        vertical = self._vertical @ inputs
+        normal = preload * self.dc + kn * vertical
+        normal_jac = np.outer(self.dc, preload_y) + kn * self._vertical + np.outer(vertical, kn_y)
+        if prescribed:
+            basis = np.asarray(force.normal_basis())
+            normal[2:4] = self.parameter_values[-1] * basis
+            normal_jac[2:4] = np.outer(basis, self._parameter_jac[-1])
+        elastic = _Series(kt * tangential, kt * self._tangential + np.outer(tangential, kt_y))
+        limit_scale = mu if kt else 0.0
+        limit_jac = mu * normal_jac + np.outer(normal, mu_y) if kt else np.zeros_like(normal_jac)
+        limit = _Series(limit_scale * normal, limit_jac)
+        self.laws = {
+            "normal": _Series(normal, normal_jac),
+            "elastic": elastic,
+            "negative": _Series(-limit.coefficients, -limit.jacobian),
+            "positive": limit,
+            "lower": _Series(
+                -elastic.coefficients - limit.coefficients, -elastic.jacobian - limit.jacobian
+            ),
+            "upper": _Series(
+                -elastic.coefficients + limit.coefficients, -elastic.jacobian + limit.jacobian
+            ),
+        }
+        windows, whole = closed_windows(normal.reshape(-1, 2))
+        shear = list(_contact_panels(self.laws, windows, whole)) if windows else []
+        reaction = (
+            []
+            if prescribed
+            else [
+                _Panel(
+                    _Phase(a, None if whole else "normal"),
+                    _Phase(b, None if whole else "normal"),
+                    "normal",
+                )
+                for a, b in windows
+            ]
+        )
+        self._blocks = tuple(
+            tuple(
+                (panel, interval_matrix(self.nh, panel.left.value, panel.right.value))
+                for panel in group
+            )
+            for group in (shear, reaction)[:width]
+        )
+        self._weights = weights(self.nh)
+        self.force, self.jacobian = self._project()
+
+    def _coefficient_changes(self, direction):
+        kt, _, _, mu = self.parameter_values[:4]
+        kt_y, kn_y, _, mu_y = self._parameter_jac[:4]
+        elastic = (kt_y @ direction) * self._tangential + np.outer(
+            self._tangential @ direction, kt_y
+        )
+        normal = (kn_y @ direction) * self._vertical + np.outer(self._vertical @ direction, kn_y)
+        trial = self.laws["normal"].jacobian
+        limit = (mu_y @ direction) * trial + mu * normal + np.outer(trial @ direction, mu_y)
+        if kt == 0.0:
+            limit = np.zeros_like(limit)
+        return {
+            "normal": normal,
+            "elastic": elastic,
+            "negative": -limit,
+            "positive": limit,
+            "lower": -elastic - limit,
+            "upper": -elastic + limit,
+        }
+
+    def _edge(self, phase, jacobian):
+        b = basis(phase.value % tau, self.nh)
+        return np.outer(self._weights * b, b @ jacobian)
+
+    def _project(self, direction=None):
+        derivatives = _FrictionDerivatives(self, direction)
+        rows = 2 * self.shape[0]
+        width = self.shape[-1]
+        force = np.zeros((rows, width))
+        jacobian = np.zeros((rows, width, self.zero.size))
+        for coordinate, blocks in enumerate(self._blocks):
+            for panel, moment in blocks:
+                law = self.laws[panel.law]
+                grad, change = derivatives.offset(panel.offset)
+                coefficients = law.jacobian + np.outer(self.dc, grad)
+                if direction is None:
+                    # 相邻分段的力连续，一阶积分端点项抵消。
+                    # Continuity of traction cancels the first-order endpoint terms.
+                    offset = 0.0 if panel.offset is None else panel.offset.value
+                    force[:, coordinate] += (moment @ (law.coefficients + offset * self.dc))[:rows]
+                    jacobian[:, coordinate, :] += (moment @ coefficients)[:rows]
+                else:
+                    # 一阶切线可能跳变，D_v J 需加上下端点的 Leibniz 项。
+                    # D_v J includes +h(b) f_y(b) D_v b - h(a) f_y(a) D_v a for each panel.
+                    # h(θ) is the weighted Fourier test basis.
+                    tangent = moment @ (derivatives.changes[panel.law] + np.outer(self.dc, change))
+                    left = derivatives.phase(panel.left)[0] @ direction
+                    right = derivatives.phase(panel.right)[0] @ direction
+                    tangent += right * self._edge(panel.right, coefficients)
+                    tangent -= left * self._edge(panel.left, coefficients)
+                    jacobian[:, coordinate, :] += tangent[:rows]
+        if direction is None and width == 2 and self.parameter_values[2] > 0.0:
+            force[0, 1] -= self.parameter_values[2]
+            jacobian[0, 1, :] -= self._parameter_jac[2]
+        return force.reshape(self.shape), jacobian.reshape(self.shape[0] * 2 * width, -1)
+
+    def directional(self, direction):
+        """Return the derivative of the force Jacobian along a coefficient/parameter direction."""
+        direction = np.asarray(direction, dtype=float)
+        if direction.shape != self.zero.shape or not np.isfinite(direction).all():
+            raise ValueError(
+                "provide one finite direction entry per coefficient and force parameter"
+            )
+        if (
+            self.shape[-1] == 2
+            and self.parameter_values[2] == 0.0
+            and self._parameter_jac[2] @ direction != 0.0
+        ):
+            raise ValueError("normal preload subtraction has no second derivative at n0=0")
+        return self._project(direction)[1]
+
+
+def prepare(force, pairs, samples):
+    """Evaluate one continuous Jenkins contact and its analytic derivatives."""
+    if force.integration != "event":
+        raise ValueError("analytic friction requires continuous event integration")
+    pairs = np.asarray(pairs, dtype=float)
+    width = 1 if force.a0 is not None else 2
+    if pairs.ndim != 3 or pairs.shape[1:] != (2, width) or not len(pairs):
+        raise ValueError("friction coefficients must have shape (Nh, 2, active DOFs)")
+    if not np.isfinite(pairs).all():
+        raise ValueError("friction coefficients must be finite")
+    return _FrictionProjection(force, pairs)

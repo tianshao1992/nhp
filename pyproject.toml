@@ -1,0 +1,36 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "nhp"
+version = "0.2.0"
+description = "Nonlinear_Harmonic_pytorch — harmonic balance and continuation in PyTorch"
+requires-python = ">=3.11"
+dependencies = ["numpy", "scipy", "torch"]
+
+[project.urls]
+Repository = "https://github.com/tianshao1992/nhp"
+Documentation = "https://github.com/tianshao1992/nhp/blob/main/docs/README.md"
+
+[project.optional-dependencies]
+demo = ["matplotlib", "h5py"]
+notebooks = ["matplotlib", "ipykernel", "nbclient", "nbformat"]
+
+[tool.setuptools.packages.find]
+include = ["nhp", "nhp.*"]
+namespaces = false
+
+[tool.setuptools.package-data]
+"nhp.models" = ["fem/*.mtx"]
+
+[tool.ruff]
+target-version = "py311"
+line-length = 100
+include = ["demo/**/*.py", "examples/**/*.py", "nhp/**/*.py", "tests/**/*.py", "docs/**/*.py", "docs/notebooks/*.ipynb"]
+
+[tool.ruff.lint]
+select = ["E4", "E7", "E9", "F", "I"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["demo", "examples", "nhp"]

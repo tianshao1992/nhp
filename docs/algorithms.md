@@ -1,0 +1,166 @@
+# 一条频响曲线是怎样算出来的
+
+[主页](../README.md) · [基本理论](theory.md) · [可执行实验](notebooks/README.md)
+
+下面从定频解开始，依次解释接触力、Newton 校正、弧长延拓和峰值校正。Python 片段可在项目根目录的同一个解释器中顺序运行。这里固定 $H=3$，对应 `1_gap_1d_r` 的谐波阶数。
+
+## 1. 组装问题
+
+```python
+from nhp import Model, HarmonicLoad, HBConfig, HarmonicBalance, NewtonSolver
+from nhp.forces import Gap
+
+model = Model(K=40, C=0.4, M=1)
+fl = HarmonicLoad((0,), sine=100)
+fn = Gap((0,), g=10, k=10, integration="event")
+problem = HarmonicBalance(model, fl, fn, HBConfig(harmonics=3, samples=512, derivatives="analytic"))
+newton = NewtonSolver(problem, max_iter=24, max_err=1e-10)
+aft = problem.aft
+```
+
+模型只保存物理矩阵。`HarmonicBalance` 负责生成动力刚度、绑定外载并选择投影器。切换到 `derivatives="ad"` 时，物理参数和积分方式保持不变。推广到多自由度只需把三个标量换成同形方阵，并修改激励和力元的自由度。输入的自由度从 0 开始编号。
+
+## 2. 每次试算如何计算力和切线
+
+给定 $q$，先提取活动自由度 $q_l=S q$，在局部计算力与切线，再装配到全局。
+
+$$
+F_N=S^\mathsf{T}F_l,\qquad
+J=R_q=A+S^\mathsf{T}J_lS.
+$$
+
+采样法把 $q_l$ 重构为时程，算出每个相位点的力，用 Fourier 投影得到 $F_l$。对不含历史的标量力，若 $B$ 是重构矩阵、$P$ 是投影矩阵，则 $J_l=P\,\mathrm{diag}(f'(Bq_l))B$。摩擦力有历史，前一点的粘着偏置也会传给下一点。
+
+[事件积分](../nhp/forces/auto/gap.py) 先按 $G_\theta=0$ 的候选相位分段，再在异号段内用 Brent 法解 $G=x-g=0$。段长为 $L=b-a$，段中点为 $m$，频率差为整数 $d$，使用
+
+$$
+\int_a^b e^{id\theta}\,d\theta
+=L e^{idm}\operatorname{sinc}(dL/2),\qquad
+\operatorname{sinc}(z)=\sin(z)/z.
+$$
+
+$d=0$ 时积分直接等于 $L$，很短的区间用级数避免相减丢失精度。摩擦还要找粘滑转换和分离时刻，[实验 05](notebooks/05_friction_events.ipynb) 展示偏置如何跨周期传递。
+
+**把交点接入自动微分**　设数值求根已经得到 $\theta_*$，且 $G_\theta\ne0$。在摩擦实现的 `_implicit_phase` 中，下面的伪代码使数值根保持不变，同时让导数沿着 $G=0$ 变化。
+
+```text
+theta = 数值根
+重复两次
+    error = G(theta, q)
+    slope = ∂G/∂theta
+    correction = (error - stop_gradient(error)) / slope
+    theta = theta - correction
+```
+
+第一次更新后，修正量的前向值为零，但导数为 $G_q/G_\theta$，因此 $\theta_q=-G_q/G_\theta$。第二次更新时 $G_q+G_\theta\theta_q=0$，一阶导数保持不变，并引入二阶隐式导数。间隙实现对数值根做两次实际 Newton 修正。手动微分直接对区间矩和移动端点求导。精确擦边不满足该推导的正则条件。
+
+## 3. 定频 Newton 校正
+
+```python
+q = newton.solve_w_X(w=6.3)
+print(newton.last_info)
+print(q[0, 2:4].norm().item(), aft.freq_time(q).abs().max().item())
+```
+
+本例迭代 4 次，$\|R\|_\infty\approx4.92\times10^{-9}$。基频幅值为 26.538682，整周期的采样绝对峰值为 27.166997。多自由度下请先用 `q.reshape(problem.Nh, 2, model.Nf)` 取对应阶和自由度。
+
+[Newton 迭代](../nhp/solver.py) 解 $J\Delta q=-R$。`solve_linear` 先按行、列缩放再解线性系统。用 $s=\max(1,\|F_E\|_\infty)$ 归一化平衡残差，记 $\phi(q)=\|R(q)/s\|_2$。
+
+```text
+有 X0 时采用给定初值，否则从线性解起步
+若 ‖R/s‖∞ ≤ max_err，接受当前点
+求解 J Δq = −R，令 α = 1
+若 φ(q + αΔq) > (1 − 10⁻⁴α)φ(q)，将 α 减半再试
+接受下降步并重复。校正失败时抛出带 SolveInfo 的 SolverError
+```
+
+本例外力系数最大值为 100，`max_err=1e-10` 对应原始平衡残差约 $10^{-8}$ 的限值。增广方程还要给驻值和弧长约束单独定标。检查 `residual_norm`、`scaled_residual` 和 `constraint_error` 可区分三种量。
+
+## 4. 为什么能通过频率折点
+
+频率延拓将频率也作为未知量，$z=(q,\omega)$，缩放后的增量为 $\delta=W(z-z_0)$。沿一维解支求单位切向量 $\tau$ 并定向，再用预测点的法平面补足一个条件。
+
+$$
+[R_q\ \ R_\omega]W^{-1}\tau=0,\quad
+\|\tau\|_2=1,\quad
+\widehat\delta=\Delta s\,\tau,\qquad
+\tau^\mathsf{T}(\delta-\widehat\delta)=0.
+$$
+
+即便 $R_q$ 在折点奇异，只要矩形切线保持满行秩，仍可追踪一维支。接触拐角处，若平面校正远离预测点且新旧切线夹角过大，求解器尝试前向球面 $\|\delta\|^2=(\Delta s)^2$。失败后减半步长重试，平稳且校正快时逐渐恢复。行列缩放、线搜索和球面回退是本项目的实现选择。
+
+```python
+from nhp import FrequencySweep
+
+sweep = FrequencySweep(start=12, probe=12.2, stop=11, endpoints=True).solve(problem)
+print(sweep.values.round(5))
+print(sweep.amplitude[:, 0].round(5))
+assert sweep.failure is None
+```
+
+这里的 `probe=12.2` 只用来估计初始弦长，方向由 `start` 和 `stop` 决定。输出包含 7 个点，最后在 11 rad/s 精确校正。若用 `secant=True`，探测点也会进入曲线，必须沿目标方向给出。也可不用探测点，直接传 `arc_len`。频率折返时不能排序，否则会把不同解支错误地连在一起。
+
+`Sweep.values` 是沿弧长排列的横坐标。`amplitude` 每列对应一个活动自由度的全波形采样峰值。`iterations` 记录缩步重试次数和 Newton 迭代次数。`force` 与 `displacement` 保存最后一个接受点的局部时程。需要全部位移时程时传 `keep_history=True`。
+
+**初值也可以来自另一条延拓。** `FrequencySweep(...).solve(problem, initial=q0)` 会先在起点校正给定的 Fourier 系数，若配置了探测点，再用校正后的解启动探测。流式接口 `.steps(problem, initial=q0)` 遵循同一规则。[Petrov 零间隙算例](../examples/2003_friction_interface/cases.py) 先固定 $\omega=20$ rad/s，逐渐增加刚度至 $2.4\times10^6$，再从高频反向扫频。事件积分使力投影在狭窄接触窗内仍然可靠，刚度延拓有助于找到目标解支的起点。
+
+## 5. 直接校正共振峰
+
+已知 $p$ 时求解 $R=0$ 及 $g=(Pq)^\mathsf{T}Pv=0$，其中 $Jv=-R_\omega$。$P$ 提取指定自由度的一对谐波系数。对任意扰动，令 $J^\mathsf{T}\lambda=P^\mathsf{T}Pq$，可写出增广切线的最后一行
+
+$$
+\delta g=(P\,\delta q)^\mathsf{T}Pv-
+\lambda^\mathsf{T}\big[(\delta J)v+\delta R_\omega\big].
+$$
+
+这样只需要二阶导数的方向收缩。沿 $p$ 继续时再加一条弧长约束。驻值可能是谷底，需检查曲率。
+
+```python
+from nhp import PeakTrack
+from nhp.resonance import check_maximum
+
+track = PeakTrack("k", start=1, stop=10, frequency=6.3, arc_len=1.0)
+points = track.solve(problem)
+peak = points[-1]
+curvature = check_maximum(newton, "k", peak, dw=0.005)
+print(peak.frequency.item(), peak.amplitude, curvature)
+```
+
+从 $k=1$ 逐步增至 10，得到 $\omega_*=6.559425$ rad/s，$A_1=38.063751$。`peak_curvature` 返回 $A_1^2/2$ 对频率的二阶导数，`check_maximum` 在驻点除以 $A_1$ 并检查两侧幅值，本例 $A_1''\approx-935.09$。在摩擦模型上，还可以沿驻点轨迹把预载作为设计变量做局部寻优，见[实验 04](notebooks/04_resonance.ipynb)。
+
+## 6. 当导数跨过零时如何找峰
+
+光滑驻点要求 $g=0$。摩擦事件序列改变时，$g$ 可能从正数跳到负数。此时 Brent 法即使把区间缩得很小，也无法保证中心导数为零。下例用图 4 的同相载荷重算二次谐波峰。
+
+```python
+from examples.peak_support import damper
+from nhp import FrequencySweep, PeakSearch
+
+def forced(a):
+    return damper(drive=a, variation=320, loss=True)
+
+window = FrequencySweep(3.1, 4.5, endpoints=True, arc_len=0.006, weight=1/25, weight_w=1/3)
+search = PeakSearch(window, harmonic=2, step=0.004)
+point = search.solve(forced(400), 3.45)
+print(point.kind, point.frequency, point.amplitude)
+for row in search.trace(forced, [169, 170], 3.937, max_jump=0.065):
+    print(row.parameter, row.segment, row.status)
+```
+
+`harmonic=2` 给出 $A_2=8.322817$，`slope` 为 $g=d(A_2^2/2)/d\omega$。改成 `harmonic=None` 则求每周期最大正位移及其频率导数。`step` 决定首次括区宽度。`check_step` 决定验峰的外层间距 $d$。每次验证都从中心解出发，在 $\pm d$ 和 $\pm d/10$ 重求平衡，要求中心幅值更高、左导数为正、右导数为负，并且两侧系数随缩步靠近中心解。
+
+记 $J(d)=g(\omega_*-d)-g(\omega_*+d)$。若 $J(d/10)>J(d)/2$，标为 `corner` 候选。其余点只有满足中心导数容差才标为 `stationary`。该经验判据需要通过改变步长复核。本例另由粘着试算力与反向滑移界相切的条件独立求得 $\omega=3.449724661$ rad/s。详见[实验 06 的推导与重算](notebooks/06_nonsmooth_resonance.ipynb)。
+
+追踪参数时只连接相同 `segment` 的有效点。大频差先二分参数试算，仍无法连接时另开一段。`no_peak` 表示重扫后仍未在窗口内确认到峰，`sweep_failed` 表示重扫没有完成。接近折点时应另选弧长或相位作为坐标。
+
+## 7. 求解之后如何复核
+
+求解前可先[比较同一工作点的两套导数](derivatives.md)，导入外部矩阵时先[按物理节点检查自由度映射](fem.md)。
+
+| 问题 | 首先检查 | 独立核验 |
+| --- | --- | --- |
+| 非线性接触收敛困难 | 接触宽度、接受步长、投影残差 | [固定波形与换网格](notebooks/01_gap_integration.ipynb) |
+| 参数变化后的响应 | $Jq_p=-R_p$，是否还在同一分支 | [重求相邻工况与中心差分](notebooks/02_sensitivity.ipynb) |
+| 轨道能否保持 | Hill 指数最大实部、谐波截断 | [时域变分与周期闭合](notebooks/03_stability.ipynb) |
+| 峰频跳动或驻点校正失败 | 单边导数、事件序列、搜索窗口 | [局部峰和分段](notebooks/06_nonsmooth_resonance.ipynb) |
+| 切线随采样数跳动 | 粘滑、分离及跨周期历史 | [两种积分与两种微分](notebooks/05_friction_events.ipynb) |

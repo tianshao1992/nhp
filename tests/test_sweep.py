@@ -1,0 +1,151 @@
+"""Small continuation problems exercising sweep, export and CLI contracts."""
+
+import unittest
+from contextlib import redirect_stdout
+from importlib import import_module
+from io import StringIO
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from unittest.mock import patch
+
+import numpy as np
+import torch
+from scipy.io import loadmat
+
+from nhp import HarmonicBalance, HBConfig
+from nhp.forces import Cubic, Gap
+from nhp.harmonic import Model
+from nhp.loads import HarmonicLoad
+from nhp.solver import NewtonSolver
+from nhp.sweep import FrequencySweep, ParameterSweep, SweepLimit
+from nhp.tools.Results import gap_records, save_mat
+
+
+def oscillator(derivatives="analytic"):
+    model = Model(K=40, C=0.4, M=1)
+    load = HarmonicLoad((0,), sine=10)
+    return HarmonicBalance(
+        model, load, Cubic((0,), k=2), HBConfig(harmonics=2, samples=32, derivatives=derivatives)
+    )
+
+
+def mat_contents(sweep):
+    with TemporaryDirectory() as directory:
+        path = Path(directory) / "results" / "response.mat"
+        save_mat(sweep, path)
+        return loadmat(path)
+
+
+class SweepTests(unittest.TestCase):
+    def test_warm_start_corrects_both_seeds(self):
+        problem = oscillator()
+        initial = NewtonSolver(problem).solve_w_X(3.9)
+        sweep = FrequencySweep(4.0, 4.2, probe=4.05, endpoints=True, secant=True)
+        with patch.object(NewtonSolver, "_linear_seed", side_effect=AssertionError("cold start")):
+            curve = sweep.solve(problem, initial=initial)
+        np.testing.assert_allclose(curve.values[[0, 1, -1]], [4.0, 4.05, 4.2])
+
+    def test_short_frequency_branch_agrees_across_derivatives(self):
+        def solve(method):
+            curve = FrequencySweep(start=4, stop=4.24, arc_len=0.1, endpoints=True).solve(
+                oscillator(method)
+            )
+            self.assertIsNone(curve.failure)
+            self.assertGreater(len(curve.values), 2)
+            self.assertEqual(curve.values[-1], 4.24)
+            return curve
+
+        ad, analytic = solve("ad"), solve("analytic")
+        np.testing.assert_allclose(ad.values, analytic.values, atol=1e-12)
+        np.testing.assert_allclose(ad.coefficients, analytic.coefficients, atol=1e-12)
+
+    def test_probe_estimates_step_but_secant_keeps_both_seeds(self):
+        probe = FrequencySweep(start=4, probe=4.1, stop=3.74).solve(oscillator())
+        self.assertTrue(np.all(probe.values < 4))
+        self.assertLessEqual(probe.values[-1], 3.74)
+
+        curve = FrequencySweep(start=4, probe=3.9, stop=3.74, secant=True, endpoints=True).solve(
+            oscillator()
+        )
+        np.testing.assert_array_equal(curve.values[[0, 1, -1]], [4, 3.9, 3.74])
+        self.assertTrue(np.all(np.diff(curve.values) < 0))
+        expected = NewtonSolver(oscillator()).solve_w_X(3.74)
+        np.testing.assert_allclose(curve.coefficients[-1], expected.numpy(), atol=1e-9)
+
+    def test_history_follows_active_dofs_while_coefficients_keep_global_order(self):
+        model = Model(M=[[1, 0], [0, 1]], C=[[0.4, 0], [0, 0.4]], K=[[40, 0], [0, 80]])
+        load = HarmonicLoad((0, 1), sine=(10, 20))
+        force = Cubic((1, 0), k=2)
+        problem = HarmonicBalance(
+            model, load, force, HBConfig(harmonics=2, samples=32, derivatives="analytic")
+        )
+        curve = FrequencySweep(
+            start=4, probe=3.9, stop=3.74, secant=True, endpoints=True, keep_history=True
+        ).solve(problem)
+        data = mat_contents(curve)
+        count = len(curve.values)
+        np.testing.assert_array_equal(data["w"], curve.values[:, None])
+        self.assertEqual(data["X"].shape, (count, 1, 12))
+        self.assertEqual(data["x"].shape, (count, 2, 32))
+        for coefficients, history in zip(data["X"], data["x"], strict=True):
+            global_x = problem.aft.freq_time(torch.from_numpy(coefficients))
+            np.testing.assert_allclose(history, global_x[[1, 0]].numpy(), atol=1e-12)
+        np.testing.assert_allclose(curve.amplitude, abs(data["x"]).max(axis=2))
+        np.testing.assert_allclose(curve.force, 2 * data["x"][-1] ** 3, atol=1e-12)
+
+    def test_point_limit_preserves_only_accepted_points(self):
+        with self.assertWarnsRegex(RuntimeWarning, "延拓停止"):
+            curve = FrequencySweep(4, stop=5, arc_len=0.1, max_points=2).solve(oscillator())
+        self.assertEqual(len(curve.values), 2)
+        self.assertLess(curve.values[-1], 5)
+        self.assertTrue(curve.failure)
+        with self.assertRaises(SweepLimit):
+            FrequencySweep(4, stop=5, arc_len=0.1, max_points=0).solve(oscillator())
+
+    def test_parameter_sweep_exports_named_coordinate_without_history(self):
+        curve = ParameterSweep("k", frequency=4, start=2, probe=2.1, stop=2.23).solve(oscillator())
+        self.assertIsNone(curve.failure)
+        self.assertGreaterEqual(curve.values[-1], 2.23)
+        self.assertTrue(np.all(np.diff(curve.values) > 0))
+        self.assertTrue(np.all(np.diff(curve.amplitude[:, 0]) < 0))
+        data = mat_contents(curve)
+        np.testing.assert_array_equal(data["k"], curve.values[:, None])
+        self.assertEqual(data["X"].shape, (len(curve.values), 1, 6))
+        self.assertNotIn("w", data)
+        self.assertNotIn("x", data)
+
+    def test_event_gap_records_projected_mean_and_sampled_maximum(self):
+        model = Model(K=40, C=0.4, M=1)
+        load = HarmonicLoad((0,), sine=10)
+        force = Gap((0,), g=0.2, k=4, integration="event")
+        problem = HarmonicBalance(
+            model, load, force, HBConfig(harmonics=2, samples=8, derivatives="analytic")
+        )
+        rows, _ = gap_records(problem, start=4, stop=4.01, arc_len=0.05)
+        last, aft = rows[-1], problem.aft
+        self.assertEqual(last["omega_rad_s"], 4.01)
+        self.assertAlmostEqual(last["sampled_peak_normal_force"], aft.f_time.max().item())
+        self.assertAlmostEqual(last["mean_normal_force"], aft.get_vector()[0, 0].item())
+        self.assertNotAlmostEqual(last["mean_normal_force"], aft.f_time.mean().item())
+
+    def test_headless_peak_demo_profiles_the_seed_only(self):
+        demo = import_module("demo.1_gap_1d_r")
+        argv = [
+            "demo",
+            "--max-stiffness",
+            "1",
+            "--derivatives",
+            "analytic",
+            "--no-show",
+            "--profile",
+        ]
+        with (
+            TemporaryDirectory() as output_dir,
+            patch("sys.argv", [*argv, "--output", output_dir]),
+            patch.object(demo.Display, "show") as show,
+            redirect_stdout(StringIO()) as output,
+        ):
+            demo.main()
+        show.assert_not_called()
+        self.assertIn("solver.peak", output.getvalue())
+        self.assertIn("aft.project_force", output.getvalue())

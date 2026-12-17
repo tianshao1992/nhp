@@ -1,0 +1,9 @@
+# Python 3.11
+# 求解器默认使用 CPU 与 float64；从 PyTorch CPU 源安装，避免拉到 CUDA 轮子。
+--extra-index-url https://download.pytorch.org/whl/cpu
+
+torch==2.13.0
+numpy==2.4.6
+scipy==1.17.1
+matplotlib==3.11.1
+h5py==3.16.0

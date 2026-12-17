@@ -1,0 +1,158 @@
+"""Analytic Fourier projection and derivatives for a unilateral spring."""
+
+from functools import cached_property
+
+import numpy as np
+
+from ..events import closed_spans, find_crossings
+from .fourier import basis, interval_matrix, sampled_basis, weights
+
+
+def _parameter(value):
+    if hasattr(value, "detach"):
+        value = value.detach().cpu().numpy()
+    return np.asarray(value, dtype=np.float64)
+
+
+class _EventChannel:
+    """闭合区间的解析投影。Analytic force F = k W (X - g e₀) over the active intervals."""
+
+    def __init__(self, pairs, stiffness, gap):
+        nh = len(pairs)
+        self._penetration = pairs.flatten()
+        self._penetration[0] -= gap
+        self._penetration[1] = 0.0
+        self._stiffness = stiffness
+        phases, moving, closed = find_crossings(
+            np.sign(stiffness) * self._penetration.reshape(nh, 2)
+        )
+        left, right = closed_spans(closed)
+
+        self._moments = np.zeros((2 * nh, 2 * nh))
+        if np.all(closed):
+            np.fill_diagonal(self._moments, 1.0)
+            self._moments[1, 1] = 0.0
+        else:
+            for start, end in zip(left, right):
+                self._moments += interval_matrix(nh, phases[start], phases[end])
+
+        ends = np.r_[left, right]
+        signs = np.r_[-np.ones(len(left)), np.ones(len(right))]
+        moving_end = moving[ends]
+        moving_phases = phases[ends[moving_end]]
+        signs = signs[moving_end]
+        slope = basis(moving_phases, nh, order=1) @ self._penetration
+        regular = slope != 0.0
+        self._endpoint_basis = basis(moving_phases[regular], nh)
+        # 在正则交点用 δθ = -δ(x - g)/∂θx。Lower and upper endpoints enter δW
+        # with signs -1 and +1, respectively, as in Leibniz differentiation.
+        self._weighted_endpoints = (
+            weights(nh)[:, None] * self._endpoint_basis.T * (-signs[regular] / slope[regular])
+        )
+        self._projected_penetration = self._moments @ self._penetration
+        self.force = stiffness * self._projected_penetration
+
+    def jacobian(self):
+        # 端点处力为零，一阶边界项消失。The zero force at each crossing gives F_X = k W.
+        dx = self._stiffness * self._moments
+        return dx, self._projected_penetration, -dx[:, 0]
+
+    def directional(self, dx, dk, dg):
+        penetration_direction = dx.copy()
+        penetration_direction[0] -= dg
+        endpoint_shift = self._endpoint_basis @ penetration_direction
+        moment_direction = (self._weighted_endpoints * endpoint_shift) @ self._endpoint_basis
+        derivative = dk * self._moments + self._stiffness * moment_direction
+        # 再求导时，切线的边界项仍随端点移动。The moving endpoints contribute to D F_X.
+        return derivative, self._moments @ penetration_direction, -derivative[:, 0]
+
+
+class _SampledChannel:
+    def __init__(self, x, stiffness, gap, grid, projection):
+        self._grid = grid
+        self._projection = projection
+        self._penetration = x - gap
+        sample_force = stiffness * self._penetration
+        self._active = sample_force > 0.0
+        self._active_stiffness = np.where(self._active, stiffness, 0.0)
+        self.force = projection @ np.maximum(sample_force, 0.0)
+
+    def jacobian(self):
+        active_projection = self._projection * self._active_stiffness
+        return (
+            active_projection @ self._grid,
+            self._projection @ (self._active * self._penetration),
+            -active_projection.sum(axis=1),
+        )
+
+    def directional(self, dx, dk, dg):
+        # 对固定采样活跃集求导，F_X = P diag(k 1_{f>0}) B。
+        # The sampled tangent holds the active set fixed. The ReLU slope at zero is chosen as zero.
+        dprojection = self._projection * (self._active * dk)
+        penetration_direction = self._grid @ dx - dg
+        return (
+            dprojection @ self._grid,
+            self._projection @ (self._active * penetration_direction),
+            -dprojection.sum(axis=1),
+        )
+
+
+class _GapProjection:
+    def __init__(self, force, pairs, samples):
+        nh, _, width = pairs.shape
+        self._size = pairs.size
+        self._slots = np.arange(self._size).reshape(2 * nh, width).T
+        stiffness, gap = _parameter(force.k), _parameter(force.g)
+        self._parameter_indices = tuple(
+            i for i, value in enumerate((stiffness, gap)) if value.size == 1
+        )
+        self.parameters = tuple(("k", "g")[i] for i in self._parameter_indices)
+        if force.integration == "event":
+            stiffness = np.broadcast_to(stiffness.reshape(-1), (width,))
+            gap = np.broadcast_to(gap.reshape(-1), (width,))
+            self._channels = [
+                _EventChannel(channel, k, g)
+                for channel, k, g in zip(np.moveaxis(pairs, -1, 0), stiffness, gap)
+            ]
+        else:
+            grid, projection = sampled_basis(nh, samples)
+            displacement = grid @ pairs.reshape(2 * nh, width)
+            stiffness = np.broadcast_to(stiffness, (width, samples))
+            gap = np.broadcast_to(gap, (width, samples))
+            self._channels = [
+                _SampledChannel(x, k, g, grid, projection)
+                for x, k, g in zip(displacement.T, stiffness, gap)
+            ]
+        self.force = np.column_stack([channel.force for channel in self._channels]).reshape(
+            pairs.shape
+        )
+
+    @cached_property
+    def jacobian(self):
+        return self._assemble()
+
+    def directional(self, direction):
+        direction = np.asarray(direction, dtype=np.float64).reshape(
+            self._size + len(self.parameters)
+        )
+        return self._assemble(direction)
+
+    def _assemble(self, direction=None):
+        jacobian = np.zeros((self._size, self._size + len(self.parameters)))
+        parameter_direction = np.zeros(2)
+        if direction is not None:
+            parameter_direction[list(self._parameter_indices)] = direction[self._size :]
+        for rows, channel in zip(self._slots, self._channels):
+            if direction is None:
+                dx, *parameters = channel.jacobian()
+            else:
+                dx, *parameters = channel.directional(direction[rows], *parameter_direction)
+            jacobian[rows[:, None], rows] = dx
+            for column, parameter in enumerate(self._parameter_indices, start=self._size):
+                jacobian[rows, column] = parameters[parameter]
+        return jacobian
+
+
+def prepare(force, pairs, samples):
+    """Prepare fixed-active-set or regular-contact derivatives for local channels."""
+    return _GapProjection(force, pairs, samples)

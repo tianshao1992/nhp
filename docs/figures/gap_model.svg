@@ -1,0 +1,97 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 534" width="1200" height="534" role="img" aria-labelledby="title description">
+  <title id="title">Two coupled masses with a unilateral stop on mass 1</title>
+  <desc id="description">Both unit masses move to the right for positive displacement. Ground springs of stiffness 36 and 76 and a coupling spring of stiffness 4 give the linear stiffness matrix. The first mass is driven by 10 sin(ωt) and meets a spring of stiffness 2 after travelling one unit to the right. Ground damping coefficients are 0.4 and 0.6.</desc>
+  <defs>
+    <style>
+      text { font-family: "Segoe UI", "DejaVu Sans", sans-serif; fill: #17334b; font-size: 25px; text-anchor: middle }
+      .wire { fill: none; stroke: #304e64; stroke-width: 3.5; stroke-linecap: round; stroke-linejoin: round }
+      .blue { fill: #215daa }
+      .teal { fill: #007c77 }
+      .orange { fill: #b5480c }
+      .label { font-size: 21px; font-weight: 650; letter-spacing: 1.6px; text-anchor: start }
+      .mass { font-size: 33px; font-weight: 600; fill: white }
+      .axis { font-size: 30px; font-weight: 600 }
+    </style>
+    <pattern id="hatch" width="10" height="10" patternUnits="userSpaceOnUse">
+      <path d="M-1 1 L1 -1 M0 10 L10 0 M9 11 L11 9" stroke="#8da2b2" stroke-width="2"/>
+    </pattern>
+    <g id="ground">
+      <rect width="18" height="246" x="-18" y="-123" fill="url(#hatch)"/>
+      <path class="wire" d="M0 -123 V123"/>
+    </g>
+    <path id="coil" d="M-77 0 H-62 l6 -15 14 30 14 -30 14 30 14 -30 14 30 14 -30 14 30 14 -30 6 15 H77"/>
+    <g id="spring" class="wire">
+      <path d="M-106 0 H-77 M77 0 H106"/>
+      <use href="#coil"/>
+    </g>
+    <g id="damper" class="wire">
+      <path d="M-106 0 H-38 M30 -18 H-38 V18 H30 M-6 -13 V13 M-6 0 H106"/>
+    </g>
+  </defs>
+
+  <rect width="1200" height="534" fill="#fff"/>
+
+  <!-- Positive displacement points right for both coordinates. -->
+  <path stroke="#215daa" stroke-width="4" d="M298 76 H388"/>
+  <path class="blue" d="M402 76 l-20 -10 v20 Z"/>
+  <text class="axis blue" x="345" y="53">x₁</text>
+  <path stroke="#008f89" stroke-width="4" d="M818 76 H908"/>
+  <path fill="#008f89" d="M922 76 l-20 -10 v20 Z"/>
+  <text class="axis teal" x="865" y="53">x₂</text>
+
+  <!-- Grounded spring and dashpot pairs. -->
+  <use href="#ground" transform="translate(48 227)"/>
+  <use href="#ground" transform="translate(1152 227) scale(-1 1)"/>
+  <use href="#spring" x="154" y="159"/>
+  <use href="#spring" x="1046" y="159"/>
+  <use href="#damper" x="154" y="292"/>
+  <use href="#damper" x="1046" y="292"/>
+  <text x="154" y="125">k₁ = 36</text>
+  <text x="1046" y="125">k₂ = 76</text>
+  <text x="154" y="343">c₁ = 0.4</text>
+  <text x="1046" y="343">c₂ = 0.6</text>
+  <path stroke="#215daa" stroke-width="5" d="M103 236 H248"/>
+  <path class="blue" d="M260 236 l-21 -11 v22 Z"/>
+  <text class="blue" x="164" y="216" font-weight="600">10 sin(ωt)</text>
+
+  <!-- The stop is fixed to ground, independently of mass 2. -->
+  <rect x="720" y="121" width="17" height="82" fill="url(#hatch)"/>
+  <path class="wire" d="M720 121 V203"/>
+  <g fill="none" stroke="#de641e" stroke-linecap="round" stroke-linejoin="round" stroke-width="4">
+    <path d="M520 134 V184 M520 159 H543 M697 159 H720"/>
+    <use href="#coil" x="620" y="159"/>
+  </g>
+  <path stroke="#de641e" stroke-width="2" d="M420 85 V118 M520 85 V126 M420 102 H520"/>
+  <path fill="#de641e" d="M420 102 l14 -7 v14 Z M520 102 l-14 -7 v14 Z"/>
+  <text class="orange" x="470" y="77" font-weight="600">g = 1</text>
+  <text class="orange" x="620" y="125" font-weight="600">k = 2</text>
+  <text class="orange" x="620" y="214">One-sided stop</text>
+
+  <!-- The inter-mass spring contributes +4 on both diagonal entries. -->
+  <g class="wire">
+    <path d="M420 292 H523 M677 292 H780"/>
+    <use href="#coil" x="600" y="292"/>
+  </g>
+  <text x="600" y="343">Coupling stiffness = 4</text>
+  <rect class="blue" x="260" y="114" width="160" height="226" rx="12"/>
+  <rect fill="#008681" x="780" y="114" width="160" height="226" rx="12"/>
+  <text class="mass" x="340" y="238">m₁ = 1</text>
+  <text class="mass" x="860" y="238">m₂ = 1</text>
+
+  <!-- K excludes the unilateral spring. Its restoring term enters the left-hand side. -->
+  <rect x="30" y="385" width="1140" height="134" rx="12" fill="#f1f6fa"/>
+  <path stroke="#c4d6e2" stroke-width="2" d="M648 406 V498"/>
+  <text class="label blue" x="63" y="422">LINEAR STIFFNESS</text>
+  <text x="86" y="477">K =</text>
+  <path class="wire" d="M140 440 H128 V502 H140 M369 440 H381 V502 H369 M454 440 H442 V502 H454 M591 440 H603 V502 H591"/>
+  <text x="198" y="463">36 + 4</text><text x="311" y="463">−4</text>
+  <text x="198" y="494">−4</text><text x="311" y="494">76 + 4</text>
+  <text x="411" y="478">=</text>
+  <text x="487" y="463">40</text><text x="558" y="463">−4</text>
+  <text x="487" y="494">−4</text><text x="558" y="494">80</text>
+  <text class="label orange" x="695" y="422">CONTACT RESTORING TERM</text>
+  <text x="748" y="478">fₙ(x) =</text>
+  <path class="wire" d="M833 440 H821 V502 H833 M1104 440 H1116 V502 H1104"/>
+  <text class="orange" x="969" y="463">2 max(x₁ − 1, 0)</text>
+  <text x="969" y="494">0</text>
+</svg>

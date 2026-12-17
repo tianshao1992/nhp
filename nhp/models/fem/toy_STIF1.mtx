@@ -1,0 +1,5 @@
+** Synthetic full stiffness. No symmetry expansion needed.
+7,2,7,2,20
+7,2,41,1,-10
+41,1,7,2,-10
+41,1,41,1,40

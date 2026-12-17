@@ -1,0 +1,6 @@
+%%MatrixMarket matrix coordinate real symmetric
+% Synthetic two-DOF example.
+2 2 3
+1 1 40
+2 1 -10
+2 2 20

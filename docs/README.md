@@ -1,0 +1,99 @@
+# 从两块质量到一条非线性频响
+
+[主页](../README.md) · [可运行脚本](../demo/workflow.py) · [七个数值实验](notebooks/README.md) · [离线图文版](guide.html)
+
+**限位弹簧加硬后，第一块质量的共振会往哪里移动？** 先做一次两自由度扫频，再用相同的模型校正峰频。理解这条路径后，就能把外载换成不平衡力，或把间隙弹簧换成摩擦元件。
+
+## 1　把示意图写成矩阵
+
+![两个单位质量、耦合弹簧、单侧限位和简谐外载](figures/gap_model.svg)
+
+两块单位质量的接地刚度分别为 36 和 76。耦合弹簧伸长时对两块质量施加等大反向的力，所以刚度 4 同时出现在对角与非对角项中。第一块质量向右超过间隙 $g=1$ 后，额外的限位弹簧才开始作用。
+
+$$
+\begin{bmatrix}1&0\\0&1\end{bmatrix}\ddot x+
+\begin{bmatrix}0.4&0\\0&0.6\end{bmatrix}\dot x+
+\begin{bmatrix}40&-4\\-4&80\end{bmatrix}x+
+\begin{bmatrix}k[x_1-g]_+\\0\end{bmatrix}
+=\begin{bmatrix}10\sin(\omega t)\\0\end{bmatrix}.
+$$
+
+| 图中物理量 | 代码中的位置 | 初次建模要检查的细节 |
+|---|---|---|
+| 两块质量的线性连接 | `Model(K=..., C=..., M=...)` | 非线性限位的 $k$ 单独进入力元，避免重复计入 $K$ |
+| 第一块质量的正弦激励 | `HarmonicLoad((0,), sine=10)` | Python 的自由度 0 对应图中 $x_1$ |
+| 接触力 | `Gap((0,), g=1, k=2, integration="event")` | `g` 是间隙，`k` 是接触后的斜率 |
+| Fourier 表示 | `HBConfig(3, 256, "analytic")` | 保留直流和前三阶，256 个相位点用于时程重构 |
+
+在仓库根目录运行下列代码，`build` 和命令行示例使用同一个装配过程。
+
+```python
+from demo.workflow import build
+from nhp import FrequencySweep, PeakTrack
+
+problem = build("analytic")
+sweep = FrequencySweep(4, 8, arc_len=0.15, endpoints=True)
+curve = sweep.solve(problem)
+assert curve.failure is None, curve.failure
+
+a1 = curve.harmonic_amplitude(dof=0, harmonic=1)
+i = a1.argmax()
+print("扫频点数", len(a1), "离散最大值", a1[i])
+```
+
+## 2　看懂峰频和幅值
+
+![耦合系统的基频响应与改变间隙、刚度后的局部峰](../demo/results/reference/workflow.png)
+
+**先读左图。** 蓝线是受激质量的基频幅值，橙线是另一质量的基频幅值。两者在同一频带响应，并不意味着运动幅值相同。`curve.values` 保留延拓顺序。遇到频率折返时，按频率排序会把不同支上的点错误连线。
+
+**再读右图。** 蓝线和橙线的间隙相同，改变的是限位弹簧刚度。取它们各自的峰，沿 $k$ 连起来得到虚线。绿色和红色曲线对应更大的间隙，是另外一对独立工况。
+
+```python
+track = PeakTrack("k", start=2, stop=4, frequency=curve.values[i], arc_len=0.5)
+points = track.solve(problem, coefficients=curve.coefficients[i])
+for p in (points[0], points[-1]):
+    print(p.parameter, float(p.frequency), p.amplitude)
+```
+
+在这条局部支上，峰频增加 **0.049743 rad/s**，基频峰值降低约 **0.84%**。要核对自己的计算，可比较[解析结果](../demo/results/reference/peaks.csv)和[自动微分结果](../demo/results/reference/peaks_ad.csv)。改变 `build("ad")` 后要重做扫频与校正。
+
+| 问题 | 该读哪个量 |
+|---|---|
+| 某阶谐波幅值有多大？ | `curve.harmonic_amplitude(dof=0, harmonic=1)` 从余弦、正弦系数求模 |
+| 力元局部运动的最大绝对位移？ | `curve.amplitude` 给出采样相位上的最大绝对值 |
+| 全周期最大正位移在什么频率达到峰值？ | `PeakSearch(..., harmonic=None)` 细化波形相位，再对频率求极大 |
+
+## 3　怎样判断接触算准了？
+
+![一段落在相邻采样点之间的短接触，及其平均力](figures/contact_window.png)
+
+换到[高刚度间隙实验](notebooks/01_gap_integration.ipynb)，单周期内的接触区间只有约 $0.002809$ rad。1024 点的相位间距约 $0.006136$ rad，两个相邻样本把这段接触夹在中间。固定相同的 Fourier 系数，均匀采样得到零平均力，事件积分得到 0.295282。Newton 的残差只衡量当前离散方程。
+
+1. **核对积分。** 保持 `q` 与微分后端不变，对照 `aft` 和 `event` 的平均力、力系数与接触时长。
+2. **核对导数。** 保持积分规则不变，对照 `analytic` 和 `ad`。再用闭式解、单侧扰动或独立积分验证。两套实现如果共用错误的接触区间，也可能相互吻合。
+3. **核对截断。** 增加保留的谐波阶数，重新求解。观察峰频、接触力和接触窗是否同时趋于稳定。
+
+[移动端点与二阶导数](notebooks/07_event_derivatives.ipynb) · [七组标准对照](derivatives.md) · [高刚度残差检查](gap_1d_solver.md)
+
+## 4　光滑峰与尖峰怎样分辨？
+
+![二次谐波局部响应、左右斜率和新出现的反向滑移](figures/peak_corner.png)
+
+在[周期分离算例](../examples/2006_direct_resonance/README.md)中，左图看见幅值抵达局部极大值，中图却显示 $d(A_2^2/2)/d\omega$ 从正跳到负。右图解释了变化的来源。频率仅略微增加，粘着段内就出现一小段反向滑移。
+
+- 光滑峰用 `PeakTrack` 联立平衡和驻值方程，检验负曲率。
+- 两侧斜率没有趋零时，用 `PeakSearch` 在候选点两侧重新求解，改变间距，核验响应和状态序列。窗口内未确认到峰时保留缺失记录。
+- 如果频率本身折返，先沿伪弧长追踪，必要时改用相位截面。判断轨道稳定性还需另解扰动方程。
+
+[两侧求峰实验](notebooks/06_nonsmooth_resonance.ipynb) · [频响、接触与相位截面](algorithms.md) · [稳定性实验](notebooks/03_stability.ipynb)
+
+## 继续探索
+
+| 目的 | 文档与入口 |
+|---|---|
+| 从模型推到残差和灵敏度 | [基本理论](theory.md) · [求解器算法](algorithms.md) · [隐式求导](notebooks/02_sensitivity.ipynb) |
+| 复算文献 | [逐篇索引](../examples/README.md) · [Petrov 方法导读](petrov.md) · [开源实现对照](implementations.md) |
+| 新增模型或接入有限元矩阵 | [架构](architecture.md) · [有限元接口](fem.md) · [15 个教学脚本](examples.md) |
+
+克隆仓库后可直接在本地打开 `docs/guide.html` 阅读教学内容，或打开 `examples/index.html` 浏览论文结果。两份网页都使用本地公式和图。修改文档后，在装有 Pandoc 的环境中运行 `python docs/build_guide.py` 刷新教程，论文页面按[论文目录](../examples/README.md)中的说明重建。
