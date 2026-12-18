@@ -34,6 +34,14 @@ python -m docs.build_pages
 
 </details>
 
+## 2026-12-18 · 孤立解算法讲义归入 Wang 等（2022）算例
+
+**影响** 九页 PDF 讲义与[四自由度孤立环复算](papers/2022_cubic_isola/README.md)放在同一目录。保留第 9 页更新过的求解器说明，论文页提供[实验 08 的现行入口](docs/methods/08_cubic_isola.ipynb)。两个 Notebook 仅更新阅读链接。
+
+**复核** 比对恢复文件与原件的 SHA-256，逐页渲染核对。运行 `python -m papers.build`、`python -m docs.build_guide` 和 `python -m docs.build_pages`，检查七处网页链接和两个 Notebook 的引用。仓库布局与离线网页测试共五项通过。
+
+- [8457efc](https://github.com/tianshao1992/nhp/commit/8457efc9c606d78fe2884a91930904befdd5e337) 恢复并迁移孤立解讲义，更新论文索引、算法指南和配套实验的阅读入口。
+
 ## 2026-12-18 · 基础算例统一使用编号 Notebook
 
 **影响** [01–14 基础算例](demo/basics/README.md)共用一套求解代码。原来的 `python -m demo.1_gap_1d` 改为 `python -m demo.basics.run 05`。单例导出默认用自动微分，`python -m demo.basics 05` 生成的图册默认用解析微分。批处理接受编号和历史算例名，输出仍按历史名称归档。具体参数见[导出与比较](docs/examples.md)。
