@@ -20,6 +20,7 @@ CHAPTERS = [
     ("theory", "谐波平衡理论", DOCS / "theory.md"),
     ("algorithms", "求解器逐步解读", DOCS / "algorithms.md"),
     ("precision", "手推与自动微分", DOCS / "derivatives.md"),
+    ("harmonic", "配点与自适应增阶", DOCS / "harmonic.md"),
 ]
 for book in sorted((DOCS / "notebooks").glob("*.ipynb")):
     first = json.loads(book.read_text(encoding="utf8"))["cells"][0]
@@ -30,6 +31,7 @@ CHAPTERS.extend(
         ("check", "大刚度复核表", DOCS / "gap_1d_solver.md"),
         ("examples", "14 个算例", DOCS / "examples.md"),
         ("fe", "有限元矩阵接入", DOCS / "fem.md"),
+        ("rotor-fe", "整盘与 CPU/GPU 对照", DOCS / "rotor_fem.md"),
         ("fe-plan", "叶盘有限元扩展计划", DOCS / "fem_plan.md"),
         ("map", "架构与扩展", DOCS / "architecture.md"),
         ("papers", "Petrov 系列导读", DOCS / "petrov.md"),
