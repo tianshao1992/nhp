@@ -1,9 +1,8 @@
-"""Run the original demos under both derivative backends and audit their outputs."""
+"""Run the numbered notebooks under both derivative backends and audit their outputs."""
 
 import csv
 import json
 import os
-import runpy
 import subprocess
 import sys
 import traceback
@@ -24,12 +23,15 @@ import numpy as np
 
 from nhp.timing import Timings
 
+from .Experiment import Run
+from .notebooks import cases, run_cells
 from .Results import write_csv
 
 PROJECT = Path(__file__).resolve().parents[2]
 if not (PROJECT / "demo").is_dir():
     PROJECT = Path.cwd()
-DEMOS = tuple(sorted(p.stem for p in (PROJECT / "demo").glob("[0-9]*.py")))
+BOOKS = cases(PROJECT / "demo/basics")
+DEMOS = {name: path for path, name in BOOKS.values()}
 BACKENDS = ("ad", "analytic")
 
 
@@ -127,16 +129,8 @@ class _Run:
 
     def _instrument(self, stack):
         from nhp import ArcLengthSolver, NewtonSolver, SolverError
-        from nhp.forces.projection import HarmonicProjection
 
         from . import Display
-
-        base_init = HarmonicProjection.__init__
-
-        @wraps(base_init)
-        def use_timer(projection, *args, **kwargs):
-            kwargs["timing_hook"] = self.timing
-            base_init(projection, *args, **kwargs)
 
         def capture(draw):
             @wraps(draw)
@@ -147,7 +141,6 @@ class _Run:
 
             return wrapped
 
-        stack.enter_context(patch.object(HarmonicProjection, "__init__", use_timer))
         stack.enter_context(patch.object(Display.plt, "show", lambda **_: None))
         for name in ("plot_panels", "plot_convergence", "plot_resonance"):
             stack.enter_context(patch.object(Display, name, capture(getattr(Display, name))))
@@ -216,14 +209,17 @@ class _Run:
         folder = Path.cwd()
         # Isolate each worker even when several backends run concurrently.
         (folder / "results").mkdir(exist_ok=True)
-        sys.argv = [self.name, "--derivatives", self.mode, "--output", str(folder / "results")]
 
         problem = ""
         with ExitStack() as stack:
             self._instrument(stack)
             started = perf_counter()
             try:
-                runpy.run_module(f"demo.{self.name}", run_name="__main__")
+                run_cells(
+                    DEMOS[self.name],
+                    run=Run(folder / "results", show=False, timer=self.timing),
+                    derivatives=self.mode,
+                )
             except Exception as error:
                 traceback.print_exc()
                 problem = f"{type(error).__name__}: {error}"
@@ -533,7 +529,7 @@ def _report(root, rows):
 
 def main():
     parser = ArgumentParser(description=__doc__)
-    parser.add_argument("--demo", nargs="+", choices=DEMOS, default=DEMOS)
+    parser.add_argument("--demo", nargs="+", choices=[*BOOKS, *DEMOS], default=list(DEMOS))
     parser.add_argument(
         "--jobs", type=int, default=1, help="number of independent demo pairs to run concurrently"
     )
@@ -544,6 +540,9 @@ def main():
     )
     parser.add_argument("--worker", nargs=2, metavar=("DEMO", "BACKEND"), help="internal worker")
     args = parser.parse_args()
+    if not BOOKS:
+        parser.error("Run from an nhp checkout containing demo/basics")
+    args.demo = list(dict.fromkeys(BOOKS[d][1] if d in BOOKS else d for d in args.demo))
     if args.worker:
         demo, backend = args.worker
         if demo not in DEMOS or backend not in BACKENDS:
@@ -555,7 +554,7 @@ def main():
     if args.jobs < 1:
         parser.error("--jobs must be positive")
     with ThreadPoolExecutor(max_workers=args.jobs) as pool:
-        pairs = pool.map(lambda demo: _run_pair(root, demo), dict.fromkeys(args.demo))
+        pairs = pool.map(lambda demo: _run_pair(root, demo), args.demo)
         rows = [row for pair in pairs for row in pair]
     _comparison(root, args.demo)
     _report(root, rows)

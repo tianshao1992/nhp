@@ -1,11 +1,31 @@
-"""算例特定的峰值尺度与全粘阈值 / Example-specific scales and stick threshold."""
+"""间隙和摩擦振子的峰值追踪 / Resonance models, continuation scales and stick limit."""
 
 from math import hypot, isfinite, sqrt, tau
 
 import torch
 
+from nhp import HarmonicBalance, HarmonicLoad, HBConfig, Model
 from nhp.analysis.resonance import iter_peaks, peak_between, solve_peak
 from nhp.continuation import ArcLengthSolver
+from nhp.forces import Friction, Gap
+
+
+def gap_problem(derivatives="ad", *, timing_hook=None):
+    """单侧间隙峰值问题 / Unilateral stop with event-based projection."""
+    model = Model(K=40, C=0.4, M=1)
+    fl = HarmonicLoad((0,), sine=100)
+    fn = Gap((0,), g=10, k=1, integration="event")
+    config = HBConfig(harmonics=3, samples=512, derivatives=derivatives)
+    return HarmonicBalance(model, fl, fn, config, timing_hook=timing_hook)
+
+
+def friction_problem(harmonics, derivatives="ad", *, integration="event", timing_hook=None):
+    """恒预载摩擦峰值问题 / Jenkins element under constant normal preload."""
+    model = Model(K=40, C=0.4, M=1)
+    fl = HarmonicLoad((0,), sine=100)
+    fn = Friction((0,), kx=30.0, ky=0.0, n0=0.0, mu=0.3, a0=0.0, integration=integration)
+    config = HBConfig(harmonics=harmonics, samples=512, derivatives=derivatives)
+    return HarmonicBalance(model, fl, fn, config, timing_hook=timing_hook)
 
 
 def stiffness_peaks(problem, newton, stop, *, start=1.0, frequency=tau):

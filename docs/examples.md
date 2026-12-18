@@ -1,62 +1,52 @@
-# Demo 教学算例与结果目录
+# 教学算例的运行、导出与比较
 
-[首页](../README.md) · [论文逐篇复算](../papers/) · [计算实验](methods/README.md) · [算法](algorithms.md) · [结果快照](../demo/results/reference/README.md)
+[算例导航](../demo/README.md) · [基础算例 01–14](../demo/basics/README.md) · [数值方法实验](methods/README.md) · [逐篇复算](../papers/README.md) · [参考结果](../demo/results/reference/README.md)
 
-[三个进阶算例](showcase.md)附模型图、公式与可运行的 Notebook。按顺序阅读 [01 摩擦分离与四参数追峰](../demo/01_contact_peaks.ipynb)、[02 三自由度高刚度限位](../demo/02_stiff_stops.ipynb)和 [03 灵敏度与稳定边界](../demo/03_contact_stability.ipynb)。新计算写入本机 `demo/results/`。原有的[转子碰摩](../demo/rub_peaks.py)和[立方振子折点](../demo/branch_stability.py)仍可单独运行。
+## 同一个 Notebook，两种运行方式
 
-运行 `python -m demo.contact_peaks --jobs 4 --no-show` 可在固定的 5.3–12.4 rad/s 频窗内复算主图，四条参数切片共 97 个独立工况。另有[低频双分离专题](contact_wide.md)，仅在需要加宽频窗时运行 `python -m demo.contact_wide --jobs 4 --refine --no-show`。运行 `python -m demo.contact_boundary --no-show` 另求折点合并和分离次数变化的临界值。
+在仓库根目录安装 `python -m pip install -e ".[demo,notebooks]"`。以 [05 · 单侧间隙扫频](../demo/basics/05_gap_1d.ipynb) 为例，第一条命令运行整本 Notebook，第二条命令只导出两档刚度的结果。
 
-首次使用可先运行 [两自由度工作流](../demo/workflow.py)（`python -m demo.workflow --derivatives analytic`），同时查看原始支、参数组合与局部共振峰。微分的精度与耗时另见[标准算例](derivatives.md)。
+~~~bash
+python -m demo.basics 05
+python -m demo.basics.run 05 --stiffness 1e4 1e8 --derivatives analytic --profile --no-show
+~~~
 
-以下脚本逐一对应 [01–14 基础算例 Notebook](../demo/basics/README.md)。运行 `python -m demo.basics 03` 后可在 `demo/results/basics/index.html` 阅读计算过程。
+- **阅读推导和图**　`python -m demo.basics` 默认用解析微分，接受多个两位编号。省略编号时运行全部 14 本。打开 `demo/results/basics/index.html` 查看本机图册。
+- **导出数据和图片**　`python -m demo.basics.run` 每次接收一个两位编号，默认用自动微分。可传 `--derivatives ad` 或 `--derivatives analytic` 指定后端。`--profile` 打印各阶段耗时，`--no-show` 关闭交互窗口并保留文件输出。具体参数见 `python -m demo.basics.run 05 --help`，将 05 替换为所需编号即可。
 
-在项目根目录运行 `python -m demo.1_cubic_2d --derivatives analytic`。把最后一个模块名换成表中的任意入口。以下 14 个算例均有 `--derivatives ad|analytic`、`--no-show`、`--profile`。$H$ 是最高谐波阶数，$N_t$ 是每周期采样数。`event` 的求解力系数来自连续积分，时程图仍采用相位采样。
+### 间隙和摩擦的专用选项
 
-| 入口 | $H$ / $N_t$ | 内容与默认设置 |
-| --- | --- | --- |
-| [1_cubic_1d](../demo/1_cubic_1d.py) | 7 / 2048 | 10 档立方刚度，MAT 含位移时程 |
-| [1_cubic_1d_](../demo/1_cubic_1d_.py) | 7 / 1024 | 独立的收敛诊断算例，两点割线定向 |
-| [1_cubic_2d](../demo/1_cubic_2d.py) | 7 / 1024 | 软化立方耦合，两自由度响应与迭代次数 |
-| [1_cubic_3d](../demo/1_cubic_3d.py) | 4 / 1024 | 历史文件名保留，实际使用双侧间隙 `DoubleGap` |
-| [1_cubic_r](../demo/1_cubic_r.py) | 3 / 512 | 从线性解延拓基频驻点，纵轴画全波形采样峰值 |
-| [1_gap_1d](../demo/1_gap_1d.py) | 4 / 1024 | $10^1$ 至 $10^8$ 八档，默认 `event`，可选 `aft` |
-| [1_gap_1d_r](../demo/1_gap_1d_r.py) | 3 / 512 | 单侧间隙峰值到 $2\times10^6$，固定 `event` |
-| [1_gap_3d](../demo/1_gap_3d.py) | 2 / 512 | 与 `1_cubic_3d` 共用[三自由度模型](../nhp/models/three_dof.py)，降低截断阶数与采样数 |
-| [1_friction_1d](../demo/1_friction_1d.py) | 4 / 1024 | 规定法向载荷，幅值 400、800、3200 |
-| [1_friction_1d_p](../demo/1_friction_1d_p.py) | 3 / 512 | 定频扫预载，保留原工况顺序 1、2.5、2、2.5 Hz |
-| [1_friction_1d_r](../demo/1_friction_1d_r.py) | 2 / 512 | 恒预载寻峰及局部最优预载，默认 `event` |
-| [1_friction_2d](../demo/1_friction_2d.py) | 6 / 512 | 法向运动耦合，8 档切向刚度 |
-| [1_blade_lumped](../demo/1_blade_lumped.py) | 4 / 512 | 4 个扇区，16 个自由度，8 档预载 |
-| [1_rub_2d](../demo/1_rub_2d.py) | 6 / 4096 | 同步不平衡载荷，正向扫至 $1.5\sqrt{K/M}$ |
-
-四个 `1_friction_*` 入口均可选 `--integration aft|event`，除寻峰外默认 `aft`。其余未标记的力元使用采样。
+- [05 扫刚度](../demo/basics/05_gap_1d.ipynb)支持 `--stiffness` 列表和 `--harmonics`。默认用 `event` 连续积分求力系数，也可以用 `--integration aft` 改成相位采样。两种方法的时程图都使用离散相位。
+- [06 追踪间隙峰值](../demo/basics/06_gap_peaks.ipynb)固定用事件积分，`--max-stiffness` 控制刚度终点。[11 追踪摩擦峰值](../demo/basics/11_friction_peaks.ipynb)支持 `--max-preload` 和 `--harmonics`。二者默认写出 `peaks.csv`、`frequency_response.csv` 和 `resonance.png`，加 `--peaks-only` 可跳过峰两侧的扫频。
+- 09–12 均支持 `--integration aft` 和 `--integration event`。11 默认用事件积分，09、10、12 默认用相位采样。
 
 ## 输出放在哪里
 
-[Experiment.parse_demo](../nhp/tools/Experiment.py) 以脚本路径定位结果。默认写入 `demo/results/<脚本名>/<ad或analytic>/`。提供 `--integration` 选项的脚本还按方法分层。例如下列命令分别生成 `demo/results/1_gap_1d/analytic/event/` 和 `demo/results/1_friction_2d/ad/aft/`。
+单例导出沿用历史算例名作为目录名，以便与此前的计算对照。默认路径为 `demo/results/<算例名>/<后端>/`，支持 `--integration` 的算例还会按积分方式分目录。上面的 05 示例写入 `demo/results/1_gap_1d/analytic/event/`，包含 `frequency_response.csv` 和 `sweep_status.csv`。下方第一条命令写入 `demo/results/1_friction_2d/ad/aft/`，第二条用 `--output` 直接指定最终目录。
 
-```powershell
-python -m demo.1_gap_1d --derivatives analytic --integration event --no-show
-python -m demo.1_friction_2d --derivatives ad --integration aft --no-show
-```
+~~~bash
+python -m demo.basics.run 12 --derivatives ad --integration aft --no-show
+python -m demo.basics.run 13 --output demo/results/rotor_check --no-show
+~~~
 
-两个寻峰入口 `1_gap_1d_r` 和 `1_friction_1d_r` 默认输出 `peaks.csv`、`frequency_response.csv` 和 `resonance.png`。`--no-show` 只关闭窗口。需要快速单独计算峰值轨迹时传 `--peaks-only`。
+同一目录再次运行会更新同名输出。需要保留不同批次时，请分别指定目录。论文复算在 `papers/<年份与关键词>/results/` 单独存放。
 
-相同参数目录再次运行会更新同名输出。需要保留不同批次时，可用 `--output demo/results/<自定目录>` 指定最终路径。[参考结果](../demo/results/reference/) 与新运行的数据分开。每次运行产生的日志、完整时程和机器相关的批处理报告默认留在本地。论文复算在 `papers/<年份与关键词>/results/` 单独存放。
+## 比较解析微分和自动微分
 
-## 对比解析微分与自动微分
+若只关心微分精度与耗时，可运行 `python -m demo.compare_derivatives --no-show`。这组[标准算例](../demo/compare_derivatives.py)在 `demo/results/compare_derivatives/` 保存七个工况的同点导数、中心差分检查和 Newton 求解耗时。[查看对照结果](derivatives.md)
 
-另有独立的 [7 个工况对照](../demo/compare_derivatives.py)。运行 `python -m demo.compare_derivatives --no-show`，在 `demo/results/compare_derivatives/` 同时输出两种后端的同点导数、中心差分检查和 Newton 完整耗时。[查看精度与速度](derivatives.md)
+若要比较整段延拓，请使用[批处理器](../nhp/tools/Benchmark.py)。以下命令只对照 10 和 13。`--demo` 也接受历史算例名，例如 `--demo 1_friction_1d_p 1_rub_2d`。省略 `--demo` 会依次安排全部 14 个算例。
 
-## 比较和归档
+~~~bash
+python -m nhp.tools.Benchmark --demo 10 13 --jobs 2 --output demo/results/run_01
+~~~
 
-[批处理器](../nhp/tools/Benchmark.py) 默认遍历 14 个编号算例，给每个后端单独建目录。省略 `--output` 时按执行时间新建 `demo/results/backend_comparison_<时间戳>/`。批次中 `<脚本名>/<后端>/results/` 存放原始算例输出，求解日志和对比图另存。可以通过 `--demo 1_friction_1d_p 1_rub_2d` 只选一部分。
+省略 `--output` 时按时间新建 `demo/results/backend_comparison_<时间戳>/`。批次内的 `<历史算例名>/<后端>/results/` 存放算例输出。批处理器会复用已有的 `summary.json`，修改算法后请指定新目录。
 
-```powershell
-python -m nhp.tools.Benchmark --output demo/results/run_01 --jobs 2
-python -m demo.1_rub_2d --no-show
-```
+- `solves.csv` 的 `coefficient_row` 指向 `coefficients.npz` 中 `X` 的对应行。`accepted` 包括初始 Newton 点、试探频率和峰值校正等调用，通常多于绘图点数。
+- `stages.csv` 的父阶段包含子阶段，不能逐行相加。并行时墙钟时间会受系统负载影响。
+- `curve_comparison.csv` 只在相同横坐标网格上给出逐点误差。频率允许折返，比较曲线时应保留延拓顺序。
 
-在项目根目录运行时，`1_rub_2d` 写入 `demo/results/1_rub_2d/<ad或analytic>/result_rub.svg`。批处理器会复用已有的 `summary.json`，修改算法后请指定新的输出目录。
+## 进阶接触算例
 
-报告中 `solves.csv` 的 `coefficient_row` 指向 `coefficients.npz` 的 `X` 行。`accepted` 包括初始 Newton 点、试探频率和峰值校正等求解调用，因此通常比曲线点数多。`stages.csv` 的父阶段包含子阶段，不可逐行相加。并行时墙钟时间会受系统负载影响。`curve_comparison.csv` 只在同一横坐标网格上给出逐点误差，弧长曲线允许频率折返。
+[进阶算例导读](showcase.md)附模型图、公式和 Notebook。运行 `python -m demo.contact_peaks --jobs 4 --no-show` 可在固定的 5.3–12.4 rad/s 频窗内复算主图，四条参数切片共 97 个独立工况。`python -m demo.contact_boundary --no-show` 另求折点合并和分离次数变化的临界值。若要加宽频窗，可按[低频双分离专题](contact_wide.md)运行 `python -m demo.contact_wide --jobs 4 --refine --no-show`。

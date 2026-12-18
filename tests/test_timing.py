@@ -1,4 +1,3 @@
-import importlib
 import unittest
 from unittest.mock import patch
 
@@ -8,6 +7,7 @@ import torch
 from nhp import ArcLengthSolver, NewtonSolver, SolverError
 from nhp.analysis.sensitivity import SensitivitySolver
 from nhp.analysis.stability import StabilitySolver
+from nhp.models.peaks import gap_problem
 from nhp.timing import Timings, measure
 
 
@@ -24,10 +24,8 @@ class TimingTests(unittest.TestCase):
         self.assertEqual(timings.summary(), {"outer": (1, 6.0, 6.0), "inner": (2, 3.0, 2.0)})
 
     def test_timing_leaves_numerical_results_unchanged(self):
-        demo = importlib.import_module("demo.1_gap_1d_r")
-
         def solve(hook):
-            problem = demo.make_problem(timing_hook=hook)
+            problem = gap_problem(timing_hook=hook)
             newton = NewtonSolver(problem, max_iter=24)
             arc = ArcLengthSolver(problem, arc_len=0.01, max_iter=24)
             w, q = newton.solve_w_p_X(6.3, 1.0, "k")
@@ -61,9 +59,8 @@ class TimingTests(unittest.TestCase):
             self.assertGreater(counts[stage][0], 0, stage)
 
     def test_rejected_newton_correction_is_recorded(self):
-        demo = importlib.import_module("demo.1_gap_1d_r")
         timings = Timings()
-        problem = demo.make_problem(timing_hook=timings)
+        problem = gap_problem(timing_hook=timings)
         newton = NewtonSolver(problem, max_iter=0)
         with self.assertRaises(SolverError):
             newton.solve_w_X(6.3, X0=torch.zeros(8, dtype=torch.float64))

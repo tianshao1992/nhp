@@ -83,7 +83,7 @@ W = shroud_map(len(x), crown, phase) @ T   # (48, 1560)
 
 ## 复算
 
-在仓库根目录执行。首次从固定版本下载并校验七个数值文件，之后可去掉 --download。只读取数值块，不执行 APDL、第三方脚本或 pickle。程序生成 results/frequencies.csv 和 results/fems.png。该目录由 Git 忽略。
+在仓库根目录执行。首次从固定版本下载并校验七个数值文件，之后可去掉 --download。只读取数值块，不执行 APDL、第三方脚本或 pickle。程序生成 results/frequencies.csv 和 results/shrouds.png。该目录由 Git 忽略。
 
 ~~~bash
 python -m pip install -e ".[demo]" "scikit-fem==12.0.2"

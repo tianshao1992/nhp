@@ -1,6 +1,6 @@
 # 单侧间隙的高刚度收敛检查
 
-[运行 Notebook](methods/01_gap_integration.ipynb) · [完整扫频代码](../demo/1_gap_1d.py) · [求解算法](algorithms.md)
+[运行 Notebook](methods/01_gap_integration.ipynb) · [基础算例 05 · 完整扫频](../demo/basics/05_gap_1d.ipynb) · [求解算法](algorithms.md)
 
 本例最容易误读的情形是 **Newton 已收敛，网格上的接触力却全为零**。下面将三个问题分开，用同一个力元和同一组系数逐项复核。
 
@@ -44,8 +44,8 @@
 用以下命令复算最高刚度的完整事件积分扫频。两种后端的结果分别保存在 `demo/results/1_gap_1d/ad/event/` 和 `demo/results/1_gap_1d/analytic/event/`。去掉 `--stiffness 1e8` 可复算默认八档。要保留同一后端的不同批次，给 `--output` 指定不同目录。
 
 ```powershell
-python -m demo.1_gap_1d --stiffness 1e8 --derivatives ad --no-show
-python -m demo.1_gap_1d --stiffness 1e8 --derivatives analytic --no-show
+python -m demo.basics.run 05 --stiffness 1e8 --derivatives ad --no-show
+python -m demo.basics.run 05 --stiffness 1e8 --derivatives analytic --no-show
 ```
 
 默认八档的[自动微分状态表](../demo/results/reference/gap_ad.csv)和[解析微分状态表](../demo/results/reference/gap_analytic.csv)都到达 0.5 rad/s。$10^8$ 档分别记录 1059 和 1061 个曲线点。`sampled_peak_normal_force` 是采样峰力，`mean_normal_force` 来自力投影的直流分量。还需提升 $H$ 验证位移、峰力和持续时间的谐波截断误差。

@@ -15,10 +15,10 @@ ROOT = Path(__file__).resolve().parents[1]
 
 class LayoutTests(unittest.TestCase):
     def test_default_output_follows_script_and_honors_override(self):
-        script = ROOT / "demo/1_gap_1d.py"
+        script = ROOT / "demo/workflow.py"
         with patch("sys.argv", ["demo", "--derivatives", "analytic"]):
             args = parse_demo(argument_parser("test", integration="event"), script)
-        self.assertEqual(args.output, ROOT / "demo/results/1_gap_1d/analytic/event")
+        self.assertEqual(args.output, ROOT / "demo/results/workflow/analytic/event")
         with patch("sys.argv", ["demo", "--output", "local"]):
             args = parse_demo(argument_parser("test"), script)
         self.assertEqual(args.output, Path("local"))

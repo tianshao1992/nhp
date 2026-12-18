@@ -41,4 +41,6 @@ if __name__ == "__main__":
     parser.add_argument("folder", choices=[s.folder for s in STUDIES])
     parser.add_argument("pdf", type=Path)
     args = parser.parse_args()
-    print(f"Rendered {extract(args.folder, args.pdf)} pages. Run python -m papers.fem --report")
+    print(
+        f"Rendered {extract(args.folder, args.pdf)} pages. Run python -m papers.fem --report --paper {args.folder}"
+    )

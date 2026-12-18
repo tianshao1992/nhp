@@ -7,7 +7,7 @@ from contextlib import redirect_stderr
 from unittest.mock import patch
 
 from demo.basics.__main__ import HERE
-from nhp.tools.notebooks import run
+from nhp.tools.notebooks import cases, run
 
 
 class BasicTests(unittest.TestCase):
@@ -23,12 +23,16 @@ class BasicTests(unittest.TestCase):
                 source = book["metadata"]["nhp"]["source"]
                 scripts.append(source)
                 self.assertIn(f"]({path.name})", guide)
-                self.assertIn(f"](../{source})", guide)
+                self.assertFalse((HERE.parent / source).exists())
                 intro = "".join(book["cells"][0]["source"])
                 self.assertTrue(intro.startswith(f"# {number} · "))
                 self.assertIn(source, intro)
                 cells = [c for c in book["cells"] if c["cell_type"] == "code"]
                 self.assertGreaterEqual(len(cells), 3)
+                tagged = [
+                    i for i, c in enumerate(cells) if "parameters" in c["metadata"].get("tags", [])
+                ]
+                self.assertEqual(tagged, [0])
                 for cell in cells:
                     self.assertIsNone(cell["execution_count"])
                     self.assertEqual(cell["outputs"], [])
@@ -36,7 +40,19 @@ class BasicTests(unittest.TestCase):
                 code = "\n".join("".join(c["source"]) for c in cells)
                 self.assertIn("assert", code)
                 self.assertIn("Display.", code)
-        self.assertCountEqual(scripts, [p.name for p in HERE.parent.glob("1_*.py")])
+        self.assertEqual(len(books), 14)
+        self.assertEqual(len(set(scripts)), len(books))
+        self.assertEqual([p for p, _ in cases(HERE).values()], books)
+
+    def test_benchmark_requires_a_checkout(self):
+        from nhp.tools import Benchmark
+
+        errors = io.StringIO()
+        with patch.object(Benchmark, "BOOKS", {}), patch("sys.argv", ["benchmark"]):
+            with redirect_stderr(errors), self.assertRaises(SystemExit) as error:
+                Benchmark.main()
+        self.assertEqual(error.exception.code, 2)
+        self.assertIn("demo/basics", errors.getvalue())
 
     def test_invalid_selection_starts_no_kernel(self):
         with patch("sys.argv", ["demo.basics", "03", "99"]), redirect_stderr(io.StringIO()):

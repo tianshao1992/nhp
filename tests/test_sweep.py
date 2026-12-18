@@ -2,7 +2,6 @@
 
 import unittest
 from contextlib import redirect_stdout
-from importlib import import_module
 from io import StringIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -12,6 +11,7 @@ import numpy as np
 import torch
 from scipy.io import loadmat
 
+from demo.basics.run import main
 from nhp import HarmonicBalance, HBConfig
 from nhp.continuation import FrequencySweep, ParameterSweep, SweepLimit
 from nhp.forces import Cubic, Gap
@@ -129,9 +129,9 @@ class SweepTests(unittest.TestCase):
         self.assertNotAlmostEqual(last["mean_normal_force"], aft.f_time.mean().item())
 
     def test_headless_peak_demo_profiles_the_seed_only(self):
-        demo = import_module("demo.1_gap_1d_r")
         argv = [
             "demo",
+            "06",
             "--max-stiffness",
             "1",
             "--derivatives",
@@ -142,10 +142,37 @@ class SweepTests(unittest.TestCase):
         with (
             TemporaryDirectory() as output_dir,
             patch("sys.argv", [*argv, "--output", output_dir]),
-            patch.object(demo.Display, "show") as show,
+            patch("nhp.tools.Display.show") as show,
             redirect_stdout(StringIO()) as output,
         ):
-            demo.main()
+            main()
+            self.assertEqual(
+                {p.name for p in Path(output_dir).iterdir()},
+                {"peaks.csv", "frequency_response.csv", "resonance.png"},
+            )
         show.assert_not_called()
         self.assertIn("solver.peak", output.getvalue())
         self.assertIn("aft.project_force", output.getvalue())
+
+    def test_peaks_only_exports_seed_points_without_sweeping(self):
+        for number, limit, end, seeds in (
+            ("06", "--max-stiffness", "1", [1.0]),
+            ("11", "--max-preload", "20", [10.0, 20.0]),
+        ):
+            argv = ["demo", number, limit, end, "--peaks-only", "--derivatives", "analytic"]
+            with (
+                self.subTest(number=number),
+                TemporaryDirectory() as folder,
+                patch("sys.argv", [*argv, "--output", folder]),
+                patch("nhp.analysis.resonance.resonance_response") as sweep,
+                patch("nhp.tools.Display.show") as show,
+                redirect_stdout(StringIO()),
+            ):
+                main()
+                sweep.assert_not_called()
+                show.assert_not_called()
+                self.assertEqual([p.name for p in Path(folder).iterdir()], ["peaks.csv"])
+                params = np.loadtxt(
+                    Path(folder) / "peaks.csv", delimiter=",", skiprows=1, usecols=0
+                )
+                np.testing.assert_array_equal(np.atleast_1d(params), seeds)

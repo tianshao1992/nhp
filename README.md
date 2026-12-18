@@ -202,7 +202,7 @@ $$
 ## 深入阅读与复现
 
 - **学习算法**　[理论](docs/theory.md) · [求解过程](docs/algorithms.md) · [8 本带输出的 Notebook](docs/methods/README.md) · [架构与扩展](docs/architecture.md)
-- **选择问题**　[14 个教学算例](docs/examples.md) · [31 条文献记录](papers/README.md)，其中 10 项部分复算原模型、7 项验证方法、14 项列出缺失输入。20 篇另有[八叶盘叶冠替代算例](docs/disk_contact.md)，按原图号列出可比量和模型差别。
+- **选择问题**　[14 个教学算例](demo/basics/README.md) · [运行与导出](docs/examples.md) · [31 条文献记录](papers/README.md)，其中 10 项部分复算原模型、7 项验证方法、14 项列出缺失输入。20 篇另有[八叶盘叶冠替代算例](docs/disk_contact.md)，按原图号列出可比量和模型差别。
 - **离线阅读**　克隆后用浏览器打开 `docs/guide.html` 和 `papers/index.html`。图、表和公式随仓库提供。论文原文按 DOI 访问。
 
 ```bash

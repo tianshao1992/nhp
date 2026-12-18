@@ -1,18 +1,16 @@
 import unittest
-from importlib import import_module
 
 from nhp.forces.analytic.projection import DeriveAFT
 from nhp.forces.auto.projection import AutoAFT
 from nhp.forces.projection import projection_for
+from nhp.models.peaks import friction_problem, gap_problem
 from nhp.tools.Experiment import argument_parser
 
 
 class DemoDerivativeTests(unittest.TestCase):
     def test_peak_demos_resolve_the_requested_backend(self):
-        gap = import_module("demo.1_gap_1d_r")
-        friction = import_module("demo.1_friction_1d_r")
-        for make_problem, args in ((gap.make_problem, ()), (friction.make_problem, (2,))):
-            with self.subTest(demo=make_problem.__module__):
+        for make_problem, args in ((gap_problem, ()), (friction_problem, (2,))):
+            with self.subTest(model=make_problem.__name__):
                 self.assertIsInstance(make_problem(*args).aft, AutoAFT)
                 self.assertIsInstance(make_problem(*args, derivatives="analytic").aft, DeriveAFT)
                 with self.assertRaisesRegex(ValueError, "unknown derivative backend"):

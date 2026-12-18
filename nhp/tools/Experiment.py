@@ -2,9 +2,23 @@
 
 from argparse import ArgumentParser
 from contextlib import contextmanager
+from dataclasses import dataclass
 from pathlib import Path
 
 from nhp.timing import Timings
+
+
+@dataclass(frozen=True)
+class Run:
+    """交互时只显示图。Batch runs opt into exports and solver timing."""
+
+    output: Path | None = None
+    show: bool = True
+    timer: Timings | None = None
+    peaks_only: bool = False
+
+    def path(self, name):
+        return self.output / name if self.output is not None else None
 
 
 def result_dir(script, backend=None):

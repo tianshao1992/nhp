@@ -61,7 +61,7 @@ F=(T,N-[p]_+),\quad
 T^+=\mathrm{clip}(T^-+k_t\Delta d_t,-\mu N,\mu N).
 $$
 
-分离时 $T=0$。主模型用 [解析事件投影](../nhp/forces/analytic/friction.py) 定位开闭、粘滑与反向事件后分段积分。`128` 是事件搜索设置。2003 案例的 2048 点回线只用于独立检查。双切向对照用 [分布接头模型](../papers/2019_anisotropic_response/fem.py) 处理法向开闭和切向返回，并检查时间细化。每接头每周期的耗能满足
+分离时 $T=0$。主模型用 [解析事件投影](../nhp/forces/analytic/friction.py) 定位开闭、粘滑与反向事件后分段积分。每周期 128 个相位点用于重构时程。事件积分根据谐波导数的根划分单调区间，再用 Brent 法定位穿越。2003 案例的 2048 点回线只用于独立检查。双切向对照用 [分布接头模型](../papers/2019_anisotropic_response/fem.py) 处理法向开闭和切向返回，并检查时间细化。每接头每周期的耗能满足
 
 $$
 W_f=\oint T\,\mathrm d d_t=\pi\sum_{h=1}^H h(T_{c,h}d_{t,s,h}-T_{s,h}d_{t,c,h}).

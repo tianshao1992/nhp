@@ -2,6 +2,7 @@
 
 import argparse
 import base64
+import json
 import os
 import sys
 from html import escape
@@ -25,7 +26,11 @@ def execute(source, output):
         MPLBACKEND="module://matplotlib_inline.backend_inline",
     )
     client = NotebookClient(notebook, km=kernel, timeout=1800)
-    client.execute(cwd=str(source.resolve().parents[2]), env=env, cleanup_kc=True)
+    root = next(
+        (p for p in source.resolve().parents if (p / "nhp/__init__.py").is_file()),
+        source.resolve().parent,
+    )
+    client.execute(cwd=str(root), env=env, cleanup_kc=True)
     export(notebook, source.stem, output)
 
 
@@ -92,3 +97,31 @@ def catalog(title, sources, output):
     directory = sources[0].parent
     guide = "README.html" if (directory / "README.html").is_file() else "README.md"
     return page(title, body, [("使用说明", f"../../{directory.name}/{guide}")])
+
+
+def cases(directory):
+    """Read stable report names from the numbered notebooks, without launching Jupyter."""
+    result = {}
+    for source in sorted(directory.glob("[0-9][0-9]_*.ipynb")):
+        book = json.loads(source.read_text(encoding="utf8"))
+        result[source.name[:2]] = (source, book["metadata"]["nhp"]["source"].removesuffix(".py"))
+    return result
+
+
+def run_cells(source, **overrides):
+    """在批处理进程中顺序运行仓库自带算例，计时钩子留在当前进程。
+
+    Only called with a bundled example, never with a user-supplied notebook path.
+    """
+    scope = {"__name__": "__main__"}
+    cells = json.loads(source.read_text(encoding="utf8"))["cells"]
+    for cell in cells:
+        if cell["cell_type"] != "code":
+            continue
+        code = "".join(cell["source"])
+        exec(compile(code, f"{source}#{cell['id']}", "exec"), scope)
+        if "parameters" in cell["metadata"].get("tags", []):
+            unknown = overrides.keys() - scope.keys()
+            if unknown:
+                raise ValueError(f"{source.name}: unknown settings {sorted(unknown)}")
+            scope.update(overrides)

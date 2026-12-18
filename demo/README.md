@@ -1,29 +1,22 @@
 # nhp 算例导航 / Demos
 
-第一次使用建议从 [四本入门教程](tutorials/README.md) 开始。每本给出物理方程、可运行代码和结果核验。要按原脚本参数完整扫频和追峰，请看 [01–14 基础算例 Notebook](basics/README.md)。想直接修改一套完整的两自由度模型，可打开 [workflow.py](workflow.py)。
+初次使用建议从[四本入门教程](tutorials/README.md)开始。要完整扫频、扫参或追峰，请按编号选择 [01–14 基础算例](basics/README.md)。想直接修改两自由度系统的矩阵、载荷与求解配置，可打开 [workflow.py](workflow.py)。
 
 在仓库根目录使用 Python 3.11 或更新版本。
 
-```powershell
+~~~bash
 python -m pip install -e ".[demo,notebooks]"
 python -m demo.tutorials
 python -m demo.basics 05 06 11
-python -m demo.workflow --derivatives analytic --no-show
-```
+python -m demo.basics.run 05 --derivatives analytic --no-show
+~~~
 
-执行教程后打开 `demo/results/tutorials/index.html`。基础算例的图册在 `demo/results/basics/index.html`，运行 `python -m demo.basics` 可生成全部 14 本。脚本的默认输出位于 `demo/results/` 下各自的目录。可用 `python -m demo.1_gap_1d --help` 查看可选参数。
+教程与基础算例的网页分别在 `demo/results/tutorials/index.html` 和 `demo/results/basics/index.html`。省略 `demo.basics` 后的编号会运行全部 14 本。最后一条命令用同一个 [05 · 单侧间隙 Notebook](basics/05_gap_1d.ipynb) 导出数据和图。可用 `python -m demo.basics.run 05 --help` 查看参数。
 
-## 从力律选择脚本
+## 按问题选择
 
-| 模型 | 计算入口 |
-| --- | --- |
-| 立方弹簧 | [刚度扫参](1_cubic_1d.py) · [迭代诊断](1_cubic_1d_.py) · [两自由度耦合](1_cubic_2d.py) · [峰值](1_cubic_r.py) |
-| 间隙与限位 | [单侧接触](1_gap_1d.py) · [峰值](1_gap_1d_r.py) · 三自由度双侧限位 [H=2](1_gap_3d.py) 和 [H=4](1_cubic_3d.py) |
-| 摩擦与分离 | [规定法向力](1_friction_1d.py) · [扫预载](1_friction_1d_p.py) · [追踪峰值](1_friction_1d_r.py) · [切法向耦合](1_friction_2d.py) |
-| 其他模型 | [四叶片集中参数模型](1_blade_lumped.py) · [转子碰摩](1_rub_2d.py) · [转子峰值与稳定性](rub_peaks.py) |
-| 数值方法 | [自动微分与解析微分](compare_derivatives.py) · [时域配点与谐波增阶](harmonic_methods.py) · [折返支稳定性与灵敏度](branch_stability.py) |
-
-保留原有脚本名。`1_cubic_3d.py` 实际计算双侧间隙。`1_rub_2d.py` 演示转子碰摩，Petrov 的两方向摩擦接触见下表。
+- [基础算例目录](basics/README.md)列出每本的方程类型、谐波阶数和核验值。01–04 讲立方力，05–08 讲间隙，09–12 讲摩擦，13–14 讲转子碰摩与叶片环。
+- [导出和批量对照](../docs/examples.md)介绍结果目录与分阶段计时。独立实验另有[自动微分与解析微分](compare_derivatives.py)、[时域配点与谐波增阶](harmonic_methods.py)、[折返支稳定性与灵敏度](branch_stability.py)以及[转子峰值与稳定性](rub_peaks.py)。
 
 ## 进阶案例 / Studies
 

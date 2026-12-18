@@ -25,8 +25,9 @@ NAV = {
 def build(root=ROOT):
     root = root.resolve()
     sources = set(root.glob("README*.md"))
-    if (root / "CHANGELOG.md").is_file():
-        sources.add(root / "CHANGELOG.md")
+    for name in ("CHANGELOG.md", "demo/results/reference/README.md"):
+        if (root / name).is_file():
+            sources.add(root / name)
     for folder in ("demo", "docs", "papers", "research"):
         for source in (root / folder).rglob("*.md"):
             if not {"results", ".ipynb_checkpoints"}.intersection(source.relative_to(root).parts):
