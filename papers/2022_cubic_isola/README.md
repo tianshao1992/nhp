@@ -1,6 +1,8 @@
 # Wang 等（2022）· 四自由度立方弹簧的孤立环
 
-[原文 DOI](https://doi.org/10.1007/s12206-022-0108-8) · [复算 Notebook](notebook.ipynb) · [运行脚本](run.py) · [求解推导](../../docs/cubic_isola.md) · [算法实验](../../docs/methods/08_cubic_isola.ipynb)
+[原文 DOI](https://doi.org/10.1007/s12206-022-0108-8) · [复算 Notebook](notebook.ipynb) · [运行脚本](run.py) · [求解推导](../../docs/cubic_isola.md) · [算法讲义 PDF](nhp_cubic_isola.pdf)
+
+讲义第 9 页提到的配套实验现位于 [docs/methods/08_cubic_isola.ipynb](../../docs/methods/08_cubic_isola.ipynb)。
 
 Wang, Q., Liu, H., Liu, Y., Zhao, Y. & He, R. *A heuristic search method for detecting multiple period solution branches of nonlinear rotor bearing systems*. Journal of Mechanical Science and Technology **36** (2022), 607–619.
 

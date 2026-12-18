@@ -15,7 +15,7 @@
 | [07 · 为什么接触力的二阶导数会消失？](07_event_derivatives.ipynb) | 手推和 AD 在事件积分下均得到 3.675526，固定采样下均为零 | 移动平均位移，比较力、切线与二阶导数 |
 | [08 · 扫频漏掉的孤立环怎样找回来？](08_cubic_isola.ipynb) | 70 Hz 有两个解在独立闭环上，80 Hz 的三个解都在主支上 | 比较 37 Hz 的升阶初值与延拓交点，再改变多起点扰动方向 |
 
-[实验 08 的 PDF 讲义](../../output/pdf/nhp_cubic_isola.pdf) · [孤立环的论文对照](../../papers/2022_cubic_isola/README.md) · [推导与算法边界](../cubic_isola.md)
+[实验 08 的 PDF 讲义](../../papers/2022_cubic_isola/nhp_cubic_isola.pdf) · [孤立环的论文对照](../../papers/2022_cubic_isola/README.md) · [推导与算法边界](../cubic_isola.md)
 
 [尖峰与接触状态图](../figures/peak_corner.png) · [分段与越窗图](../figures/peak_segments.png) · [完整图 4 与算例说明](../../papers/2006_direct_resonance/README.md)
 
