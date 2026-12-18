@@ -52,15 +52,19 @@ class PageTests(unittest.TestCase):
             build(root)
             self.assertEqual(main, (root / "README.html").read_text(encoding="utf8"))
 
-            lesson = directory / "tutorials"
-            lesson.mkdir()
-            (lesson / "01.ipynb").touch()
-            (lesson / "README.md").write_text("[demo](01.ipynb)")
-            target = directory / "results/tutorials/01.html"
-            target.parent.mkdir()
-            target.touch()
-            build(root)
-            self.assertIn(
-                'href="../results/tutorials/01.html"',
-                (lesson / "README.html").read_text(encoding="utf8"),
-            )
+            for name in ("tutorials", "basics"):
+                self.check_local_book(root, directory, name)
+
+    def check_local_book(self, root, directory, name):
+        lesson = directory / name
+        lesson.mkdir()
+        (lesson / "01.ipynb").touch()
+        (lesson / "README.md").write_text("[demo](01.ipynb)")
+        target = directory / "results" / name / "01.html"
+        target.parent.mkdir()
+        target.touch()
+        build(root)
+        self.assertIn(
+            f'href="../results/{name}/01.html"',
+            (lesson / "README.html").read_text(encoding="utf8"),
+        )

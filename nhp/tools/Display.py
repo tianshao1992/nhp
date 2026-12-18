@@ -520,7 +520,7 @@ def plot_peak_track(frequencies, amplitudes, *, path=None, show=False):
     return plot_panels([panel], path=path, show=show, close=not show)
 
 
-def plot_blades(sweeps, output, *, show=False):
+def plot_blades(sweeps, output=None, *, show=False):
     """前两片的 x/y 频响 / Compare the first two blades for each preload."""
     for channel, component in enumerate(("x", "y")):
         panels = []
@@ -541,7 +541,7 @@ def plot_blades(sweeps, output, *, show=False):
             sharex=True,
             sharey=True,
             close=not show,
-            path=output / f"result_n0_blade_{component}.svg",
+            path=None if output is None else output / f"result_n0_blade_{component}.svg",
         )
     if show:
         plt.show()
@@ -604,7 +604,7 @@ def plot_loops(sweeps, *, path=None, labels=(("Displacement", "Tangential force"
     return plot_panels(panels, columns=2, path=path, show=show, close=not show)
 
 
-def plot_friction_2d(sweeps, output, *, show=False):
+def plot_friction_2d(sweeps, output=None, *, show=False):
     """切、法向频响与末点滞回环 / Tangential and normal responses and loops."""
     labels = []
     for channel, component in enumerate(("x", "y")):
@@ -612,11 +612,13 @@ def plot_friction_2d(sweeps, output, *, show=False):
             sweeps,
             channel=channel,
             ylabel=f"Peak absolute {component} displacement",
-            path=output / f"result_friction_2d_{component}.svg",
+            path=None if output is None else output / f"result_friction_2d_{component}.svg",
             close=not show,
         )
         labels.append((f"{component} displacement", f"{component} force"))
-    plot_loops(sweeps, path=output / "loops.svg", labels=labels, show=show)
+    plot_loops(
+        sweeps, path=None if output is None else output / "loops.svg", labels=labels, show=show
+    )
 
 
 def plot_derivatives(rows, *, path, show=False):

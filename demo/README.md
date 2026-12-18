@@ -1,16 +1,17 @@
 # nhp 算例导航 / Demos
 
-第一次使用建议从 [四本入门教程](tutorials/README.md) 开始。每本给出物理方程、可运行代码和结果核验。想直接修改一套完整的两自由度模型，可打开 [workflow.py](workflow.py)。
+第一次使用建议从 [四本入门教程](tutorials/README.md) 开始。每本给出物理方程、可运行代码和结果核验。要按原脚本参数完整扫频和追峰，请看 [01–14 基础算例 Notebook](basics/README.md)。想直接修改一套完整的两自由度模型，可打开 [workflow.py](workflow.py)。
 
 在仓库根目录使用 Python 3.11 或更新版本。
 
 ```powershell
 python -m pip install -e ".[demo,notebooks]"
 python -m demo.tutorials
+python -m demo.basics 05 06 11
 python -m demo.workflow --derivatives analytic --no-show
 ```
 
-执行教程后打开 `demo/results/tutorials/index.html`。脚本的默认输出位于 `demo/results/` 下各自的目录。可用 `python -m demo.1_gap_1d --help` 查看可选参数。
+执行教程后打开 `demo/results/tutorials/index.html`。基础算例的图册在 `demo/results/basics/index.html`，运行 `python -m demo.basics` 可生成全部 14 本。脚本的默认输出位于 `demo/results/` 下各自的目录。可用 `python -m demo.1_gap_1d --help` 查看可选参数。
 
 ## 从力律选择脚本
 

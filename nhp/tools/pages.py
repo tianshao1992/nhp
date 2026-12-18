@@ -62,5 +62,8 @@ pre,code{font:14px/1.65 Consolas,monospace;border-radius:5px}
 code{padding:2px 4px;color:#134968}pre{padding:16px;overflow:auto}
 pre code,.output pre{background:transparent;padding:0}
 .kw,.cf,.im{color:#7142a1;font-weight:bold}.st,.co{color:#007261}.fl,.dv{color:#a04015}
+.gallery{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,360px),1fr));gap:24px}
+.gallery a{padding:14px;border-top:2px solid #009780;background:#f3f7f8;text-decoration:none}
+.gallery img{max-height:280px;object-fit:contain;margin-bottom:0}
 @media print{header{display:none}main{padding:0}pre{white-space:pre-wrap}}
 """

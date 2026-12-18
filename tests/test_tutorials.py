@@ -11,7 +11,8 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
-from demo.tutorials.__main__ import HERE, execute
+from demo.tutorials.__main__ import HERE
+from nhp.tools.notebooks import execute
 
 BOOKS = sorted(HERE.glob("*.ipynb"))
 NOTEBOOKS = ("nbclient", "nbformat", "ipykernel", "matplotlib")

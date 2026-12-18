@@ -8,6 +8,8 @@
 
 首次使用可先运行 [两自由度工作流](../demo/workflow.py)（`python -m demo.workflow --derivatives analytic`），同时查看原始支、参数组合与局部共振峰。微分的精度与耗时另见[标准算例](derivatives.md)。
 
+以下脚本逐一对应 [01–14 基础算例 Notebook](../demo/basics/README.md)。运行 `python -m demo.basics 03` 后可在 `demo/results/basics/index.html` 阅读计算过程。
+
 在项目根目录运行 `python -m demo.1_cubic_2d --derivatives analytic`。把最后一个模块名换成表中的任意入口。以下 14 个算例均有 `--derivatives ad|analytic`、`--no-show`、`--profile`。$H$ 是最高谐波阶数，$N_t$ 是每周期采样数。`event` 的求解力系数来自连续积分，时程图仍采用相位采样。
 
 | 入口 | $H$ / $N_t$ | 内容与默认设置 |

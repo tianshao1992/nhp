@@ -16,6 +16,7 @@ NAV = {
     "论文": "examples/README.md",
     "研究": "research/README.md",
     "有限元计时": "research/benchmarks/README.md",
+    "基础算例": "demo/results/basics/index.html",
     "教学结果": "demo/results/tutorials/index.html",
     "叶冠专题": "examples/shroud/results/index.html",
 }
@@ -38,10 +39,11 @@ def build(root=ROOT):
             raise FileExistsError(f"Refusing to replace an independent page: {out}")
     # 优先阅读本地执行版 / Keep the editable source available from Markdown.
     links = pages.copy()
-    for book in (root / "demo/tutorials").glob("*.ipynb"):
-        executed = root / "demo/results/tutorials" / book.with_suffix(".html").name
-        if executed.is_file():
-            links[book] = executed
+    for collection in ("tutorials", "basics"):
+        for book in (root / "demo" / collection).glob("*.ipynb"):
+            executed = root / "demo/results" / collection / book.with_suffix(".html").name
+            if executed.is_file():
+                links[book] = executed
     nav = [
         (label, pages.get(root / name, root / name))
         for label, name in NAV.items()
