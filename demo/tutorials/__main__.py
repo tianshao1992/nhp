@@ -81,7 +81,8 @@ def main():
     index = RESULTS / "index.html"
     title = "数值计算入门"
     body = f"<h1>{title}</h1><p>点击图题，查看方程、代码与计算结果。</p>" + "".join(links)
-    html = page(title, body, [("教程说明", "../../tutorials/README.md")])
+    guide = "README.html" if (HERE / "README.html").is_file() else "README.md"
+    html = page(title, body, [("教程说明", f"../../tutorials/{guide}")])
     index.write_text(html, encoding="utf-8")
     print(index)
 
