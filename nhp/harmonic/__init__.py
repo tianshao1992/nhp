@@ -6,6 +6,7 @@
 
 from .adaptive import AdaptiveHB, AdaptiveResult, OrderCheck
 from .balance import HarmonicBalance, HBConfig
+from .collocation import TimeCollocation
 from .linear import DynamicStiffness, is_finite, same_state, solve_linear
 from .model import Model
 
@@ -14,6 +15,7 @@ __all__ = [
     "DynamicStiffness",
     "HBConfig",
     "HarmonicBalance",
+    "TimeCollocation",
     "AdaptiveHB",
     "AdaptiveResult",
     "OrderCheck",
