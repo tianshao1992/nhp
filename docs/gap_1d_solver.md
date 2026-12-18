@@ -1,6 +1,6 @@
 # 单侧间隙的高刚度收敛检查
 
-[运行 Notebook](notebooks/01_gap_integration.ipynb) · [完整扫频代码](../demo/1_gap_1d.py) · [求解算法](algorithms.md)
+[运行 Notebook](methods/01_gap_integration.ipynb) · [完整扫频代码](../demo/1_gap_1d.py) · [求解算法](algorithms.md)
 
 本例最容易误读的情形是 **Newton 已收敛，网格上的接触力却全为零**。下面将三个问题分开，用同一个力元和同一组系数逐项复核。
 

@@ -7,9 +7,9 @@ from math import tau
 
 import numpy as np
 
-from examples.shroud.geometry import MESH
+from papers.geometry import MESH
 
-lco = import_module("examples.2014_flutter_sensitivity.shroud")
+lco = import_module("papers.2014_flutter_sensitivity.fem")
 
 
 class FlutterTests(unittest.TestCase):
@@ -72,7 +72,7 @@ class FlutterTests(unittest.TestCase):
         "requires scikit-fem and the cached NDCSI4 mesh",
     )
     def test_open_h8_modal_input(self):
-        from examples.shroud.model import modes
+        from papers.disk import modes
 
         m = modes(4)
         self.assertAlmostEqual(np.sqrt(m.values[0]) / tau, lco.FT, delta=1e-5)

@@ -1,6 +1,6 @@
 # 一条频响曲线是怎样算出来的
 
-[主页](../README.md) · [基本理论](theory.md) · [可执行实验](notebooks/README.md)
+[主页](../README.md) · [基本理论](theory.md) · [可执行实验](methods/README.md)
 
 下面从定频解开始，依次解释接触力、Newton 校正、弧长延拓和峰值校正。Python 片段可在项目根目录的同一个解释器中顺序运行。这里固定 $H=3$，对应 `1_gap_1d_r` 的谐波阶数。
 
@@ -39,7 +39,7 @@ $$
 \operatorname{sinc}(z)=\sin(z)/z.
 $$
 
-$d=0$ 时积分直接等于 $L$，很短的区间用级数避免相减丢失精度。摩擦还要找粘滑转换和分离时刻，[实验 05](notebooks/05_friction_events.ipynb) 展示偏置如何跨周期传递。
+$d=0$ 时积分直接等于 $L$，很短的区间用级数避免相减丢失精度。摩擦还要找粘滑转换和分离时刻，[实验 05](methods/05_friction_events.ipynb) 展示偏置如何跨周期传递。
 
 **把交点接入自动微分**　设数值求根已经得到 $\theta_*$，且 $G_\theta\ne0$。在摩擦实现的 `_implicit_phase` 中，下面的伪代码使数值根保持不变，同时让导数沿着 $G=0$ 变化。
 
@@ -146,7 +146,7 @@ assert sweep.failure is None
 
 `Sweep.values` 是沿弧长排列的横坐标。`amplitude` 每列对应一个活动自由度的全波形采样峰值。`iterations` 记录缩步重试次数和 Newton 迭代次数。`force` 与 `displacement` 保存最后一个接受点的局部时程。需要全部位移时程时传 `keep_history=True`。
 
-**初值也可以来自另一条延拓。** `FrequencySweep(...).solve(problem, initial=q0)` 会先在起点校正给定的 Fourier 系数，若配置了探测点，再用校正后的解启动探测。流式接口 `.steps(problem, initial=q0)` 遵循同一规则。[Petrov 零间隙算例](../examples/2003_friction_interface/cases.py) 先固定 $\omega=20$ rad/s，逐渐增加刚度至 $2.4\times10^6$，再从高频反向扫频。事件积分使力投影在狭窄接触窗内仍然可靠，刚度延拓有助于找到目标解支的起点。
+**初值也可以来自另一条延拓。** `FrequencySweep(...).solve(problem, initial=q0)` 会先在起点校正给定的 Fourier 系数，若配置了探测点，再用校正后的解启动探测。流式接口 `.steps(problem, initial=q0)` 遵循同一规则。[Petrov 零间隙算例](../papers/2003_friction_interface/cases.py) 先固定 $\omega=20$ rad/s，逐渐增加刚度至 $2.4\times10^6$，再从高频反向扫频。事件积分使力投影在狭窄接触窗内仍然可靠，刚度延拓有助于找到目标解支的起点。
 
 ## 5. 直接校正共振峰
 
@@ -170,14 +170,14 @@ curvature = check_maximum(newton, "k", peak, dw=0.005)
 print(peak.frequency.item(), peak.amplitude, curvature)
 ```
 
-从 $k=1$ 逐步增至 10，得到 $\omega_*=6.559425$ rad/s，$A_1=38.063751$。`peak_curvature` 返回 $A_1^2/2$ 对频率的二阶导数，`check_maximum` 在驻点除以 $A_1$ 并检查两侧幅值，本例 $A_1''\approx-935.09$。在摩擦模型上，还可以沿驻点轨迹把预载作为设计变量做局部寻优，见[实验 04](notebooks/04_resonance.ipynb)。
+从 $k=1$ 逐步增至 10，得到 $\omega_*=6.559425$ rad/s，$A_1=38.063751$。`peak_curvature` 返回 $A_1^2/2$ 对频率的二阶导数，`check_maximum` 在驻点除以 $A_1$ 并检查两侧幅值，本例 $A_1''\approx-935.09$。在摩擦模型上，还可以沿驻点轨迹把预载作为设计变量做局部寻优，见[实验 04](methods/04_resonance.ipynb)。
 
 ## 6. 当导数跨过零时如何找峰
 
 光滑驻点要求 $g=0$。摩擦事件序列改变时，$g$ 可能从正数跳到负数。此时 Brent 法即使把区间缩得很小，也无法保证中心导数为零。下例用图 4 的同相载荷重算二次谐波峰。
 
 ```python
-from examples.peak_support import damper
+from papers.peak_support import damper
 from nhp import FrequencySweep, PeakSearch
 
 def forced(a):
@@ -193,7 +193,7 @@ for row in search.trace(forced, [169, 170], 3.937, max_jump=0.065):
 
 `harmonic=2` 给出 $A_2=8.322817$，`slope` 为 $g=d(A_2^2/2)/d\omega$。改成 `harmonic=None` 则求每周期最大正位移及其频率导数。`step` 决定首次括区宽度。`check_step` 决定验峰的外层间距 $d$。每次验证都从中心解出发，在 $\pm d$ 和 $\pm d/10$ 重求平衡，要求中心幅值更高、左导数为正、右导数为负，并且两侧系数随缩步靠近中心解。
 
-记 $J(d)=g(\omega_*-d)-g(\omega_*+d)$。若 $J(d/10)>J(d)/2$，标为 `corner` 候选。其余点只有满足中心导数容差才标为 `stationary`。该经验判据需要通过改变步长复核。本例另由粘着试算力与反向滑移界相切的条件独立求得 $\omega=3.449724661$ rad/s。详见[实验 06 的推导与重算](notebooks/06_nonsmooth_resonance.ipynb)。
+记 $J(d)=g(\omega_*-d)-g(\omega_*+d)$。若 $J(d/10)>J(d)/2$，标为 `corner` 候选。其余点只有满足中心导数容差才标为 `stationary`。该经验判据需要通过改变步长复核。本例另由粘着试算力与反向滑移界相切的条件独立求得 $\omega=3.449724661$ rad/s。详见[实验 06 的推导与重算](methods/06_nonsmooth_resonance.ipynb)。
 
 追踪参数时只连接相同 `segment` 的有效点。大频差先二分参数试算，仍无法连接时另开一段。`no_peak` 表示重扫后仍未在窗口内确认到峰，`sweep_failed` 表示重扫没有完成。接近折点时应另选弧长或相位作为坐标。
 
@@ -203,8 +203,8 @@ for row in search.trace(forced, [169, 170], 3.937, max_jump=0.065):
 
 | 问题 | 首先检查 | 独立核验 |
 | --- | --- | --- |
-| 非线性接触收敛困难 | 接触宽度、接受步长、投影残差 | [固定波形与换网格](notebooks/01_gap_integration.ipynb) |
-| 参数变化后的响应 | $Jq_p=-R_p$，是否还在同一分支 | [重求相邻工况与中心差分](notebooks/02_sensitivity.ipynb) |
-| 轨道能否保持 | Hill 指数最大实部、谐波截断 | [时域变分与周期闭合](notebooks/03_stability.ipynb) |
-| 峰频跳动或驻点校正失败 | 单边导数、事件序列、搜索窗口 | [局部峰和分段](notebooks/06_nonsmooth_resonance.ipynb) |
-| 切线随采样数跳动 | 粘滑、分离及跨周期历史 | [两种积分与两种微分](notebooks/05_friction_events.ipynb) |
+| 非线性接触收敛困难 | 接触宽度、接受步长、投影残差 | [固定波形与换网格](methods/01_gap_integration.ipynb) |
+| 参数变化后的响应 | $Jq_p=-R_p$，是否还在同一分支 | [重求相邻工况与中心差分](methods/02_sensitivity.ipynb) |
+| 轨道能否保持 | Hill 指数最大实部、谐波截断 | [时域变分与周期闭合](methods/03_stability.ipynb) |
+| 峰频跳动或驻点校正失败 | 单边导数、事件序列、搜索窗口 | [局部峰和分段](methods/06_nonsmooth_resonance.ipynb) |
+| 切线随采样数跳动 | 粘滑、分离及跨周期历史 | [两种积分与两种微分](methods/05_friction_events.ipynb) |

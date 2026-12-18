@@ -2,7 +2,7 @@
 
 在 $10.3$ rad/s，独立求解得到一条全周期接触轨道和两条发生分离的轨道。**三条轨道都在同一条折返主支上。** 仅凭定频有三个解，无法断定存在[孤立环](../../docs/cubic_isola.md)。
 
-本实验把[Petrov 与 Ewins 2003 图 8](../../examples/2003_friction_interface/README.md)的预载补偿模型与 [2017 年稳定性灵敏度方法](../../examples/2017_stability_sensitivity/README.md)结合。下述接触角搜索和数据来自本项目的扩展实验。
+本实验把[Petrov 与 Ewins 2003 图 8](../../papers/2003_friction_interface/README.md)的预载补偿模型与 [2017 年稳定性灵敏度方法](../../papers/2017_stability_sensitivity/README.md)结合。下述接触角搜索和数据来自本项目的扩展实验。
 
 ![按接触角找到两个分离解，再核对同一折返主支上的三个交点](../../docs/figures/research_branches.png)
 

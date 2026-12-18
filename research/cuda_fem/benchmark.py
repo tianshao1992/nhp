@@ -17,7 +17,7 @@ from nhp.models import ndcsi4
 from nhp.tools.Results import write_csv
 from research.full_annulus.academic import DEFAULT, PITCH, make_blocks, read_sector
 from research.full_annulus.assembly import tetrahedra
-from research.shroud import mesh as shroud
+from research.sector_mesh import mesh as shroud
 
 MATERIAL = dict(young=210e9, poisson=0.3, density=7800.0)
 
@@ -186,7 +186,7 @@ def main():
         parser.error("Use --file or run python -m research.full_annulus.academic --download")
     for case in ("rotor", "shroud") if args.case == "both" else [args.case]:
         if case == "shroud" and not (shroud.OUT / Path(ndcsi4.H8[0]).name).is_file():
-            parser.error("Run python -m examples.shroud.geometry --download first")
+            parser.error("Run python -m papers.geometry --download first")
         run(case, args.file, args.repeat, args.warp)
 
 

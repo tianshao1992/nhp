@@ -7,8 +7,8 @@ import numpy as np
 
 from nhp import NewtonSolver
 
-cases = import_module("examples.2003_friction_interface.cases")
-report = import_module("examples.2003_friction_interface.run")
+cases = import_module("papers.2003_friction_interface.cases")
+report = import_module("papers.2003_friction_interface.run")
 
 
 def solve(problem, omega=6.98):

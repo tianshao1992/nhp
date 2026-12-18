@@ -1,13 +1,16 @@
 """Two-tangent contact checks. Mesh-independent controls plus a cached H8 regression."""
 
 import unittest
+from importlib import import_module
 from importlib.util import find_spec
 
 import numpy as np
 
-from examples.shroud.distributed import HarmonicMap, maps, solve
-from examples.shroud.geometry import MESH
 from nhp.forces.jenkins import Law, project
+from papers.geometry import MESH
+
+distributed = import_module("papers.2019_anisotropic_response.fem")
+HarmonicMap, maps, solve = distributed.HarmonicMap, distributed.maps, distributed.solve
 
 
 def repeated_ports():

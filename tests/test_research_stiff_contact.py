@@ -16,7 +16,7 @@ def stiffness(t):
 
 class StiffContactTests(unittest.TestCase):
     def test_same_endpoint_as_the_reference_ramp(self):
-        reference = import_module("examples.2003_friction_interface.cases").zero_gap_seed
+        reference = import_module("papers.2003_friction_interface.cases").zero_gap_seed
         expected = reference(OMEGA, 2.4e6)
         for mode in ("analytic", "ad"):
             with self.subTest(mode=mode):

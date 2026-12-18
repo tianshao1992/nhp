@@ -6,7 +6,7 @@ from importlib.util import find_spec
 import numpy as np
 
 from nhp.models.ndcsi4 import ROT, assemble, connections, shroud_map, trace
-from research.shroud.h20 import assemble_h20
+from research.sector_mesh.h20 import assemble_h20
 
 
 class ShroudTests(unittest.TestCase):

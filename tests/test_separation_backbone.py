@@ -4,10 +4,10 @@ import csv
 import unittest
 from importlib import import_module
 
-from examples.peak_support import damper, waveform
+from papers.peak_support import damper, waveform
 
-friction = import_module("examples.2006_direct_resonance.friction")
-separation = import_module("examples.2006_direct_resonance.separation")
+friction = import_module("papers.2006_direct_resonance.friction")
+separation = import_module("papers.2006_direct_resonance.separation")
 
 
 class SeparationBackbone(unittest.TestCase):

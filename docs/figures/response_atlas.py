@@ -7,7 +7,7 @@ import numpy as np
 from matplotlib.ticker import FixedLocator, FuncFormatter, NullLocator
 
 HERE = Path(__file__).resolve().parent
-RESULTS = HERE.parents[1] / "examples/2006_direct_resonance/results"
+RESULTS = HERE.parents[1] / "papers/2006_direct_resonance/results"
 INK = "#172F48"
 COLORS = {10: "#879DAE", 50: "#008F89", 100: "#215DAA", 200: "#7155A1", 400: "#E47337"}
 

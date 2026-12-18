@@ -5,7 +5,7 @@ from importlib import import_module
 
 import numpy as np
 
-case = import_module("examples.2007_stochastic_response.run")
+case = import_module("papers.2007_stochastic_response.run")
 
 
 class StochasticResponse(unittest.TestCase):

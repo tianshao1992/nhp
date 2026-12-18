@@ -18,7 +18,7 @@ from nhp.models import ndcsi4
 from nhp.tools.Results import write_csv
 from research.cuda_fem.run import MATERIAL, OMEGA, ORDER, structure
 from research.full_annulus.academic import PITCH, SECTORS, read_sector
-from research.shroud.mesh import OUT, simple
+from research.sector_mesh.mesh import OUT, simple
 
 
 @dataclass

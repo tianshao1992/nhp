@@ -1,6 +1,6 @@
 # 叶盘有限元与叶冠摩擦，GPU 能省下多少时间？
 
-[八叶盘叶冠与 Petrov 方法](../../examples/shroud/README.md) · [十八叶整盘](../../docs/rotor_fem.md) · [有限元接口](../../docs/fem.md) · [计算分层](../../docs/architecture.md)
+[八叶盘叶冠与 Petrov 方法](../../docs/disk_contact.md) · [十八叶整盘](../../docs/rotor_fem.md) · [有限元接口](../../docs/fem.md) · [计算分层](../../docs/architecture.md)
 
 **先看工作量。** 这台机器上，Warp CUDA 将八叶盘 H8 单扇区的重复装配从 92.12 ms 缩短到 9.19 ms。包含模态凝聚和一次非线性求解时，速度提高到 1.46 倍。缓存线性模型后，三种装配方式每次求解都约 22 ms。固定网格做预压扫描，应先复用矩阵和模态。
 
@@ -49,7 +49,7 @@ $$
 
 ## 2　从叶冠接触到摩擦耗能
 
-[非线性计时](../shroud/benchmark.py)调用[叶冠算例](../../examples/shroud/model.py)。EO4 的第 $h$ 次谐波使用节径 $(4h)\bmod 8$，每个节径保留 48 个模态并修正静柔度。切向刚度 0.10 N/µm，法向刚度 0.22 N/µm，摩擦系数 0.30。频率固定在 2800 Hz，预压取 0.05、0.5、1.3 N，谐波阶数取 5 和 7。接头采用面积平均的相对位移，开闭与粘滑切换采用事件积分。
+[非线性计时](../sector_mesh/benchmark.py)调用[叶冠算例](../../papers/disk.py)。EO4 的第 $h$ 次谐波使用节径 $(4h)\bmod 8$，每个节径保留 48 个模态并修正静柔度。切向刚度 0.10 N/µm，法向刚度 0.22 N/µm，摩擦系数 0.30。频率固定在 2800 Hz，预压取 0.05、0.5、1.3 N，谐波阶数取 5 和 7。接头采用面积平均的相对位移，开闭与粘滑切换采用事件积分。
 
 | 装配方式 | 读网格与装配 ms | 模态与建模 ms | 首次 HB ms | 从头计算 ms | 复用线性模型后重求 ms |
 |---|---:|---:|---:|---:|---:|
@@ -68,9 +68,9 @@ $$
 | 1.30 | 5 | 10.84904 | 0.45881 | 0 | 59.00% | 10.83576 |
 | 1.30 | 7 | 10.83587 | 0.45881 | 0 | 58.98% | 10.83293 |
 
-0.05 N 时每周期会分离、滑移和粘着。提高到 1.30 N 时已无分离，滑移占比比 0.50 N 小，耗能却更高。原因可从回线面积 $W_f=\oint T\,\mathrm{d}x_t$ 理解，耗能还取决于摩擦力和滑移距离。这里是固定频率下的接头相对量，求最低共振峰应另做[频响与峰值追踪](../../examples/2006_direct_resonance/README.md)。
+0.05 N 时每周期会分离、滑移和粘着。提高到 1.30 N 时已无分离，滑移占比比 0.50 N 小，耗能却更高。原因可从回线面积 $W_f=\oint T\,\mathrm{d}x_t$ 理解，耗能还取决于摩擦力和滑移距离。这里是固定频率下的接头相对量，求最低共振峰应另做[频响与峰值追踪](../../papers/2006_direct_resonance/README.md)。
 
-三端的完整 Fourier 向量相对差至多 $1.10\times10^{-11}$，耗能相对差小于 $1.43\times10^{-11}$，状态占比最大绝对差小于 $1.66\times10^{-12}$。平衡残差无穷范数小于 $9.44\times10^{-12}$ N。[逐次谐波回代全阶结构](../../examples/2011_flutter_energy/shroud.py)所得外功与结构、摩擦耗能之差低于输入功的 $1.76\times 10^{-7}$。这些检查验证数值一致性，工业叶盘仍需实际预载、接触和阻尼数据。
+三端的完整 Fourier 向量相对差至多 $1.10\times10^{-11}$，耗能相对差小于 $1.43\times10^{-11}$，状态占比最大绝对差小于 $1.66\times10^{-12}$。平衡残差无穷范数小于 $9.44\times10^{-12}$ N。[逐次谐波回代全阶结构](../../papers/2011_flutter_energy/fem.py)所得外功与结构、摩擦耗能之差低于输入功的 $1.76\times 10^{-7}$。这些检查验证数值一致性，工业叶盘仍需实际预载、接触和阻尼数据。
 
 ## 3　同一对稀疏矩阵，独立比较降阶
 
@@ -95,12 +95,12 @@ T4 保留 36 个端口、18 个模态和 36 个修正方向。140 Hz 下以独�
 python -m pip install -e ".[fem,demo,warp,cuda]"
 $env:OPENBLAS_NUM_THREADS = $env:MKL_NUM_THREADS = $env:OMP_NUM_THREADS = "1"
 python -m research.full_annulus.academic --download
-python -m examples.shroud.geometry --download
+python -m papers.geometry --download
 python -m research.cuda_fem.benchmark --case both --warp --repeat 11
-python -m research.shroud.benchmark --warp
+python -m research.sector_mesh.benchmark --warp
 python -m research.cuda_fem.reduction_benchmark --case both --cuda --repeat 3
 ~~~
 
 只测叶冠时省略十八叶盘下载，将两处 `--case both` 改为 `--case shroud`。没有 GPU 时移除 `cuda` 依赖和 `--cuda`，两条 `--warp` 命令仍会测 Warp CPU。只装 `.[fem,demo]` 时再去掉 `--warp`。
 
-逐次值与摘要保存在 `research/shroud/results/` 与 `research/cuda_fem/results/`。`assembly_runs.csv` 记录每轮，`assembly_summary.csv` 给分位数和加速比。`nonlinear_runs.csv` 与 `nonlinear_summary.csv` 仅在叶冠目录生成。`reduction_shroud.csv` 与 `reduction_rotor.csv` 中 `trial=0` 为首次。重新运行会更新对应的本地表格。本文保留上述环境中的参考读数，便于对照。
+逐次值与摘要保存在 `research/sector_mesh/results/` 与 `research/cuda_fem/results/`。`assembly_runs.csv` 记录每轮，`assembly_summary.csv` 给分位数和加速比。`nonlinear_runs.csv` 与 `nonlinear_summary.csv` 仅在叶冠目录生成。`reduction_shroud.csv` 与 `reduction_rotor.csv` 中 `trial=0` 为首次。重新运行会更新对应的本地表格。本文保留上述环境中的参考读数，便于对照。

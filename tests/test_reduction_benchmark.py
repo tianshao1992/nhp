@@ -9,7 +9,7 @@ from scipy.sparse import diags
 
 from nhp.fem import FEMatrices
 from research.cuda_fem.reduction_benchmark import Case, benchmark, shroud
-from research.shroud.mesh import INPUTS, OUT
+from research.sector_mesh.mesh import INPUTS, OUT
 
 MESH = OUT / Path(INPUTS[8][0]).name
 

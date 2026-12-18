@@ -5,7 +5,7 @@ from importlib import import_module
 
 import numpy as np
 
-frf = import_module("examples.2010_reduced_frf.run")
+frf = import_module("papers.2010_reduced_frf.run")
 
 
 class ReferenceFRF(unittest.TestCase):

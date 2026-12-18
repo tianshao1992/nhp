@@ -6,9 +6,10 @@ from unittest.mock import patch
 
 import numpy as np
 
-from examples.shroud import geometry, model
-from examples.shroud.response import solve
-from research.shroud import benchmark
+from papers import disk as model
+from papers import geometry
+from papers.response import solve
+from research.sector_mesh import benchmark
 
 METHODS = [("skfem", "cpu"), ("warp", "cpu"), ("warp", "cuda:0")]
 

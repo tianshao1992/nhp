@@ -6,12 +6,12 @@ from importlib.util import find_spec
 
 import numpy as np
 
-from examples.shroud.geometry import MESH
-from examples.shroud.stability import KN, KT, MU, Cycle, at_preload, record
 from nhp.forces import Friction
 from nhp.forces.analytic.friction import prepare
+from papers.geometry import MESH
+from papers.orbits import KN, KT, MU, Cycle, at_preload, record
 
-check = import_module("examples.2016_periodic_stability.shroud")
+check = import_module("papers.2016_periodic_stability.fem")
 
 
 def reference(low, high, n=1024):

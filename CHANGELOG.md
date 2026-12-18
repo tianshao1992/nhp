@@ -1,6 +1,6 @@
 # nhp 更新日志 / Changelog
 
-[项目首页](README.md) · [架构与接口](docs/architecture.md) · [教学算例](demo/README.md) · [论文复算](examples/README.md) · [研究实验](research/README.md)
+[项目首页](README.md) · [架构与接口](docs/architecture.md) · [教学算例](demo/README.md) · [论文复算](papers/README.md) · [研究实验](research/README.md)
 
 更新按 Git 作者日期倒序排列，每组说明使用影响和复核方法。点击短哈希可查看对应差异。首批记录均使用 `0.2.0`，复现实验请同时保存提交号和求解配置。
 
@@ -72,7 +72,7 @@ python -m docs.build_pages
 
 **影响** 同一个公开八叶盘模型可按 20 篇论文的方法作定性对照。单接头、16 点分布接触和两模态打靶采用不同假设，两模态稳定区间只适用于对应子空间。
 
-**复核** [叶冠专题](examples/shroud/README.md)列有模型、量纲和逐篇入口。运行 `python -m unittest discover -s tests -p "test_shroud*.py"`，缺少网格或已生成图册时部分检查会跳过。
+**复核** [叶冠专题](docs/disk_contact.md)列有模型、量纲和逐篇入口。运行 `python -m unittest discover -s tests -p "test_shroud*.py"`，缺少网格或已生成图册时部分检查会跳过。
 
 - [77e280d](https://github.com/tianshao1992/nhp/commit/77e280da4f1d72e5b46dfa0cd2396b4ccacd8c21) 将专题扩展至 20 篇，在同一本 Notebook 中串联逐篇计算和结果阅读。
 - [a7dbcd1](https://github.com/tianshao1992/nhp/commit/a7dbcd1d5b38621fa2be5c4c345da46e6e742bc9) 用事件打靶检查自主极限环与导数，分开研究负阻尼自激和外力驱动。

@@ -5,16 +5,16 @@ from importlib import import_module
 
 import numpy as np
 
-from examples.peak_support import cubic_peak, damper, peak_sensitivity, waveform
 from nhp import NewtonSolver
 from nhp.analysis.resonance import solve_peak
+from papers.peak_support import cubic_peak, damper, peak_sensitivity, waveform
 
-fixed = import_module("examples.2004_direct_parameters.run")
-response = import_module("examples.2005_response_sensitivity.run")
-oscillator = import_module("examples.2006_direct_resonance.friction")
-gap = import_module("examples.2006_direct_resonance.gap")
-friction = import_module("examples.2008_peak_sensitivity.run")
-duffing = import_module("examples.2009_peak_sensitivity.run")
+fixed = import_module("papers.2004_direct_parameters.run")
+response = import_module("papers.2005_response_sensitivity.run")
+oscillator = import_module("papers.2006_direct_resonance.friction")
+gap = import_module("papers.2006_direct_resonance.gap")
+friction = import_module("papers.2008_peak_sensitivity.run")
+duffing = import_module("papers.2009_peak_sensitivity.run")
 
 
 class PeakExamples(unittest.TestCase):

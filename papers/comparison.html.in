@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>叶冠摩擦如何改变振动 · nhp</title>
+<style>
+*{box-sizing:border-box}body{margin:0;color:#16364d;font:16px/1.8 system-ui,"Microsoft YaHei",sans-serif;background:#f3f6f7}
+a{color:#12675f;text-decoration-thickness:1px;text-underline-offset:.23em}a:hover{color:#a03c1e}
+main{max-width:1500px;margin:auto;display:grid;grid-template-columns:286px minmax(0,1fr);gap:26px;padding:24px}
+aside{position:sticky;top:18px;align-self:start;max-height:95vh;overflow:auto;font-size:14px}
+nav a{display:flex;gap:10px;text-decoration:none;line-height:1.5;padding:8px;border-radius:5px;color:#29475b}
+nav b{color:#b4562d;font-weight:600;font-variant-numeric:tabular-nums}
+nav a:hover,nav a.active{background:#dfedeb;color:#095950}
+summary{cursor:pointer;font-weight:650;padding:10px;color:#15354c}section,header{padding:clamp(16px,3.3vw,48px);background:white;margin-bottom:22px;border-radius:14px}
+summary,button{touch-action:manipulation}
+.panel{margin:26px 0}
+.pair{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,345px),1fr));align-items:center;gap:16px}
+.pair img{max-height:540px;object-fit:contain}
+.original{padding:12px;background:#f2f6f7}
+.original img{margin:0}
+.note{border-top:1px solid #d2dfe4;padding:18px 0 12px}
+.note b{color:#056566}
+.note p{margin:4px 0}
+.limit,.missing{font-size:14px;color:#536679}
+button{font:inherit;font-size:13px;border:1px solid #99bcb6;border-radius:5px;background:#eff7f6;color:#085a55;cursor:pointer}
+button:hover,button[aria-pressed=true]{color:white;background:#086760}
+section{min-width:0;overflow-wrap:anywhere}
+header{background:#12344a;color:#ecf6fa}h1,h2{line-height:1.35;letter-spacing:.01em;margin:.55em 0}h1{font-size:clamp(25px,3.4vw,44px)}h2{font-size:clamp(21px,2vw,29px)}
+header a,header small{color:#90e1d4}header p{color:#e4edf3}small{color:#64798a;letter-spacing:.03em}
+.result{background:#eef7f5;padding:12px 16px;border-left:3px solid #218579}
+p{margin:14px 0}img{display:block;width:100%;margin:16px 0;cursor:zoom-in}code{color:#384f66;overflow-wrap:anywhere}
+footer{border-top:1px solid #dce6eb;padding:12px 0}footer,code{font-size:14px}
+dialog{border:0;border-radius:12px;max-width:98vw;padding:8px}dialog::backdrop{background:#112535c9}
+dialog img{max-height:91vh;object-fit:contain;margin:0;cursor:zoom-in}
+dialog.full img{height:auto;max-height:none;width:auto;max-width:none;cursor:zoom-out}
+dialog{max-height:96vh}
+table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}td,th{border-bottom:1px solid #476576;text-align:right;padding:6px}td:first-child,th:first-child{text-align:left}
+@media(max-width:940px){main{display:block;padding:12px}aside{position:static;max-height:unset;margin-bottom:14px}nav{max-height:40vh;overflow:auto}table{font-size:13px}}
+@media print{aside,dialog,code,footer{display:none}main{display:block}section{break-before:page}header,header p,header a,header small,th,td{background:white;color:black}}
+</style>
+<main id="top">
+<aside><details open><summary>nhp　/　{{count}} 篇论文对照</summary><nav>{{menu}}</nav></details></aside>
+<div>
+<header>
+<small>非线性谐波平衡　/　NDCSI4-2018　/　EO4</small>
+<h1>叶冠摩擦如何改变振动</h1>
+<!--summary--><p>在同一八叶盘上，固定预压、逐步增大摩擦系数，可以看到首个轴向共振峰先降低后回升。换到第二频带，接头的开闭还会让同一激振频率出现三种周期响应。</p>
+<table><thead><tr><th>摩擦系数 μ</th><th>峰频 Hz</th><th>峰幅 µm</th><th>峰处摩擦功 µJ</th></tr></thead>
+<tbody>{{peaks}}</tbody></table>
+<p>固定每个接头预压 2.276475 N，24 模态、H3。表中每行均在各自的首峰处取值。μ = 5 只用于检查全粘极限。</p>
+<!--summary-end--><p>内孔固支的静止盘，线弹性各向同性。单扇区轴向激振 1 N，横向 0.4 N，邻片反相。主模型用轴向切向和法向两个相对坐标，摩擦限为 μ max(0, p + kₙ dₙ)，kₙ = 0.22、kₜ = 0.10 N/µm。p &lt; 0 表示初始间隙。单叶轴向基幅取两侧叶冠面加权平均位移的一阶幅值。法向基幅是接头相对量。</p>
+<p>下图均来自独立算例，按论文方法和趋势作定性对照。受迫振动稳定性限于两模态交替分离模型。自激情形另用单模态和假设负阻尼。各篇按原文图号对照。点击页码切换原文，再点图片放大。原图和数据仅在本机读取。<a href="../../docs/disk_contact.md">模型与单位</a> · <a href="../index.html">论文目录</a></p>
+</header>
+{{sections}}
+</div>
+</main>
+<dialog aria-label="放大查看，点击关闭"><img alt="放大图"></dialog>
+<script>
+const dialog=document.querySelector('dialog'), magnified=dialog.querySelector('img');
+document.querySelectorAll('section img').forEach(img=>img.onclick=()=>{
+  magnified.src=img.src;magnified.alt=img.alt;dialog.showModal()
+});
+dialog.onclick=()=>{
+  if (dialog.classList.contains("full")) dialog.close();
+  else dialog.classList.add("full");
+};
+dialog.onclose=()=>dialog.classList.remove("full");
+document.querySelectorAll(".panel").forEach(panel=>{
+  const originals=panel.querySelectorAll(".original>div"), buttons=panel.querySelectorAll("button");
+  function select(index){
+    originals.forEach((el,i)=>el.hidden=i!==index);
+    buttons.forEach(b=>b.setAttribute("aria-pressed",String(Number(b.dataset.page)===index)));
+  }
+  select(0);
+  buttons.forEach(b=>b.onclick=()=>{
+    select(Number(b.dataset.page));
+    panel.querySelector(".pair").scrollIntoView({block:"start"});
+  });
+});
+const menu=document.querySelector('details');
+if(innerWidth<941)menu.open=false;
+if(location.hash)window.addEventListener("load",()=>{
+  document.getElementById(location.hash.slice(1))?.scrollIntoView();
+});
+const links=Array.from(document.querySelectorAll('nav a'));
+const watch=new IntersectionObserver(items=>items.forEach(it=>{
+  if(it.isIntersecting)links.forEach(a=>a.classList.toggle('active',a.hash==='#'+it.target.id))
+}),{rootMargin:'-5% 0px -65% 0px'});
+document.querySelectorAll('section').forEach(s=>watch.observe(s));
+</script>
+</html>

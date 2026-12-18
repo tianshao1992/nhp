@@ -1,6 +1,6 @@
 # 70 Hz 有三个解，为什么扫频只经过一个？
 
-[算法实验 08](notebooks/08_cubic_isola.ipynb) · [PDF 讲义](../output/pdf/nhp_cubic_isola.pdf) · [算例 Notebook](../demo/04_cubic_isola.ipynb) · [四质量算例](../demo/cubic_isola.py) · [多起点核验](../demo/cubic_multistart.py) · [正实根计数](../demo/verify_cubic_folds.py)
+[算法实验 08](methods/08_cubic_isola.ipynb) · [PDF 讲义](../output/pdf/nhp_cubic_isola.pdf) · [算例 Notebook](../demo/04_cubic_isola.ipynb) · [论文复算与逐图核验](../papers/2022_cubic_isola/README.md) · [四质量算例](../demo/cubic_isola.py) · [多起点核验](../demo/cubic_multistart.py) · [正实根计数](../demo/verify_cubic_folds.py)
 
 [Wang 等（2022）](https://doi.org/10.1007/s12206-022-0108-8) 第 4.1 节给出一个四自由度立方弹簧。沿主支从 100 Hz 扫到 10 Hz，弧长延拓可以穿过折点。在 80 Hz 截面，主支往返经过三次。在 70 Hz 截面，主支只经过一次，另外两个解在独立的闭合曲线上。这条曲线称为 **isola（孤立环）**。沿主支减小步长，依然没有通往这个环的路径。
 

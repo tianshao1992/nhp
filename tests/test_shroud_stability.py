@@ -5,7 +5,7 @@ from math import pi
 
 import numpy as np
 
-from examples.shroud.stability import (
+from papers.orbits import (
     KN,
     KT,
     MU,

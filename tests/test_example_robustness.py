@@ -5,7 +5,7 @@ from importlib import import_module
 
 import numpy as np
 
-case = import_module("examples.2009_response_robustness.run")
+case = import_module("papers.2009_response_robustness.run")
 
 
 class RobustnessTest(unittest.TestCase):

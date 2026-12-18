@@ -1,6 +1,6 @@
 # 从开源实现看非线性谐波平衡的程序设计
 
-[首页](../README.md) · [本库设计](architecture.md) · [算法](algorithms.md) · [接触积分实验](notebooks/01_gap_integration.ipynb)
+[首页](../README.md) · [本库设计](architecture.md) · [算法](algorithms.md) · [接触积分实验](methods/01_gap_integration.ipynb)
 
 第一次建模先看 **NLvib 和 tmdsimpy**。排查接触收敛先看局部力的采样与状态更新，分析失稳再比较 Hill 谱与单周期映射。 下表的源码链接固定到检索时的提交。右栏是本项目的设计判断，包含后续扩展建议。没有运行这些外部项目，不能据此比较速度、收敛上限或复现精度。
 

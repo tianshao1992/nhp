@@ -7,7 +7,7 @@ import numpy as np
 from scipy.integrate import solve_ivp
 
 from demo.contact_boundary import boundary, cusp_points, cycle, diagnostics, grazing_points
-from examples.stability_support import checked_root
+from papers.stability_support import checked_root
 
 
 def integrate(x, n0, ky):

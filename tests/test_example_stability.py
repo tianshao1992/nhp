@@ -6,7 +6,7 @@ from math import tau
 
 import numpy as np
 
-from examples.stability_support import (
+from papers.stability_support import (
     FIGURE,
     amplitude,
     contact_spectrum,
@@ -18,10 +18,10 @@ from examples.stability_support import (
     variational,
 )
 
-split = import_module("examples.2015_symmetry_breaking.run")
-periodic = import_module("examples.2016_periodic_stability.run")
-sensitivity = import_module("examples.2017_stability_sensitivity.run")
-boundary = import_module("examples.2018_instability_boundary.run")
+split = import_module("papers.2015_symmetry_breaking.run")
+periodic = import_module("papers.2016_periodic_stability.run")
+sensitivity = import_module("papers.2017_stability_sensitivity.run")
+boundary = import_module("papers.2018_instability_boundary.run")
 
 
 class StabilityExamples(unittest.TestCase):

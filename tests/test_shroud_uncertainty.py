@@ -6,12 +6,12 @@ from importlib.util import find_spec
 
 import numpy as np
 
-from examples.shroud.geometry import MESH
-from examples.shroud.model import problem
-from examples.shroud.response import contact, solve
+from papers.disk import problem
+from papers.geometry import MESH
+from papers.response import contact, solve
 
-stochastic = import_module("examples.2007_stochastic_response.shroud")
-robustness = import_module("examples.2009_response_robustness.shroud")
+stochastic = import_module("papers.2007_stochastic_response.fem")
+robustness = import_module("papers.2009_response_robustness.fem")
 
 
 class QuadratureTests(unittest.TestCase):

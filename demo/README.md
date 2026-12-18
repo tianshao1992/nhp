@@ -33,5 +33,6 @@ python -m demo.workflow --derivatives analytic --no-show
 | [02 · 三自由度大刚度限位](02_stiff_stops.ipynb) | [多解与频响](stiff_stops.py) |
 | [03 · 接触稳定性与灵敏度](03_contact_stability.ipynb) | [稳定性导数](contact_sensitivity.py) · [边界追踪](contact_boundary.py) |
 | [04 · 四质量立方弹簧与孤立环](04_cubic_isola.ipynb) | [搜索孤立支](cubic_isola.py) · [多起点核验](cubic_multistart.py) · [一阶折点核验](verify_cubic_folds.py) |
+| [05 · 八叶盘有限元与叶冠摩擦](05_disk_contact.ipynb) | [模型与单位](../docs/disk_contact.md) · [20 篇有限元替代算例](../papers/README.md) |
 
-[算法实验](../docs/notebooks/README.md) 解释积分、导数与收敛。[逐篇复算](../examples/README.md) 给出文献参数和原文对照。
+[算法实验](../docs/methods/README.md) 解释积分、导数与收敛。[逐篇复算](../papers/README.md) 给出文献参数和原文对照。

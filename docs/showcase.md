@@ -14,7 +14,7 @@
 
 ![两个平移坐标、法向单侧弹簧和切向滑块](figures/contact_model.png)
 
-[模型装配](../demo/contact_peaks.py)采用 [Petrov 与 Ewins，2003，图 8](../examples/2003_friction_interface/README.md) 的结构参数。取 $x$ 向右、$y$ 向下为正，两个方向施加同相激励。切向力记为 $T$，压力为 $N$，$[u]_+=\max(u,0)$。
+[模型装配](../demo/contact_peaks.py)采用 [Petrov 与 Ewins，2003，图 8](../papers/2003_friction_interface/README.md) 的结构参数。取 $x$ 向右、$y$ 向下为正，两个方向施加同相激励。切向力记为 $T$，压力为 $N$，$[u]_+=\max(u,0)$。
 
 $$
 \begin{aligned}
@@ -24,9 +24,9 @@ N&=[N_0+k_y y]_+,\quad T=k_x(x-z),\quad |T|\le\mu N.
 \end{aligned}
 $$
 
-这里按静平衡点补偿预载，正预载下等价于在式 (36) 的法向右端加入 $N_0$。这是假设，保留[印刷式与补偿式的对照](../examples/2003_friction_interface/README.md)。负值 $N_0=-k_y g$ 表示初始间隙 $g$，补偿项为零。粘着时固定滑块位置 $z$，滑移时 $T=\pm\mu N$。分离时实际接触力清零，重新接触以零切力开始。
+这里按静平衡点补偿预载，正预载下等价于在式 (36) 的法向右端加入 $N_0$。这是假设，保留[印刷式与补偿式的对照](../papers/2003_friction_interface/README.md)。负值 $N_0=-k_y g$ 表示初始间隙 $g$，补偿项为零。粘着时固定滑块位置 $z$，滑移时 $T=\pm\mu N$。分离时实际接触力清零，重新接触以零切力开始。
 
-**先确定要求哪一种峰。** 对照图 8 用时程最大绝对位移，切向和法向主峰频率为 6.97957 和 10.30732 rad/s，论文给出 6.98 和 10.31。下面按 [Petrov 2006](../examples/2006_direct_resonance/README.md) 的指定谐波条件追踪**基频幅值**。两种指标的极值点可以不同。四参数峰线、后面的灵敏度和边界均为本库在 2003 模型上的扩展。
+**先确定要求哪一种峰。** 对照图 8 用时程最大绝对位移，切向和法向主峰频率为 6.97957 和 10.30732 rad/s，论文给出 6.98 和 10.31。下面按 [Petrov 2006](../papers/2006_direct_resonance/README.md) 的指定谐波条件追踪**基频幅值**。两种指标的极值点可以不同。四参数峰线、后面的灵敏度和边界均为本库在 2003 模型上的扩展。
 
 令 $P$ 选出某坐标的一阶余弦和正弦系数，$A_1=\|Pq\|_2$。在频率可作局部坐标处，给定参数 $p$，逐次求
 
@@ -242,7 +242,7 @@ $$
 
 ### 3.2　先求响应变化，再求指数变化
 
-沿用 [Petrov 2017](../examples/2017_stability_sensitivity/README.md) 的全导数思路。固定频率，$p$ 依次取 $k_x,k_y,N_0,\mu$。若切换条件为 $g(\theta_e,q,p)=0$，则
+沿用 [Petrov 2017](../papers/2017_stability_sensitivity/README.md) 的全导数思路。固定频率，$p$ 依次取 $k_x,k_y,N_0,\mu$。若切换条件为 $g(\theta_e,q,p)=0$，则
 
 $$
 Jq_p=-R_p,\quad
@@ -265,7 +265,7 @@ $$
 
 ![法向波形峰值、分离比例和两条中性边界之间的频率差](figures/contact_boundary.png)
 
-按 [Petrov 2018](../examples/2018_instability_boundary/README.md) 设定目标增长率 $s$。[边界脚本](../demo/contact_boundary.py)从谐波平衡支提取重接触相位，以分段解析流校正法向轨道。每周期一次闭合、一次分离时，令 $u=y+N_0/k_y$，从 $u(0)=0$、$\dot u(0)=v>0$ 出发。四个未知量为 $\omega$、重接触激励相位、$v$ 和闭合时长 $t_c$。闭合与分离的总刚度分别为 $80+k_y$ 和 $80$。
+按 [Petrov 2018](../papers/2018_instability_boundary/README.md) 设定目标增长率 $s$。[边界脚本](../demo/contact_boundary.py)从谐波平衡支提取重接触相位，以分段解析流校正法向轨道。每周期一次闭合、一次分离时，令 $u=y+N_0/k_y$，从 $u(0)=0$、$\dot u(0)=v>0$ 出发。四个未知量为 $\omega$、重接触激励相位、$v$ 和闭合时长 $t_c$。闭合与分离的总刚度分别为 $80+k_y$ 和 $80$。
 
 $$
 u(t_c)=0,\quad u(P)=0,\quad \dot u(P)=v,\qquad

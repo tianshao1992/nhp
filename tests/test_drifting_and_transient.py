@@ -59,10 +59,10 @@ class FrictionTests(unittest.TestCase):
         shear, jac = drifting_slider([0, 0, 1, 2], 4.0, 100, 240)
         np.testing.assert_allclose(shear, [240.0, 0, 0, 0], atol=1e-11)
         np.testing.assert_allclose(jac, 0, atol=1e-12)
-        model = import_module("examples.2011_flutter_energy.run")
+        model = import_module("papers.2011_flutter_energy.run")
         for a in (0.001, 0.009, 0.05):
             self.assertAlmostEqual(model.dissipation(a, 90.0), 360 * max(a - 0.009, 0))
-        rubbing = import_module("examples.2019_high_energy_rubbing.run")
+        rubbing = import_module("papers.2019_high_energy_rubbing.run")
         branch = rubbing.sweep(250, step=3.0)
         w = branch[:, 0]
         np.testing.assert_allclose(branch[:, 2], -6, atol=1e-9)

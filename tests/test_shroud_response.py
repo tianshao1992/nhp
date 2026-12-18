@@ -7,9 +7,9 @@ from math import tau
 import numpy as np
 import torch
 
-from examples.shroud.geometry import MESH
-from examples.shroud.model import Joint, modes, problem
-from examples.shroud.response import amplitude, contact, peak, peak_derivative, slope, solve
+from papers.disk import Joint, modes, problem
+from papers.geometry import MESH
+from papers.response import amplitude, contact, peak, peak_derivative, slope, solve
 
 
 @unittest.skipUnless(MESH.is_file() and find_spec("skfem"), "cached H8 mesh and scikit-fem")

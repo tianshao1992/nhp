@@ -5,7 +5,7 @@ from importlib import import_module
 
 import numpy as np
 
-gap = import_module("examples.2006_direct_resonance.gap")
+gap = import_module("papers.2006_direct_resonance.gap")
 
 
 def warm_start(law, g, values):

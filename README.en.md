@@ -2,7 +2,7 @@
 
 # nhp · Nonlinear harmonic balance in PyTorch
 
-[中文](README.md) · [Changelog](CHANGELOG.md) · [Four tutorials](demo/tutorials/README.md) · [14 worked examples](demo/basics/README.md) · [Shroud friction and CPU/GPU benchmarks](research/benchmarks/README.md) · [Documentation](docs/README.md) · [Numerical experiments](docs/notebooks/README.md) · [Petrov studies](examples/README.md)
+[中文](README.md) · [Changelog](CHANGELOG.md) · [Four tutorials](demo/tutorials/README.md) · [14 worked examples](demo/basics/README.md) · [Shroud friction and CPU/GPU benchmarks](research/benchmarks/README.md) · [Documentation](docs/README.md) · [Numerical experiments](docs/methods/README.md) · [Paper comparisons](papers/README.md)
 
 **A four-mass system has three periodic responses at both 70 and 80 Hz. Why does a sweep along the main branch find only one at 70 Hz?**
 
@@ -16,13 +16,13 @@ In [Wang et al. (2022), Section 4.1](https://doi.org/10.1007/s12206-022-0108-8),
 
 `CubicSearch` reduces one cubic spring to a scalar first-harmonic polynomial. Comparing its roots with corrected main-branch crossings gives a seed for the missing loop. Independent symbolic elimination counts four folds over all positive frequencies for this H = 1 model.
 
-With ten harmonics the isola spans **63.6541–73.6937 Hz**. A separate multistart search recovers the same three responses at 70 Hz. Higher-order completeness remains open. [Numerical experiment](docs/notebooks/08_cubic_isola.ipynb) · [Demo notebook](demo/04_cubic_isola.ipynb) · [Source](demo/cubic_isola.py) · [Figures 6–10 and search benchmarks](docs/cubic_isola.md)
+With ten harmonics the isola spans **63.6541–73.6937 Hz**. A separate multistart search recovers the same three responses at 70 Hz. Higher-order completeness remains open. [Numerical experiment](docs/methods/08_cubic_isola.ipynb) · [Demo notebook](demo/04_cubic_isola.ipynb) · [Source](demo/cubic_isola.py) · [Wang et al., Figs. 5–10 and Table 2](papers/2022_cubic_isola/README.md) · [Search methods](docs/cubic_isola.md)
 
 ## 02　Friction with lift-off and three forced peak loci
 
 ![Two coordinates, unilateral normal contact and a tangential Jenkins slider](docs/figures/contact_model.png)
 
-The model follows [Petrov and Ewins (2003), Fig. 8](examples/2003_friction_interface/README.md). We balance the static preload at zero displacement. During stick, the slider position $z$ is fixed. During slip, $T=\pm\mu N$. Both physical forces vanish during separation.
+The model follows [Petrov and Ewins (2003), Fig. 8](papers/2003_friction_interface/README.md). We balance the static preload at zero displacement. During stick, the slider position $z$ is fixed. During slip, $T=\pm\mu N$. Both physical forces vanish during separation.
 
 $$
 \begin{aligned}
@@ -84,11 +84,13 @@ One `HarmonicBalance` supplies the residual and its derivatives to four packages
 | Trace a branch | [nhp.continuation](nhp/continuation/) | `FrequencySweep`, `ParameterSweep`, `solve_loop`, `correct_fold` |
 | Analyse a response | [nhp.analysis](nhp/analysis/) | `PeakTrack`, `PeakSearch`, `Sensitivity`, `Stability`, `contact_modes` |
 
-The [Petrov research experiments](research/README.md) check high-stiffness initialization, independently find three contact orbits and measure peak-frequency errors after interface reduction. The [paper reproductions](examples/README.md) document the original cases separately.
+The [Petrov research experiments](research/README.md) check high-stiffness initialization, independently find three contact orbits and measure peak-frequency errors after interface reduction. The [paper reproductions](papers/README.md) document the original cases separately.
 
 ## Run the examples
 
-Use Python 3.11 or later. Scripts write local figures and tables under `demo/results/`. The four source notebooks have no saved outputs.
+Use Python 3.11 or later. Scripts write local figures and tables under `demo/results/`. The 14 worked examples have editable source notebooks. Run `python -m demo.basics 05 06` to export two examples with plots.
+
+The [paper catalog](papers/README.md) covers 30 Petrov entries and the Wang isola. Twenty articles include a separate eight-blade FE case. Each `comparison.csv` maps individual figures to observables and documents differences in models and units. [Exploratory studies](research/README.md) can mature into demos or [numerical methods](docs/methods/README.md).
 
 ```bash
 git clone https://github.com/tianshao1992/nhp.git
@@ -119,7 +121,7 @@ $$
 R(q,\omega)=A(\omega)q+F_N(q)-F_L(\omega)=0.
 $$
 
-The nonlinear force projection $F_N$ can dominate the error. In the [stiff gap experiment](docs/notebooks/01_gap_integration.ipynb), the contact interval spans just $0.002809$ radians at $k=10^8$ and $\omega=7.0464254$ rad/s. All 1,024 equally spaced phase samples miss it. Automatic differentiation of that sampled force also misses the contact contribution.
+The nonlinear force projection $F_N$ can dominate the error. In the [stiff gap experiment](docs/methods/01_gap_integration.ipynb), the contact interval spans just $0.002809$ radians at $k=10^8$ and $\omega=7.0464254$ rad/s. All 1,024 equally spaced phase samples miss it. Automatic differentiation of that sampled force also misses the contact contribution.
 
 **Choose the integration rule first.** For `Gap` and `Friction`, `integration="event"` locates changes in contact state and integrates the force over the resulting intervals. This follows the piecewise projection approach of [Petrov and Ewins (2003)](https://doi.org/10.1115/1.1539868). For a regular switching phase $G(\theta_*,q)=0$, its motion satisfies
 
@@ -130,7 +132,7 @@ $$
 **Then choose the derivative backend** in `HBConfig`.
 
 - [`"analytic"`](nhp/forces/analytic/) assembles hand-derived tangents and directional derivatives. For a continuous gap spring the force vanishes at contact onset, cancelling a first-order boundary term. Differentiating the tangent still requires moving endpoints.
-- [`"ad"`](nhp/forces/auto/) uses PyTorch autograd. It starts from a numerically located event and recovers its implicit derivative in the computation graph. [Experiment 07](docs/notebooks/07_event_derivatives.ipynb) traces the calculation. At grazing, $G_\theta$ can vanish and the regular formula breaks down.
+- [`"ad"`](nhp/forces/auto/) uses PyTorch autograd. It starts from a numerically located event and recovers its implicit derivative in the computation graph. [Experiment 07](docs/methods/07_event_derivatives.ipynb) traces the calculation. At grazing, $G_\theta$ can vanish and the regular formula breaks down.
 
 ### Measured cost of one fixed-frequency Newton solve
 
@@ -160,19 +162,19 @@ Run `python -m demo.harmonic_methods` to compare [time collocation, aliasing and
 
 ![Fundamental and second harmonic sweeps for five excitation amplitudes. The second harmonic has a corner at 3.4497 rad/s.](docs/figures/response_atlas.png)
 
-These [computed responses](examples/2006_direct_resonance/README.md) use the oscillator from [Petrov (2006)](https://doi.org/10.1115/GT2006-90147), Fig. 4. Each color holds the excitation amplitude $a$ fixed. Both vertical scales are logarithmic. Dashed lines connect local maxima as $a$ varies. The break between $a=180$ and $181$ marks a step where additional solves could not establish a continuous peak trajectory.
+These [computed responses](papers/2006_direct_resonance/README.md) use the oscillator from [Petrov (2006)](https://doi.org/10.1115/GT2006-90147), Fig. 4. Each color holds the excitation amplitude $a$ fixed. Both vertical scales are logarithmic. Dashed lines connect local maxima as $a$ varies. The break between $a=180$ and $181$ marks a step where additional solves could not establish a continuous peak trajectory.
 
-At $a=400$ and $3.4497$ rad/s, a short interval of reverse slip appears near the orange diamond. [Experiment 06](docs/notebooks/06_nonsmooth_resonance.ipynb) locates the transition twice, first from the response slopes and then by solving for tangency to the friction limit.
+At $a=400$ and $3.4497$ rad/s, a short interval of reverse slip appears near the orange diamond. [Experiment 06](docs/methods/06_nonsmooth_resonance.ipynb) locates the transition twice, first from the response slopes and then by solving for tangency to the friction limit.
 
 ```bash
 python -m demo.compare_derivatives --repeat 11 --no-show
-python -m examples.2006_direct_resonance.separation
+python -m papers.2006_direct_resonance.separation
 python docs/figures/response_atlas.py
 python -m unittest discover -s tests
 ```
 
-The figure script combines the recomputed peak trajectories with the stored sweeps. The [2003 contact study](examples/2003_friction_interface/README.md) records phase and preload assumptions alongside 37 selected readings within their stated tolerances. The [paper catalog](examples/README.md) distinguishes partial reproductions, component checks and missing inputs. Industrial bladed-disc cases require additional matrices and interface data.
+The figure script combines the recomputed peak trajectories with the stored sweeps. The [2003 contact study](papers/2003_friction_interface/README.md) records phase and preload assumptions alongside 37 selected readings within their stated tolerances. The [paper catalog](papers/README.md) distinguishes partial reproductions, component checks and missing inputs. Industrial bladed-disc cases require additional matrices and interface data.
 
-For smooth branches, try [implicit sensitivities](docs/notebooks/02_sensitivity.ipynb) and [Hill stability analysis](docs/notebooks/03_stability.ipynb). Hill analysis currently excludes friction elements with internal memory. For corners, [`PeakSearch`](nhp/analysis/peak_search.py) checks both sides of the peak and retries lost candidates with a local sweep. These checks are project extensions.
+For smooth branches, try [implicit sensitivities](docs/methods/02_sensitivity.ipynb) and [Hill stability analysis](docs/methods/03_stability.ipynb). Hill analysis currently excludes friction elements with internal memory. For corners, [`PeakSearch`](nhp/analysis/peak_search.py) checks both sides of the peak and retries lost candidates with a local sweep. These checks are project extensions.
 
 The [source comparison](docs/implementations.md) contrasts model assembly in NLvib, friction updates in tmdsimpy and residual differentiation in hb-ad. It covers implementation choices only. The linked tutorials and paper notes are primarily in Chinese.

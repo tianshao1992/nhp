@@ -19,7 +19,7 @@ python -m unittest discover -s tests -p test_research_interface.py
 
 ## 1　只保留两个反力未知量
 
-沿用 [2010 年方法验证的教学质量链](../../examples/2010_reduced_frf/README.md)，在第 16 块施加 1 N 谐波力。增加第二处接头，使第 12 块同时承受两根弹簧的反力。用 $e_j$ 表示第 $j$ 个单位列，频率 $f$ 以 Hz 计。
+沿用 [2010 年方法验证的教学质量链](../../papers/2010_reduced_frf/README.md)，在第 16 块施加 1 N 谐波力。增加第二处接头，使第 12 块同时承受两根弹簧的反力。用 $e_j$ 表示第 $j$ 个单位列，频率 $f$ 以 Hz 计。
 
 $$
 p=e_{16},\quad B=\begin{bmatrix}(e_4-e_{12})^\top\\(e_{12}-e_8)^\top\end{bmatrix},

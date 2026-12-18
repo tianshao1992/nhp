@@ -7,9 +7,9 @@ from math import tau
 
 import numpy as np
 
-from examples.shroud.geometry import MESH
+from papers.geometry import MESH
 
-drive = import_module("examples.2022_contadyn_validation.shroud")
+drive = import_module("papers.2022_contadyn_validation.fem")
 
 
 class NormalMinimumTests(unittest.TestCase):

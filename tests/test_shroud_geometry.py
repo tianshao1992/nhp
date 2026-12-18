@@ -8,10 +8,10 @@ from unittest.mock import patch
 
 import numpy as np
 
-from examples.shroud import geometry
-from examples.shroud.geometry import MESH
 from nhp.models.ndcsi4 import ROT, connections, simple
 from nhp.models.ndcsi4 import patch as face_patch
+from papers import geometry
+from papers.geometry import MESH
 
 
 class FaceTests(unittest.TestCase):

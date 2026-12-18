@@ -6,9 +6,9 @@ from importlib.util import find_spec
 
 import numpy as np
 
-from examples.shroud.geometry import MESH
-from examples.shroud.model import problem
-from examples.shroud.response import amplitude, contact, peak_derivative, solve
+from papers.disk import problem
+from papers.geometry import MESH
+from papers.response import amplitude, contact, peak_derivative, solve
 
 
 @unittest.skipUnless(MESH.is_file() and find_spec("skfem"), "cached H8 mesh and scikit-fem")
@@ -21,7 +21,7 @@ class ShroudStudyTests(unittest.TestCase):
             peak_derivative(hb, 2800, solve(hb, 2800), "mu")
 
     def test_direct_preload_sweep_preserves_state(self):
-        branch = import_module("examples.2004_direct_parameters.shroud").branch
+        branch = import_module("papers.2004_direct_parameters.fem").branch
         rows = branch(2800, 0.5)
         self.assertAlmostEqual(rows[0]["open"], 1)
         for row in (rows[len(rows) // 2], rows[-2], rows[-1]):
@@ -32,7 +32,7 @@ class ShroudStudyTests(unittest.TestCase):
                 self.assertAlmostEqual(row[key], value, places=7)
 
     def test_friction_loss_and_energy_balance(self):
-        energy = import_module("examples.2011_flutter_energy.shroud").energy
+        energy = import_module("papers.2011_flutter_energy.fem").energy
         for mu in (0, 0.3, 5):
             hb = problem(2.276475, mu=mu, h=5, count=48)
             q = solve(hb, 2800)
@@ -44,7 +44,7 @@ class ShroudStudyTests(unittest.TestCase):
                 self.assertAlmostEqual(work["friction_uJ"], 0, places=7)
 
     def test_local_preload_minimum(self):
-        minimum = import_module("examples.2011_multiparametric_peaks.shroud").minimum
+        minimum = import_module("papers.2011_multiparametric_peaks.fem").minimum
         seed = 2780, solve(problem(2.3), 2780)
         row = minimum(0.3, (2.1, 2.45), seed)
         np.testing.assert_allclose(

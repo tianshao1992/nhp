@@ -1,6 +1,6 @@
 # 从两块质量到一条非线性频响
 
-[主页](../README.md) · [更新日志](../CHANGELOG.md) · [算例导航](../demo/README.md) · [有限元计时](../research/benchmarks/README.md) · [三个进阶算例](showcase.md) · [宽域寻峰与双分离](contact_wide.md) · [立方弹簧的孤立环](cubic_isola.md) · [可运行脚本](../demo/workflow.py) · [八个数值实验](notebooks/README.md) · [离线图文版](guide.html)
+[主页](../README.md) · [更新日志](../CHANGELOG.md) · [算例导航](../demo/README.md) · [有限元计时](../research/benchmarks/README.md) · [三个进阶算例](showcase.md) · [宽域寻峰与双分离](contact_wide.md) · [立方弹簧的孤立环](cubic_isola.md) · [可运行脚本](../demo/workflow.py) · [八个数值实验](methods/README.md) · [离线图文版](guide.html)
 
 **限位弹簧加硬后，第一块质量的共振会往哪里移动？** 先做一次两自由度扫频，再用相同的模型校正峰频。理解这条路径后，就能把外载换成不平衡力，或把间隙弹簧换成摩擦元件。
 
@@ -68,35 +68,35 @@ for p in (points[0], points[-1]):
 
 ![一段落在相邻采样点之间的短接触，及其平均力](figures/contact_window.png)
 
-换到[高刚度间隙实验](notebooks/01_gap_integration.ipynb)，单周期内的接触区间只有约 $0.002809$ rad。1024 点的相位间距约 $0.006136$ rad，两个相邻样本把这段接触夹在中间。固定相同的 Fourier 系数，均匀采样得到零平均力，事件积分得到 0.295282。Newton 的残差只衡量当前离散方程。
+换到[高刚度间隙实验](methods/01_gap_integration.ipynb)，单周期内的接触区间只有约 $0.002809$ rad。1024 点的相位间距约 $0.006136$ rad，两个相邻样本把这段接触夹在中间。固定相同的 Fourier 系数，均匀采样得到零平均力，事件积分得到 0.295282。Newton 的残差只衡量当前离散方程。
 
 1. **核对积分。** 保持 `q` 与微分后端不变，对照 `aft` 和 `event` 的平均力、力系数与接触时长。
 2. **核对导数。** 保持积分规则不变，对照 `analytic` 和 `ad`。再用闭式解、单侧扰动或独立积分验证。两套实现如果共用错误的接触区间，也可能相互吻合。
 3. **核对截断。** 增加保留的谐波阶数，重新求解。观察峰频、接触力和接触窗是否同时趋于稳定。[定频对照](harmonic.md)用同一个振子分别检查配点混叠、两种微分和自动增阶。
 
-[移动端点与二阶导数](notebooks/07_event_derivatives.ipynb) · [七组标准对照](derivatives.md) · [高刚度残差检查](gap_1d_solver.md)
+[移动端点与二阶导数](methods/07_event_derivatives.ipynb) · [七组标准对照](derivatives.md) · [高刚度残差检查](gap_1d_solver.md)
 
 ## 4　光滑峰与尖峰怎样分辨？
 
 ![二次谐波局部响应、左右斜率和新出现的反向滑移](figures/peak_corner.png)
 
-在[周期分离算例](../examples/2006_direct_resonance/README.md)中，左图看见幅值抵达局部极大值，中图却显示 $d(A_2^2/2)/d\omega$ 从正跳到负。右图解释了变化的来源。频率仅略微增加，粘着段内就出现一小段反向滑移。
+在[周期分离算例](../papers/2006_direct_resonance/README.md)中，左图看见幅值抵达局部极大值，中图却显示 $d(A_2^2/2)/d\omega$ 从正跳到负。右图解释了变化的来源。频率仅略微增加，粘着段内就出现一小段反向滑移。
 
 - 光滑峰用 `PeakTrack` 联立平衡和驻值方程，检验负曲率。
 - 两侧斜率没有趋零时，用 `PeakSearch` 在候选点两侧重新求解，改变间距，核验响应和状态序列。窗口内未确认到峰时保留缺失记录。
 - 如果频率本身折返，先沿伪弧长追踪，必要时改用相位截面。判断轨道稳定性还需另解扰动方程。
 
-[两侧求峰实验](notebooks/06_nonsmooth_resonance.ipynb) · [频响、接触与相位截面](algorithms.md) · [稳定性实验](notebooks/03_stability.ipynb)
+[两侧求峰实验](methods/06_nonsmooth_resonance.ipynb) · [频响、接触与相位截面](algorithms.md) · [稳定性实验](methods/03_stability.ipynb)
 
 ## 继续探索
 
 | 目的 | 文档与入口 |
 |---|---|
-| 选择求解方法或设计新的验证 | [四组算法与迁移](architecture.md) · [Petrov 研究实验](../research/README.md) |
-| 找出扫频遗漏的孤立解 | [定频求根与闭环延拓](notebooks/08_cubic_isola.ipynb) · [论文图表对照](cubic_isola.md) |
-| 从模型推到残差和灵敏度 | [基本理论](theory.md) · [求解器算法](algorithms.md) · [隐式求导](notebooks/02_sensitivity.ipynb) |
-| 复算文献 | [逐篇索引](../examples/README.md) · [Petrov 方法导读](petrov.md) · [开源实现对照](implementations.md) |
-| 新增模型或接入有限元矩阵 | [架构](architecture.md) · [有限元接口](fem.md) · [14 个教学脚本](examples.md) |
+| 选择求解方法或设计新的验证 | [四组算法与迁移](architecture.md) · [探索中的算例](../research/README.md) |
+| 找出扫频遗漏的孤立解 | [定频求根与闭环延拓](methods/08_cubic_isola.ipynb) · [论文图表对照](cubic_isola.md) |
+| 从模型推到残差和灵敏度 | [基本理论](theory.md) · [求解器算法](algorithms.md) · [隐式求导](methods/02_sensitivity.ipynb) |
+| 复算文献 | [逐篇索引](../papers/README.md) · [叶冠有限元对照](disk_contact.md) · [Petrov 方法导读](petrov.md) · [开源实现对照](implementations.md) |
+| 新增模型或接入有限元矩阵 | [架构](architecture.md) · [有限元接口](fem.md) · [14 本基础算例](../demo/basics/README.md) · [脚本参数](examples.md) |
 
 ## 离线阅读和更新
 
@@ -104,4 +104,4 @@ for p in (points[0], points[-1]):
 
 从根目录的 `README.html` 进入。每份 Markdown 都有同目录、同名的 HTML，目录入口为 `README.md` 和 `README.html`。公式使用浏览器原生 MathML，插图沿用相对路径。修改说明请编辑 Markdown，再运行生成命令。重新计算后的本地结果入口会出现在导航栏中。派生网页保留在本地，手写网页不会被覆盖。
 
-克隆仓库后可直接在本地打开 `docs/guide.html` 阅读教学内容，或打开 `examples/index.html` 浏览论文结果。两份网页都使用本地公式和图。修改文档后，在装有 Pandoc 的环境中运行 `python docs/build_guide.py` 刷新教程，论文页面按[论文目录](../examples/README.md)中的说明重建。
+克隆仓库后可直接在本地打开 `docs/guide.html` 阅读教学内容，或打开 `papers/index.html` 浏览论文结果。两份网页都使用本地公式和图。修改文档后，在装有 Pandoc 的环境中运行 `python docs/build_guide.py` 刷新教程，论文页面按[论文目录](../papers/README.md)中的说明重建。

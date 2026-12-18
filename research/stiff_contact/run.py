@@ -13,7 +13,7 @@ from nhp.forces.analytic.fourier import basis, weights
 from nhp.forces.auto.gap import contact_intervals
 from nhp.tools.Results import write_csv
 
-normal = import_module("examples.2003_friction_interface.cases").normal
+normal = import_module("papers.2003_friction_interface.cases").normal
 OUTPUT = Path(__file__).parent / "results"
 OMEGA = 20.0
 TOL = 1e-9

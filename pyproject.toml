@@ -30,10 +30,10 @@ namespaces = false
 [tool.ruff]
 target-version = "py311"
 line-length = 100
-include = ["demo/**/*.py", "demo/**/*.ipynb", "examples/**/*.py", "nhp/**/*.py", "research/**/*.py", "research/**/*.ipynb", "tests/**/*.py", "docs/**/*.py", "docs/notebooks/*.ipynb"]
+include = ["demo/**/*.py", "demo/**/*.ipynb", "papers/**/*.py", "nhp/**/*.py", "research/**/*.py", "research/**/*.ipynb", "tests/**/*.py", "docs/**/*.py", "docs/methods/*.ipynb"]
 
 [tool.ruff.lint]
 select = ["E4", "E7", "E9", "F", "I"]
 
 [tool.ruff.lint.isort]
-known-first-party = ["demo", "examples", "nhp", "research"]
+known-first-party = ["demo", "papers", "nhp", "research"]

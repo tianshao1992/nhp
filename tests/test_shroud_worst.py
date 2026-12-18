@@ -7,9 +7,9 @@ from itertools import product
 
 import numpy as np
 
-from examples.shroud.geometry import MESH
+from papers.geometry import MESH
 
-case = import_module("examples.2001_worst_mistuning.shroud")
+case = import_module("papers.2001_worst_mistuning.fem")
 
 
 class WorstPreloadTests(unittest.TestCase):

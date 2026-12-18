@@ -13,12 +13,12 @@ NAV = {
     "更新日志": "CHANGELOG.md",
     "算例": "demo/README.md",
     "数值方法": "docs/README.md",
-    "论文": "examples/README.md",
+    "论文": "papers/README.md",
     "研究": "research/README.md",
     "有限元计时": "research/benchmarks/README.md",
     "基础算例": "demo/results/basics/index.html",
     "教学结果": "demo/results/tutorials/index.html",
-    "叶冠专题": "examples/shroud/results/index.html",
+    "叶冠专题": "papers/results/index.html",
 }
 
 
@@ -27,7 +27,7 @@ def build(root=ROOT):
     sources = set(root.glob("README*.md"))
     if (root / "CHANGELOG.md").is_file():
         sources.add(root / "CHANGELOG.md")
-    for folder in ("demo", "docs", "examples", "research"):
+    for folder in ("demo", "docs", "papers", "research"):
         for source in (root / folder).rglob("*.md"):
             if not {"results", ".ipynb_checkpoints"}.intersection(source.relative_to(root).parts):
                 sources.add(source)
@@ -74,6 +74,9 @@ def render(source, target, pages, nav):
     title = next((s[2:] for s in md.splitlines() if s.startswith("# ")), source.stem)
     html = re.sub(r'href="([^"]+)"', link, fragment(md))
     links = [(label, relative(path)) for label, path in nav if path != target]
+    comparison = source.parent / "results/fem/index.html"
+    if source.name == "README.md" and comparison.is_file():
+        links.insert(0, ("本篇逐图对照", relative(comparison)))
     links.append(("Markdown", source.name))
     target.write_text(page(title, html, links), encoding="utf8", newline="\n")
 

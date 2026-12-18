@@ -2,7 +2,7 @@
 
 # nhp · 非线性振动的谐波平衡求解器
 
-**Nonlinear Harmonic Balance in PyTorch**　[English](README.en.md) · [更新日志](CHANGELOG.md) · [四本入门教程](demo/tutorials/README.md) · [14 本基础算例](demo/basics/README.md) · [叶冠摩擦与 CPU/GPU 实测](research/benchmarks/README.md) · [算例解析](docs/showcase.md) · [图解入门](docs/README.md) · [八个数值实验](docs/notebooks/README.md) · [Petrov 论文复算](examples/README.md) · [研究实验](research/README.md)
+**Nonlinear Harmonic Balance in PyTorch**　[English](README.en.md) · [更新日志](CHANGELOG.md) · [四本入门教程](demo/tutorials/README.md) · [14 本基础算例](demo/basics/README.md) · [叶冠摩擦与 CPU/GPU 实测](research/benchmarks/README.md) · [算例解析](docs/showcase.md) · [图解入门](docs/README.md) · [八个数值实验](docs/methods/README.md) · [论文逐图对照](papers/README.md) · [探索中的算例](research/README.md)
 
 **同一套方程，70 Hz 和 80 Hz 都有三个周期解。为什么沿主支扫频，在 70 Hz 只能找到一个？**
 
@@ -16,13 +16,13 @@
 
 `CubicSearch` 把单个立方弹簧的基波方程凝聚为一元三次方程，逐一核对主支遗漏的根，再从遗漏解出发延拓。独立符号消元确认本例单谐波模型在正频率上共有四个折点。
 
-升到十阶，孤立环在 **63.6541–73.6937 Hz**。独立的多起点计算也找到了 70 Hz 的三个解。高阶仍可能有额外分支。[算法实验与实算图](docs/notebooks/08_cubic_isola.ipynb) · [算例 Notebook](demo/04_cubic_isola.ipynb) · [算例代码](demo/cubic_isola.py) · [原文图 6–10、NACLab 与两种搜索路线](docs/cubic_isola.md)
+升到十阶，孤立环在 **63.6541–73.6937 Hz**。独立的多起点计算也找到了 70 Hz 的三个解。高阶仍可能有额外分支。[算法实验与实算图](docs/methods/08_cubic_isola.ipynb) · [算例 Notebook](demo/04_cubic_isola.ipynb) · [算例代码](demo/cubic_isola.py) · [原文图 5–10 与表 2](papers/2022_cubic_isola/README.md) · [NACLab 与两种搜索路线](docs/cubic_isola.md)
 
 ## 02　摩擦、接触与分离，为什么切向有两个峰？
 
 ![单个质量的切法向运动、单边预压弹簧和 Jenkins 摩擦滑块](docs/figures/contact_model.png)
 
-[Petrov 与 Ewins（2003）图 8](examples/2003_friction_interface/README.md)的两个方向受同相激励。采用预载补偿，法向压力 $N$ 决定切向摩擦上限。粘着时滑块位置 $z$ 保持不变，滑移时 $T=\pm\mu N$，分离时 $T=N=0$。
+[Petrov 与 Ewins（2003）图 8](papers/2003_friction_interface/README.md)的两个方向受同相激励。采用预载补偿，法向压力 $N$ 决定切向摩擦上限。粘着时滑块位置 $z$ 保持不变，滑移时 $T=\pm\mu N$，分离时 $T=N=0$。
 
 $$
 \begin{aligned}
@@ -140,7 +140,7 @@ $$
 
 ![接触区间移动，一阶导数的采样阶梯，以及事件积分和固定采样在曲率上的差异](docs/figures/event_derivatives.png)
 
-[运行闭式对照实验](docs/notebooks/07_event_derivatives.ipynb) · [摩擦的自动微分实现](nhp/forces/auto/friction.py) · [摩擦的手推实现](nhp/forces/analytic/friction.py) · [事件根与计算图的推导](docs/derivatives.md)
+[运行闭式对照实验](docs/methods/07_event_derivatives.ipynb) · [摩擦的自动微分实现](nhp/forces/auto/friction.py) · [摩擦的手推实现](nhp/forces/analytic/friction.py) · [事件根与计算图的推导](docs/derivatives.md)
 
 ## 手动微分与自动微分，怎样选？
 
@@ -164,16 +164,16 @@ $$
 
 ![五档激振幅值下的基频与二次谐波频响、受迫共振峰轨迹和反向滑移尖峰](docs/figures/response_atlas.png)
 
-**读图**　纵轴采用对数刻度。实线是五档激振幅值的扫频结果，虚线连接随激励变化的共振峰。右图橙色菱形处，二次谐波在 **3.449725 rad/s** 达到尖峰。此时粘着区里刚出现一段反向滑移，导数从正跳到负。图中 $a=180$ 与 $181$ 之间的虚线断开，因为加密后仍无法确认两峰连续。[图 4 模型与数据](examples/2006_direct_resonance/README.md) · [尖峰诊断](docs/notebooks/06_nonsmooth_resonance.ipynb) · [重绘此图](docs/figures/response_atlas.py)
+**读图**　纵轴采用对数刻度。实线是五档激振幅值的扫频结果，虚线连接随激励变化的共振峰。右图橙色菱形处，二次谐波在 **3.449725 rad/s** 达到尖峰。此时粘着区里刚出现一段反向滑移，导数从正跳到负。图中 $a=180$ 与 $181$ 之间的虚线断开，因为加密后仍无法确认两峰连续。[图 4 模型与数据](papers/2006_direct_resonance/README.md) · [尖峰诊断](docs/methods/06_nonsmooth_resonance.ipynb) · [重绘此图](docs/figures/response_atlas.py)
 
 | 研究问题 | 求解入口 | 可复核的结果 |
 |---|---|---|
-| 大刚度下为什么残差很小，接触力却算错？ | `Gap`、`Friction`、`FrequencySweep` | [刚度 $10^8$ 的间隙](docs/notebooks/01_gap_integration.ipynb)中，1024 点漏掉整段接触，事件法给出平均力 0.295282 |
-| 粘滑与分离怎样改变响应？ | [事件积分](nhp/forces/events.py)、伪弧长延拓 | [接触论文图 2–8](examples/2003_friction_interface/README.md)共 44 条轨迹、16,307 个点，按列明的相位与预载假设，37 个选定读数落在估读容差内 |
-| 改变刚度、间隙或预载时峰值如何变化？ | `ParameterSweep`、`ParameterGrid`、`PeakTrack` | [恒预载摩擦寻优](docs/notebooks/04_resonance.ipynb)得到该模型基频峰的局部最优预载约 410.17 |
-| 导数不连续时怎样追峰？ | `PeakSearch` 双侧复解、局部重扫、参数二分 | [周期分离](examples/2006_direct_resonance/results/fig4_tracking.csv)的 637 个工况中，574 个光滑峰、41 个尖峰候选，22 个窗内未确认 |
-| 设计参数变化会怎样影响响应？ | `Sensitivity`、隐式一阶与二阶导数 | [扰动重算](docs/notebooks/02_sensitivity.ipynb)与[共振峰灵敏度](examples/2009_peak_sensitivity/README.md) |
-| 同一频率下的多条响应支都稳定吗？ | `Stability`、Hill 谱 | [Duffing 同频三解](docs/notebooks/03_stability.ipynb)的中间支失稳，另用时域变分独立核验 |
+| 大刚度下为什么残差很小，接触力却算错？ | `Gap`、`Friction`、`FrequencySweep` | [刚度 $10^8$ 的间隙](docs/methods/01_gap_integration.ipynb)中，1024 点漏掉整段接触，事件法给出平均力 0.295282 |
+| 粘滑与分离怎样改变响应？ | [事件积分](nhp/forces/events.py)、伪弧长延拓 | [接触论文图 2–8](papers/2003_friction_interface/README.md)共 44 条轨迹、16,307 个点，按列明的相位与预载假设，37 个选定读数落在估读容差内 |
+| 改变刚度、间隙或预载时峰值如何变化？ | `ParameterSweep`、`ParameterGrid`、`PeakTrack` | [恒预载摩擦寻优](docs/methods/04_resonance.ipynb)得到该模型基频峰的局部最优预载约 410.17 |
+| 导数不连续时怎样追峰？ | `PeakSearch` 双侧复解、局部重扫、参数二分 | [周期分离](papers/2006_direct_resonance/results/fig4_tracking.csv)的 637 个工况中，574 个光滑峰、41 个尖峰候选，22 个窗内未确认 |
+| 设计参数变化会怎样影响响应？ | `Sensitivity`、隐式一阶与二阶导数 | [扰动重算](docs/methods/02_sensitivity.ipynb)与[共振峰灵敏度](papers/2009_peak_sensitivity/README.md) |
+| 同一频率下的多条响应支都稳定吗？ | `Stability`、Hill 谱 | [Duffing 同频三解](docs/methods/03_stability.ipynb)的中间支失稳，另用时域变分独立核验 |
 | 主支之外还有孤立解吗？ | `CubicSearch`、`Sweep.crossings`、`FrequencySweep.solve_loop` | [四质量立方弹簧](docs/cubic_isola.md)在 70 Hz 的三条轨道与独立多起点核验 |
 | 能否接入已有结构矩阵？ | [nhp.fem](nhp/fem/) | [ANSYS 与 Abaqus 矩阵导入](docs/fem.md)、自由度映射、降阶及教学矩阵对照 |
 
@@ -201,16 +201,16 @@ $$
 
 ## 深入阅读与复现
 
-- **学习算法**　[理论](docs/theory.md) · [求解过程](docs/algorithms.md) · [8 本带输出的 Notebook](docs/notebooks/README.md) · [架构与扩展](docs/architecture.md)
-- **选择问题**　[14 个教学算例](docs/examples.md) · [30 条文献记录](examples/README.md)，其中 9 项部分复算原模型、7 项验证方法、14 项列出缺失输入。
-- **离线阅读**　克隆后用浏览器打开 `docs/guide.html` 和 `examples/index.html`。图、表和公式随仓库提供。论文原文按 DOI 访问。
+- **学习算法**　[理论](docs/theory.md) · [求解过程](docs/algorithms.md) · [8 本带输出的 Notebook](docs/methods/README.md) · [架构与扩展](docs/architecture.md)
+- **选择问题**　[14 个教学算例](docs/examples.md) · [31 条文献记录](papers/README.md)，其中 10 项部分复算原模型、7 项验证方法、14 项列出缺失输入。20 篇另有[八叶盘叶冠替代算例](docs/disk_contact.md)，按原图号列出可比量和模型差别。
+- **离线阅读**　克隆后用浏览器打开 `docs/guide.html` 和 `papers/index.html`。图、表和公式随仓库提供。论文原文按 DOI 访问。
 
 ```bash
 python -m unittest discover -s tests
 python -m demo.compare_derivatives --repeat 11 --no-show
-python -m examples.2006_direct_resonance.separation
-python -m examples.2006_direct_resonance.overlay
+python -m papers.2006_direct_resonance.separation
+python -m papers.2006_direct_resonance.overlay
 python docs/figures/response_atlas.py
 ```
 
-后面三条命令重新求解主页图中的峰轨迹、叠加已有扫频数据并绘图。若要从头重算 2006 年论文的全部低维算例，运行 `python -m examples.2006_direct_resonance.run`。
+后面三条命令重新求解主页图中的峰轨迹、叠加已有扫频数据并绘图。若要从头重算 2006 年论文的全部低维算例，运行 `python -m papers.2006_direct_resonance.run`。

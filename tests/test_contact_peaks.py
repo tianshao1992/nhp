@@ -157,7 +157,7 @@ class ContactPeaks(unittest.TestCase):
 
     def test_balanced_model_and_event_duration(self):
         p = build()
-        reference = import_module("examples.2003_friction_interface.cases").coupled(True)
+        reference = import_module("papers.2003_friction_interface.cases").coupled(True)
         self.assertEqual(p.config, reference.config)
         for field in ("K", "C", "M"):
             torch.testing.assert_close(getattr(p.model, field), getattr(reference.model, field))

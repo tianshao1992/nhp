@@ -1,6 +1,6 @@
 # Demo 教学算例与结果目录
 
-[首页](../README.md) · [论文逐篇复算](../examples/) · [计算实验](notebooks/README.md) · [算法](algorithms.md) · [结果快照](../demo/results/reference/README.md)
+[首页](../README.md) · [论文逐篇复算](../papers/) · [计算实验](methods/README.md) · [算法](algorithms.md) · [结果快照](../demo/results/reference/README.md)
 
 [三个进阶算例](showcase.md)附模型图、公式与可运行的 Notebook。按顺序阅读 [01 摩擦分离与四参数追峰](../demo/01_contact_peaks.ipynb)、[02 三自由度高刚度限位](../demo/02_stiff_stops.ipynb)和 [03 灵敏度与稳定边界](../demo/03_contact_stability.ipynb)。新计算写入本机 `demo/results/`。原有的[转子碰摩](../demo/rub_peaks.py)和[立方振子折点](../demo/branch_stability.py)仍可单独运行。
 
@@ -42,7 +42,7 @@ python -m demo.1_friction_2d --derivatives ad --integration aft --no-show
 
 两个寻峰入口 `1_gap_1d_r` 和 `1_friction_1d_r` 默认输出 `peaks.csv`、`frequency_response.csv` 和 `resonance.png`。`--no-show` 只关闭窗口。需要快速单独计算峰值轨迹时传 `--peaks-only`。
 
-相同参数目录再次运行会更新同名输出。需要保留不同批次时，可用 `--output demo/results/<自定目录>` 指定最终路径。[参考结果](../demo/results/reference/) 与新运行的数据分开。每次运行产生的日志、完整时程和机器相关的批处理报告默认留在本地。论文复算在 `examples/<年份与关键词>/results/` 单独存放。
+相同参数目录再次运行会更新同名输出。需要保留不同批次时，可用 `--output demo/results/<自定目录>` 指定最终路径。[参考结果](../demo/results/reference/) 与新运行的数据分开。每次运行产生的日志、完整时程和机器相关的批处理报告默认留在本地。论文复算在 `papers/<年份与关键词>/results/` 单独存放。
 
 ## 对比解析微分与自动微分
 

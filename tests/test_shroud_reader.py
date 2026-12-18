@@ -5,7 +5,7 @@ import unittest
 from base64 import b64decode
 from pathlib import Path
 
-from examples.shroud.report import ROOT, STUDIES, render
+from papers.comparison import ROOT, STUDIES, comparisons, render
 
 
 class ReaderTests(unittest.TestCase):
@@ -22,15 +22,36 @@ class ReaderTests(unittest.TestCase):
                 paper = (ROOT / study.folder / "README.md").read_text(encoding="utf8")
                 self.assertIn(f"python -m {study.module}", paper)
 
+    def test_independent_entry_points_and_figure_references(self):
+        entries = {path.parent.name for path in ROOT.glob("20*/fem.py")}
+        self.assertEqual(entries, {study.folder for study in STUDIES})
+        self.assertEqual(len(entries), 20)
+        for study in STUDIES:
+            with self.subTest(folder=study.folder):
+                self.assertEqual(study.module, f"papers.{study.folder}.fem")
+                rows = comparisons(study.folder)
+                self.assertEqual({r["image"] for r in rows}, set(study.figures.split()))
+                for row in rows:
+                    for field in ("figure", "observable", "comparison", "limit"):
+                        self.assertTrue(row[field].strip())
+                    if row["figure"] != "独立检验":
+                        self.assertTrue(row["page"], row["figure"])
+                    self.assertTrue(all(int(n) > 0 for n in row["page"].split()))
+
     def test_embedded_figures(self):
         # A fresh clone has no third-party mesh or generated outputs.
-        if not all((ROOT / s.folder / "results/shroud").is_dir() for s in STUDIES):
-            self.skipTest("Generate the independent studies with python -m examples.shroud")
+        if not all((ROOT / s.folder / "results/fem").is_dir() for s in STUDIES):
+            self.skipTest("Generate the independent studies with python -m papers.fem")
         html = render()
         self.assertNotIn("{{", html)
+        self.assertEqual(
+            html.count('class="note"'), sum(len(comparisons(s.folder)) for s in STUDIES)
+        )
+        self.assertNotIn("data:image/jpeg", html)
+        self.assertNotIn("friction_peaks.csv", render([STUDIES[3]]))
         images = html.split('src="data:image/png;base64,')[1:]
         files = [
-            ROOT / s.folder / "results/shroud" / (name + ".png")
+            ROOT / s.folder / "results/fem" / (name + ".png")
             for s in STUDIES
             for name in s.figures.split()
         ]

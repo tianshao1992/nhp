@@ -23,6 +23,6 @@ python -m demo.tutorials 02 04
 
 ## 下一步练习
 
-- 固定第 02 课的位移波形，改变采样点数或相位偏移，观察漏检与过估。参阅[积分误差实验](../../docs/notebooks/01_gap_integration.ipynb)。
-- 用第 03 课的系数检查滑移方向和摩擦功，再看[分段积分与切线](../../docs/notebooks/05_friction_events.ipynb)。
-- 改变第 04 课的弧长步长，比较扫频最大值和校正峰频。遇到导数不连续的峰，参阅[非光滑共振](../../docs/notebooks/06_nonsmooth_resonance.ipynb)。
+- 固定第 02 课的位移波形，改变采样点数或相位偏移，观察漏检与过估。参阅[积分误差实验](../../docs/methods/01_gap_integration.ipynb)。
+- 用第 03 课的系数检查滑移方向和摩擦功，再看[分段积分与切线](../../docs/methods/05_friction_events.ipynb)。
+- 改变第 04 课的弧长步长，比较扫频最大值和校正峰频。遇到导数不连续的峰，参阅[非光滑共振](../../docs/methods/06_nonsmooth_resonance.ipynb)。

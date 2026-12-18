@@ -20,7 +20,8 @@ Thumbs.db
 
 # Existing tracked baselines stay readable. Do not add generated files or new datasets.
 /demo/results/
-/examples/*/results/
+/papers/*/results/
+/papers/results/
 /research/*/results/
 *.mat
 
@@ -36,4 +37,4 @@ README.html
 /research/full_annulus/td45.html
 
 # Local reference manager crosswalk
-/examples/catalog.zotero.local.csv
+/papers/catalog.zotero.local.csv

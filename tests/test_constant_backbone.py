@@ -6,9 +6,9 @@ from math import sqrt
 
 import numpy as np
 
-from examples.peak_support import damper, waveform
+from papers.peak_support import damper, waveform
 
-constant = import_module("examples.2006_direct_resonance.constant")
+constant = import_module("papers.2006_direct_resonance.constant")
 
 
 class ConstantLoadBackbone(unittest.TestCase):

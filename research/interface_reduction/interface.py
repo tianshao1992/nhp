@@ -8,7 +8,7 @@ import numpy as np
 from scipy.linalg import lu_factor, lu_solve
 from scipy.optimize import brentq
 
-chain = import_module("examples.2010_reduced_frf.run")
+chain = import_module("papers.2010_reduced_frf.run")
 COMPLIANCE = np.diag([1e-8, 1e-7])  # 两根弹簧的 1/k，单位 m/N
 
 

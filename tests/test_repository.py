@@ -28,12 +28,13 @@ class LayoutTests(unittest.TestCase):
         self.assertEqual(pickle.loads(pickle.dumps(SolverError(info))).info, info)
 
     def test_catalog_links_and_executed_outputs(self):
-        root = ROOT / "examples"
+        root = ROOT / "papers"
         with (root / "catalog.csv").open(encoding="utf-8-sig", newline="") as stream:
             rows = list(csv.DictReader(stream))
         for field in ("key", "folder"):
             self.assertEqual(len({r[field] for r in rows}), len(rows))
-        self.assertGreaterEqual(len(rows), 30)
+        self.assertIn("2022_cubic_isola", {r["folder"] for r in rows})
+        self.assertGreaterEqual(len(rows), 31)
         for row in rows:
             with self.subTest(case=row["folder"]):
                 case = root / row["folder"]
@@ -43,6 +44,14 @@ class LayoutTests(unittest.TestCase):
                 self.assertTrue((case / "run.py").is_file())
                 book = json.loads((case / "notebook.ipynb").read_text(encoding="utf8"))
                 cells = [c for c in book["cells"] if c["cell_type"] == "code"]
+                self.assertTrue(cells)
+                if row["folder"] == "2022_cubic_isola":
+                    # Self-contained notebooks regenerate local results, including both plots.
+                    for cell in cells:
+                        self.assertIsNone(cell["execution_count"])
+                        self.assertEqual(cell["outputs"], [])
+                        compile("".join(cell["source"]), str(case), "exec")
+                    continue
                 self.assertTrue(all(c["execution_count"] for c in cells))
                 outputs = [out for c in cells for out in c["outputs"]]
                 self.assertFalse(any(o["output_type"] == "error" for o in outputs))

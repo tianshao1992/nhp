@@ -17,13 +17,13 @@ CHAPTERS = [
     ("showcase", "三个进阶算例", DOCS / "showcase.md"),
     ("wide", "宽域寻峰与双分离", DOCS / "contact_wide.md"),
     ("isola", "立方弹簧的孤立环", DOCS / "cubic_isola.md"),
-    ("intro", "阅读与运行", DOCS / "notebooks/README.md"),
+    ("intro", "阅读与运行", DOCS / "methods/README.md"),
     ("theory", "谐波平衡理论", DOCS / "theory.md"),
     ("algorithms", "求解器逐步解读", DOCS / "algorithms.md"),
     ("precision", "手推与自动微分", DOCS / "derivatives.md"),
     ("harmonic", "配点与自适应增阶", DOCS / "harmonic.md"),
 ]
-for book in sorted((DOCS / "notebooks").glob("*.ipynb")):
+for book in sorted((DOCS / "methods").glob("*.ipynb")):
     first = json.loads(book.read_text(encoding="utf8"))["cells"][0]
     title = "".join(first["source"]).splitlines()[0].lstrip("# ")
     CHAPTERS.append(("lab" + book.stem[:2], title, book))
@@ -152,7 +152,7 @@ def build():
         f"""<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
     <title>nhp · 谐波平衡计算实验</title><style>{CSS}</style></head><body>
     <aside><a href="#start"><img alt="nhp" style="width:145px;margin:0 10px 10px" src="{logo}"></a><nav>{nav}</nav>
-    <button id="toggle">折叠实验代码</button><p><a href="../examples/index.html">论文复算 ↗</a></p></aside><main>"""
+    <button id="toggle">折叠实验代码</button><p><a href="../papers/index.html">论文复算 ↗</a></p></aside><main>"""
     ]
     for key, label, p in CHAPTERS:
         content = chapter(p)

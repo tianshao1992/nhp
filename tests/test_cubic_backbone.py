@@ -5,9 +5,9 @@ from importlib import import_module
 
 import numpy as np
 
-from examples.peak_support import cubic_orbit, cubic_peak, peak_sensitivity
+from papers.peak_support import cubic_orbit, cubic_peak, peak_sensitivity
 
-cubic = import_module("examples.2006_direct_resonance.cubic")
+cubic = import_module("papers.2006_direct_resonance.cubic")
 
 
 class CubicBackbone(unittest.TestCase):

@@ -5,8 +5,8 @@ from importlib.util import find_spec
 
 import numpy as np
 
-from examples.shroud.geometry import MESH
-from examples.shroud.mistuning import DIRECTION, Ring, compare, spatial
+from papers.geometry import MESH
+from papers.mistuning import DIRECTION, Ring, compare, spatial
 
 
 class MistuningTests(unittest.TestCase):
