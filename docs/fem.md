@@ -30,6 +30,33 @@ print(fe.to_model().natural_frequencies())  # Hz
 
 两条路径均返回 CPU 上的双精度 SciPy CSR 矩阵。Warp 在 CUDA 上装配并传回有效块，首次调用可能触发编译。装配结果尚未约束，默认 $C=0$。`restrict(free)` 按指定顺序保留零位移约束消元后的自由度。大型问题先在稀疏矩阵上降阶，再调用 `to_model()`。
 
+## 保留接触坐标后再降阶
+
+固定界面 Craig–Bampton 法将自由方程分为保留的物理坐标 $b$ 和内部坐标 $i$。在上面的固支模型中，第一行对应节点 3 的 $x$ 位移，可以把它保留下来施加力和定义间隙。
+
+```python
+from nhp.fem import craig_bampton
+
+V, fixed_hz, stats = craig_bampton(fe, boundary=[0], modes=2, enrich=True)
+model = fe.project(V).to_model()
+print(fixed_hz, stats)
+```
+
+[降阶代码](../nhp/fem/reduction.py)求解
+
+$$
+K_{ii}\Psi=-K_{ib},\qquad K_{ii}\Phi=M_{ii}\Phi\Lambda,
+\qquad V_0=\begin{bmatrix}I&0\\\Psi&\Phi\end{bmatrix}.
+$$
+
+$V$ 的物理行序与原矩阵相同，前几列按 `boundary` 的输入顺序排列。`fixed_hz` 是固定界面内部模态频率。求降阶系统固有频率用 `model.natural_frequencies()`。一般外力与接触映射分别变为 $V^T f$ 与 $B V$。
+
+启用 `enrich=True` 时，用相同的刚度分解求 $K_{ii}R=M_{ib}+M_{ii}\Psi$，即内部动态约束关于 $\omega^2$ 的一阶修正。各列先按质量范数缩放，再去掉与 $\Phi$ 重复的方向，避免弱耦合界面被较强列掩盖。返回的 `stats` 含分阶段耗时和各组方程最差列的相对残差。
+
+- 内部 $M_{ii},K_{ii}$ 应实对称正定。代码检查对称性、所求特征值和残差，无法据此证明整个矩阵正定。
+- 多求一阶来检查截断处的间隔。当相邻特征值的相对间隔不超过 $10^{-8}$ 时会报错，应调整 `modes` 以保留整组模态。完整重根内的振型可以旋转，复核时比较物理测点响应。
+- 默认使用 CPU SuperLU。CUDA 13 环境可安装 `python -m pip install -e ".[cuda]"` 并传入 `cuda=True`，将稀疏逆作用交给 cuDSS。ARPACK 迭代、矩阵投影仍用 CPU。GPU 装配与 GPU 求解可独立选择。
+
 ## 从已有矩阵开始
 
 **先核对物理自由度，再比较响应。** 两组教学文件描述同一个系统，方程顺序相反。ANSYS 格式按 $(41,\mathrm{UX}),(7,\mathrm{UY})$ 排列，Abaqus 格式读入后按 $(7,2),(41,1)$ 排列。以下结果来自构造矩阵的实算，尚未用商业软件工程文件验证。
