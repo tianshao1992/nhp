@@ -100,6 +100,8 @@ def locate(hb, path, dof=0):
 
 def peak_derivative(hb, hz, q, name):
     """驻点的总导数 / [R, g]_(q,ω) z_p = −[R, g]_p, output Hz and single-blade µm."""
+    if hb.model.eo % 8 != 4:
+        raise ValueError("half the axial jump gives the blade mean only for EO4 modulo eight")
     value = hb.scalar(getattr(hb.fn, name))
     residual, derivative = hb.peak_equilibrium(
         q, hb.scalar(tau * hz), (name, value), 0, True, vary_parameter=True

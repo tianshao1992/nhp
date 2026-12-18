@@ -77,6 +77,7 @@ class Joint:
     def __init__(self, harmonics, eo, count, drive, corrected=True):
         if not 1 <= count <= 48 or harmonics < 1:
             raise ValueError("require 1..48 modes and a positive harmonic order")
+        self.eo = eo
         self.h = np.arange(harmonics + 1)
         blocks = [modes(h * eo % 8) for h in self.h]
         self.lam = np.array([m.values[:count] for m in blocks])
@@ -113,6 +114,8 @@ class Joint:
     def _blocks(self, omega):
         # G A = I, G b = g. Differentiate each product twice before converting to real pairs.
         g, dg, d2g = self.transfer(omega)
+        if np.any(np.linalg.matrix_rank(g[:, :, :2]) < 2):
+            raise ValueError("rank-deficient joint flexibility, add modes or static correction")
         a = np.linalg.inv(g[:, :, :2])
         da = -a @ dg[:, :, :2] @ a
         d2a = -a @ (d2g[:, :, :2] @ a + 2 * dg[:, :, :2] @ da)
