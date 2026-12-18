@@ -84,7 +84,7 @@ $$
 | 位置 | 职责 | 边界 |
 | --- | --- | --- |
 | [nhp](../nhp/) 和 [nhp.forces](../nhp/forces/) | 物理矩阵、外载、力投影、平衡方程、延拓和后处理 | 不指定某篇论文的载荷、初值和测点 |
-| [nhp.fem](../nhp/fem/) | 从 ANSYS、Abaqus 交换文件读取稀疏矩阵及自由度，按需投影后转成 `Model` | 构造的教学输入在 [nhp/models/fem](../nhp/models/fem/)，不含商业软件求解器 |
+| [nhp.fem](../nhp/fem/) | [ANSYS、Abaqus 读入与 T4 装配](fem.md)，用 Craig–Bampton 保留物理坐标，再投影成 `Model` | 构造的教学输入在 [nhp/models/fem](../nhp/models/fem/)，不含商业软件求解器 |
 | [nhp.models](../nhp/models/) | 复用叶片、转子、三自由度结构与追峰工况 | 具体拓扑、坐标变换和量纲留在建模层 |
 | [nhp.tools](../nhp/tools/) | 参数解析、计时、结果保存、绘图与批量对照 | 图形和文件写入在求解循环之外 |
 | [demo](../demo/) | 演示如何组合库接口 | 默认存入 `demo/results/<脚本名>/<ad或analytic>/`，可选积分的入口再按 `event`、`aft` 区分 |

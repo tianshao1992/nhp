@@ -137,9 +137,11 @@ Newton iteration counts matched in every pair. The analytic path was faster for 
 
 [Summary](demo/results/reference/derivatives/summary.csv) · [Individual measurements](demo/results/reference/derivatives/timings.csv) · [Comparison plot](demo/results/reference/derivatives/comparison.png)
 
-## Planned blade finite element study
+## From a finite element mesh to a bladed disc
 
-The [matrix interface](docs/fem.md) reads ANSYS and Abaqus exports. A [lumped blade model](demo/1_blade_lumped.py) is available. The [development plan](docs/fem_plan.md) starts with a single interface pair, checks the linear working point and preserves contact coordinates through Craig–Bampton reduction. Full blade validation requires engineering matrices and interface data. All four examples above use low-dimensional models.
+The [FE interface](docs/fem.md) reads ANSYS and Abaqus matrices or assembles the same T4 mesh with scikit-fem or Warp. The [18-sector benchmark](docs/rotor_fem.md) reduces 60,912 equations to 90 coordinates, including 36 physical interface displacements. At 140 Hz the linear port error falls from 4.61% to 3.16e-6 after inertial enrichment. The friction links are synthetic. [Engineering validation](docs/fem_plan.md) still requires shroud geometry and preload data.
+
+Run `python -m demo.harmonic_methods` to compare [time collocation, aliasing and adaptive harmonic refinement](docs/harmonic.md) on a cubic oscillator and examine event integration for a unilateral stop.
 
 ## Petrov studies and related implementations
 
