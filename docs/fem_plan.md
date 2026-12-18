@@ -2,7 +2,7 @@
 
 [现有矩阵接口](fem.md) · [求解流程](architecture.md) · [摩擦分离基准](../demo/contact_peaks.py) · [参考频响降阶](../examples/2010_reduced_frf/README.md)
 
-**第一步保留接触面的物理运动，只压缩结构内部自由度。** 先在固定转速、固定接触方向、单切向与单法向下验证一对叶冠接触点。然后扩到共享节点的多接触面、行波激励和变转速。除第 1 节教学试验外，[公开扇区与整盘对照](rotor_fem.md)已完成双后端四面体装配、降阶和人为摩擦连接试算。尚未用工程叶盘文件核验，也未复现 [Petrov 2006 图 8–10](../examples/2006_direct_resonance/README.md)。
+**第一步保留接触面的物理运动，只压缩结构内部自由度。** 先在固定转速、固定接触方向、单切向与单法向下验证一对叶冠接触点。然后扩到共享节点的多接触面、行波激励和变转速。已完成[十八叶盘扇区与整盘对照](rotor_fem.md)、[八叶盘叶冠摩擦研究](../examples/shroud/README.md)以及[两种网格的三端计时与降阶校核](../research/benchmarks/README.md)。尚未用工程叶盘文件核验，也未复现 [Petrov 2006 图 8–10](../examples/2006_direct_resonance/README.md)。
 
 ```text
 ANSYS / Abaqus 组装矩阵、约束与工作点

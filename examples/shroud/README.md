@@ -20,9 +20,13 @@ python -m examples.shroud --download
 - `python -m examples.shroud --report` 读取已有各篇结果刷新图册，无需网格、Pandoc 或联网。缺图或缺表会明确报错。
 - `python -m unittest discover -s tests -p "test_shroud*.py"` 运行回归检查。未缓存网格的机器会跳过需要它的测试。
 
+### 同一模型的 CPU 和 GPU 对照
+
+[有限元与摩擦计时](../../research/benchmarks/README.md)比较 scikit-fem、Warp CPU 和 Warp CUDA。可在下方 `problem(...)` 中加入 `backend="warp", device="cpu"` 或 `backend="warp", device="cuda:0"`。这两个参数只影响 H8 装配，`derivatives` 独立选择接触导数。运行 `python -m research.shroud.benchmark --warp` 可比较三个预压、两种谐波阶数下的时间、Fourier 系数、接触状态及能量收支。
+
 ### 模型及量纲
 
-使用 [NDCSI4-2018 的 case 1](https://github.com/jenovencio/NDCSI4-2018/tree/cfa8da853e86cf47ac55d5d4d34b5b9080eb1c02/cases/case_1)。[输入模块](../../research/shroud/mesh.py) 校验固定版本的 SHA-256，仅解析数值块。内孔固支，盘体周期切面连续，相邻叶冠允许分离、粘着和滑动。每扇区 572 节点、303 个八节点六面体。由 [scikit-fem 组装](../../research/shroud/run.py) 一致质量和线弹性刚度，$E=210$ GPa，$\nu=0.3$，$\rho=7860$ kg/m³。相邻扇区旋转 45° 后逐点配对，叶冠面约 25 mm²，9 个四边形向 16 个节点分摊面积。
+使用 [NDCSI4-2018 的 case 1](https://github.com/jenovencio/NDCSI4-2018/tree/cfa8da853e86cf47ac55d5d4d34b5b9080eb1c02/cases/case_1)。[输入模块](../../nhp/models/ndcsi4.py) 校验固定版本的 SHA-256，仅解析数值块。内孔固支，盘体周期切面连续，相邻叶冠允许分离、粘着和滑动。每扇区 572 节点、303 个八节点六面体。默认由 [scikit-fem 组装](../../nhp/fem/assembly.py) 一致质量和线弹性刚度，$E=210$ GPa，$\nu=0.3$，$\rho=7860$ kg/m³。相邻扇区旋转 45° 后逐点配对，叶冠面约 25 mm²，9 个四边形向 16 个节点分摊面积。
 
 | 量 | 主模型设置 | 含义 |
 |---|---|---|

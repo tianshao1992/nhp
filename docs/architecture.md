@@ -2,6 +2,18 @@
 
 [首页](../README.md) · [完整算例](../demo/workflow.py) · [算法](algorithms.md) · [Petrov 论文导读](petrov.md) · [开源实现](implementations.md)
 
+## 从哪里开始
+
+| 目录 | 适合放什么 | 入口 |
+|---|---|---|
+| `nhp` | 共享方程、力元、求解器和矩阵操作 | [Petrov 接触模型](../nhp/models/petrov.py)、[分段打靶](../nhp/shooting.py)、[周期约束](../nhp/fem/cyclic.py)、[双切向摩擦](../nhp/forces/jenkins.py) |
+| `demo` | 可逐格修改参数、检查平衡残差的教学算例 | [入门和进阶](../demo/README.md) |
+| `examples` | 按论文整理输入、图号和复算范围 | [文献索引](../examples/README.md)、[同一叶冠上的定性对比](../examples/shroud/README.md) |
+| `research` | 按问题选择工况、参考解和验证指标 | [装配、降阶和摩擦耗时](../research/benchmarks/README.md) |
+| `docs` | 解释公式、近似条件、求解步骤和误差 | [数值实验](notebooks/README.md) |
+
+以叶冠为例，网格的材料、配对和面积权重定义在 [ndcsi4.py](../nhp/models/ndcsi4.py)。通用单元装配放在 [fem](../nhp/fem/)，不依赖特定论文。论文算例定义激励、预载、观测量和验证频点。研究计时直接调用同一个[接头模型](../examples/shroud/model.py)，更换装配后端时分别缓存矩阵和模态。原始网格可以共用，每个实验在自己的 `results/` 中输出。
+
 ## 摩擦与接触扩展
 
 [两自由度接触稳定性](../nhp/contact_stability.py)从事件积分的分段结果重建粘滑、分离时长和导数。`contact_modes(problem, omega, q)` 接受扫频点，返回切向和法向的 Floquet 指数及参数导数、响应导数和状态序列。只适用于对角结构矩阵、单向法切耦合、每周期有记忆重置的 Jenkins 元件。与[通用 Hill 接口](../nhp/stability.py)分开，详见[三支验证](../demo/03_contact_stability.ipynb)和[叶盘扩展计划](fem_plan.md)。

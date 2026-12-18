@@ -2,7 +2,17 @@
 
 [主页](../README.md) · [设计](architecture.md) · [输入文件](../nhp/models/fem/) · [回归测试](../tests/test_fem.py)
 
-## 从四面体网格开始
+## 四面体与六面体的统一装配
+
+`assemble_t4` 和 `assemble_h8` 均接受从零开始的节点编号。H8 采用 Abaqus C3D8 的局部节点顺序和八点 Gauss 积分，代码检查每个积分点的 Jacobian 行列式。输入保持原网格，调用时可以切换装配后端。
+
+| 装配 | 关键字 |
+|---|---|
+| scikit-fem CPU | `backend="skfem"`，默认 |
+| Warp CPU | `backend="warp", device="cpu"` |
+| Warp GPU | `backend="warp", device="cuda:0"` |
+
+[同网格的速度、矩阵和响应误差](../research/benchmarks/README.md)包含八叶盘 H8、十八叶盘 T4、固定界面降阶和接头摩擦计算。
 
 只做 CPU 计算时安装 `python -m pip install -e ".[fem]"`。对照 NVIDIA GPU 时安装 `python -m pip install -e ".[fem,warp]"`。直接读取 ANSYS 或 Abaqus 导出的矩阵不需要以上可选库。
 
@@ -28,7 +38,7 @@ fe = solid.restrict(np.arange(9, 15))      # 节点 0、1、2 固支
 print(fe.to_model().natural_frequencies())  # Hz
 ```
 
-两条路径均返回 CPU 上的双精度 SciPy CSR 矩阵。Warp 在 CUDA 上装配并传回有效块，首次调用可能触发编译。装配结果尚未约束，默认 $C=0$。`restrict(free)` 按指定顺序保留零位移约束消元后的自由度。大型问题先在稀疏矩阵上降阶，再调用 `to_model()`。
+两条路径均返回 CPU 上的双精度 SciPy CSR 矩阵。Warp 可在 CPU 或 CUDA 上装配。使用 CUDA 时只传回有效块，首次调用可能触发编译。装配结果尚未约束，默认 $C=0$。`restrict(free)` 按指定顺序保留零位移约束消元后的自由度。大型问题先在稀疏矩阵上降阶，再调用 `to_model()`。
 
 ## 保留接触坐标后再降阶
 
