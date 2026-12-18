@@ -24,7 +24,7 @@ table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}td,t
 @media print{aside,dialog,code,footer{display:none}main{display:block}section{break-before:page}header,header p,header a,header small,th,td{background:white;color:black}}
 </style>
 <main id="top">
-<aside><details open><summary>nhp　/　18 篇论文对照</summary><nav>{{menu}}</nav></details></aside>
+<aside><details open><summary>nhp　/　{{count}} 篇论文对照</summary><nav>{{menu}}</nav></details></aside>
 <div>
 <header>
 <small>非线性谐波平衡　/　NDCSI4-2018　/　EO4</small>
@@ -34,7 +34,7 @@ table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}td,t
 <tbody>{{peaks}}</tbody></table>
 <p>固定每个接头预压 2.276475 N，24 模态、H3。表中每行均在各自的首峰处取值。μ = 5 只用于检查全粘极限。</p>
 <p>内孔固支的静止盘，线弹性各向同性。单扇区轴向激振 1 N，横向 0.4 N，邻片反相。主模型用轴向切向和法向两个相对坐标，摩擦限为 μ max(0, p + kₙ dₙ)，kₙ = 0.22、kₜ = 0.10 N/µm。p &lt; 0 表示初始间隙。单叶轴向基幅取两侧叶冠面加权平均位移的一阶幅值。法向基幅是接头相对量。</p>
-<p>下图均来自独立算例，按论文方法和趋势作定性对照。稳定性结论限于两个模态的交替分离解。图可点击放大，离线可见。CSV 和<a href="../README.md">模型说明</a>使用仓库相对路径。</p>
+<p>下图均来自独立算例，按论文方法和趋势作定性对照。受迫振动稳定性限于两模态交替分离模型。自激情形另用单模态和假设负阻尼。图可点击放大，离线可见。CSV 和<a href="../README.md">模型说明</a>使用仓库相对路径。</p>
 </header>
 {{sections}}
 </div>

@@ -91,6 +91,16 @@ print(peak_derivative(hb, f, q, "n0"))
 
 [稳定性](stability.py) 另取开口 EO4 前两个模态，保留两个相反接头的独立摩擦历史。对称的交替分离轨道可用分离角作参数。法向分段传递，切向周期打靶。周期映射的六个乘子来自法向和切向两个对角块，谱半径小于 1 表示该子空间内渐近稳定。每周期每个接头分离一次是这里的轨道假设。两模态的折叠边界不能套到 24 模态、16 点或所有节径扰动上。
 
+### 自激振动的单独对照
+
+[2014 极限环算例](../2014_flutter_sensitivity/shroud.py) 去掉周期外力，只保留第一轴向开口模态和恒法载摩擦。设净负阻尼比 $\gamma=\zeta_a-\zeta_s>0$。若接头相对位移为 $x=A\cos\omega t$，每周期供能与宏滑耗能满足
+
+$$
+2\pi\gamma M\omega_0\omega A^2=4\mu p[A-\mu p/k_t]_+.
+$$
+
+用切向力余弦分量修正频率，联立功平衡求两条极限环。对照独立的粘着和滑移分段时域解，并在峰值截面扰动检查稳定性。$\gamma$ 是假设参数，未用气动数据标定。这里的 $A$ 是相对位移的一阶幅值。
+
 ## 如何读结果
 
 | 条件 | 计算结果 | 判断范围 |
@@ -109,12 +119,14 @@ print(peak_derivative(hb, f, q, "n0"))
 - [2006　频响曲线和受迫共振峰轨迹](../2006_direct_resonance/README.md)
 - [2011　联合改变摩擦系数和预压，检验最优点收敛](../2011_multiparametric_peaks/README.md)
 - [2011　外力输入如何分配到结构阻尼和摩擦](../2011_flutter_energy/README.md)
+- [2014　取消外力，检查摩擦能否限制自激振幅](../2014_flutter_sensitivity/README.md)
 - [2005　哪个参数最影响定频振幅](../2005_response_sensitivity/README.md)
 - [2008　让峰频随参数移动，再求峰值导数](../2008_peak_sensitivity/README.md)
 - [2009　间隙、过盈与同频三解](../2009_peak_sensitivity/README.md)
 - [2016　三条周期解的稳定性与独立打靶验证](../2016_periodic_stability/README.md)
 - [2017　接近折叠时，稳定指标怎样变化](../2017_stability_sensitivity/README.md)
 - [2018　追踪频率与预压平面上的失稳边界](../2018_instability_boundary/README.md)
+- [2001　穷举四高四低的叶冠预压排列](../2001_worst_mistuning/README.md)
 - [2004　给八个接头不同的预压](../2004_mistuned_contacts/README.md)
 - [2017　从一个接头的扰动到八片叶片的响应](../2017_mistuning_sensitivity/README.md)
 - [2007　分离附近，线性误差传播还可靠吗](../2007_stochastic_response/README.md)

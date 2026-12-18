@@ -36,6 +36,7 @@ STUDIES = (
     Study("2006_direct_resonance", "backbone", "backbone sweeps"),
     Study("2011_multiparametric_peaks", "optimum refinement", "optimum grid refinement"),
     Study("2011_flutter_energy", "energy", "energy"),
+    Study("2014_flutter_sensitivity", "flutter", "flutter sensitivity work"),
     Study("2005_response_sensitivity", "sensitivity", "sensitivity"),
     Study("2008_peak_sensitivity", "peak_derivatives", "peak_derivatives"),
     Study("2009_peak_sensitivity", "branches", "branches crossings"),
@@ -48,6 +49,7 @@ STUDIES = (
         "2017_stability_sensitivity", "sensitivity", "sensitivity", "2016_periodic_stability.shroud"
     ),
     Study("2018_instability_boundary", "boundary", "boundary", "2016_periodic_stability.shroud"),
+    Study("2001_worst_mistuning", "worst", "worst worst_blades"),
     Study("2004_mistuned_contacts", "mistuning", "mistuning", "shroud.mistuning"),
     Study("2017_mistuning_sensitivity", "sensitivity", "sensitivity", "shroud.mistuning"),
     Study("2007_stochastic_response", "stochastic", "stochastic quadrature preload"),
@@ -94,6 +96,7 @@ def render(studies=STUDIES):
         for r in csv.DictReader(stream):
             row = [float(r[key]) for key in ("mu", "Hz", "axial_um", "loss_uJ")]
             cells.append("<tr>" + "".join(f"<td>{x:.2f}</td>" for x in row) + "</tr>")
+    page = page.replace("{{count}}", str(len(studies)))
     page = page.replace("{{peaks}}", "".join(cells))
     return page.replace("{{menu}}", "\n".join(menu)).replace("{{sections}}", "\n".join(sections))
 
