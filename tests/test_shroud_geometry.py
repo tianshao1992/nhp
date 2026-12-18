@@ -9,25 +9,33 @@ from unittest.mock import patch
 import numpy as np
 
 from examples.shroud import geometry
-from research.shroud.mesh import INPUTS, OUT
-from research.shroud.run import ROT, connections
-
-MESH = OUT / Path(INPUTS[8][0]).name
+from examples.shroud.geometry import MESH
+from nhp.models.ndcsi4 import ROT, connections, simple
+from nhp.models.ndcsi4 import patch as face_patch
 
 
 class FaceTests(unittest.TestCase):
+    def test_invalid_cached_mesh_is_rejected_without_overwrite(self):
+        with TemporaryDirectory() as folder, patch("nhp.models.ndcsi4.urlopen") as fetch:
+            path = Path(folder) / MESH.name
+            path.write_bytes(b"other mesh")
+            with self.assertRaisesRegex(ValueError, "Unexpected version"):
+                simple(folder, download=True)
+            fetch.assert_not_called()
+            self.assertEqual(path.read_bytes(), b"other mesh")
+
     def test_nonuniform_nodal_areas_follow_contact_order(self):
         # 不等距 3 × 3 面片 / Nine rectangles with widths 1, 2, 3 and heights 2, 3, 4.
         x = np.array([[r, z, h] for h in [0, 1] for z in [0, 2, 5, 9] for r in [0, 1, 3, 6]])
         origin = np.array([0, 1, 2, 4, 5, 6, 8, 9, 10])
         cells = origin[:, None] + [0, 1, 5, 4, 16, 17, 21, 20]
         side = np.random.default_rng(12).permutation(16)
-        _, nodal = geometry._patch(x, cells, side)
+        _, nodal = face_patch(x, cells, side)
         expected = np.outer([1, 2.5, 3.5, 2], [0.5, 1.5, 2.5, 1.5])
         np.testing.assert_allclose(nodal, expected.ravel()[side])
         self.assertAlmostEqual(nodal.sum(), 54)
         with self.assertRaises(ValueError):
-            geometry._patch(x, cells[:-1], side)
+            face_patch(x, cells[:-1], side)
 
 
 @unittest.skipUnless(

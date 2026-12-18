@@ -5,14 +5,8 @@ import unittest
 import numpy as np
 from scipy import sparse
 
-from research.full_annulus.assembly import (
-    blocks,
-    cyclic,
-    face_weights,
-    interface,
-    ring,
-    tetrahedra,
-)
+from nhp.fem.cyclic import blocks, cyclic, ring
+from research.full_annulus.assembly import face_weights, interface, tetrahedra
 
 
 class AcademicRotorTests(unittest.TestCase):

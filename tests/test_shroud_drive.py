@@ -4,14 +4,12 @@ import unittest
 from importlib import import_module
 from importlib.util import find_spec
 from math import tau
-from pathlib import Path
 
 import numpy as np
 
-from research.shroud.mesh import INPUTS, OUT
+from examples.shroud.geometry import MESH
 
 drive = import_module("examples.2022_contadyn_validation.shroud")
-MESH = OUT / Path(INPUTS[8][0]).name
 
 
 class NormalMinimumTests(unittest.TestCase):

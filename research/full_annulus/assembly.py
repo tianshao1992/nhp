@@ -6,6 +6,9 @@ import numpy as np
 from scipy import sparse
 
 from nhp.fem import FEMatrices
+from nhp.fem.cyclic import blocks, cyclic, ring
+
+__all__ = ["tetrahedra", "face_weights", "interface", "blocks", "cyclic", "ring"]
 
 
 def tetrahedra(x, cells, young, poisson, density):
@@ -82,21 +85,3 @@ def interface(x, cells, fixed, master, slave, angle, *, report=False):
     t0 = sparse.kron(eye[:, free], np.eye(3), format="csr")
     t1 = sparse.kron(eye[:, slave] @ weights[:, free], rot, format="csr")
     return free, t0, t1
-
-
-def blocks(a, t0, t1):
-    """单扇区贡献 / Diagonal and forward blocks of the periodic ring."""
-    return t0.T @ a @ t0 + t1.T @ a @ t1, t0.T @ a @ t1
-
-
-def ring(diag, forward, sectors):
-    """整盘坐标以各扇区局部轴表示 / Sparse annulus in sector-local axes."""
-    shift = sparse.eye(sectors, format="csr")[np.roll(np.arange(sectors), -1)]
-    off = sparse.kron(shift, forward, format="csr")
-    return sparse.kron(sparse.eye(sectors), diag, format="csr") + off + off.T
-
-
-def cyclic(diag, forward, phase):
-    """节径分块 / Hermitian matrix for q_{s+1} = exp(-i phase) q_s."""
-    off = np.exp(-1j * phase) * forward
-    return diag + off + off.conj().T

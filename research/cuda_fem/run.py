@@ -10,9 +10,9 @@ from scipy.sparse.linalg import norm, spsolve
 
 from nhp import HarmonicBalance, HBConfig, NewtonSolver
 from nhp.fem import FEMatrices, assemble_t4, craig_bampton
+from nhp.fem.cyclic import cyclic, ring
 from nhp.models.blade import BladeFriction, blade_load
 from research.full_annulus.academic import DEFAULT, PITCH, SECTORS, make_blocks, read_sector
-from research.full_annulus.assembly import cyclic, ring
 
 MATERIAL = dict(young=210e9, poisson=0.3, density=7800.0)
 OMEGA = tau * 140

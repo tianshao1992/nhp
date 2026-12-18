@@ -3,16 +3,13 @@
 import unittest
 from importlib.util import find_spec
 from math import tau
-from pathlib import Path
 
 import numpy as np
 import torch
 
+from examples.shroud.geometry import MESH
 from examples.shroud.model import Joint, modes, problem
 from examples.shroud.response import amplitude, contact, peak, peak_derivative, slope, solve
-from research.shroud.mesh import INPUTS, OUT
-
-MESH = OUT / Path(INPUTS[8][0]).name
 
 
 @unittest.skipUnless(MESH.is_file() and find_spec("skfem"), "cached H8 mesh and scikit-fem")

@@ -3,15 +3,12 @@
 import unittest
 from importlib import import_module
 from importlib.util import find_spec
-from pathlib import Path
 
 import numpy as np
 
+from examples.shroud.geometry import MESH
 from examples.shroud.model import problem
 from examples.shroud.response import amplitude, contact, peak_derivative, solve
-from research.shroud.mesh import INPUTS, OUT
-
-MESH = OUT / Path(INPUTS[8][0]).name
 
 
 @unittest.skipUnless(MESH.is_file() and find_spec("skfem"), "cached H8 mesh and scikit-fem")

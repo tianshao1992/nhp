@@ -5,8 +5,8 @@ from importlib.util import find_spec
 
 import numpy as np
 
+from examples.shroud.geometry import MESH
 from examples.shroud.mistuning import DIRECTION, Ring, compare, spatial
-from research.shroud.mesh import OUT
 
 
 class MistuningTests(unittest.TestCase):
@@ -42,7 +42,7 @@ class MistuningTests(unittest.TestCase):
             ring.solve(np.zeros(8))
 
     @unittest.skipUnless(
-        find_spec("skfem") and (OUT / "simple_blade_disc.inp").is_file(),
+        find_spec("skfem") and MESH.is_file(),
         "requires scikit-fem and the cached NDCSI4 mesh",
     )
     def test_tuned_sector_and_full_ring(self):

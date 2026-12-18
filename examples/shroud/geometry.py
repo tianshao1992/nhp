@@ -8,25 +8,23 @@ import numpy as np
 from scipy import sparse
 from scipy.sparse.linalg import eigsh
 
-from research.shroud.mesh import simple
-from research.shroud.run import PITCH, ROT, assemble, connections, shroud_map, spectrum, trace
+from nhp.models.ndcsi4 import (
+    FACES,
+    H8,
+    PITCH,
+    ROT,
+    assemble,
+    connections,
+    patch,
+    shroud_map,
+    simple,
+    spectrum,
+    trace,
+)
 
 OUT = Path(__file__).resolve().parents[1] / "2010_reduced_frf/results/shroud"
-FACES = [[0, 1, 2, 3], [4, 5, 6, 7], [0, 1, 5, 4], [1, 2, 6, 5], [2, 3, 7, 6], [3, 0, 4, 7]]
-
-
-def _patch(x, cells, side):
-    """每个平面四边形的面积均分给四角 / Lump the nine original face areas onto 16 nodes."""
-    faces = cells[:, FACES].reshape(-1, 4)
-    faces = faces[np.isin(faces, side).all(axis=1)]
-    if len(faces) != 9 or len(side) != 16:
-        raise ValueError("Expected a 3 by 3 H8 shroud face")
-    a, b, c, d = x[faces].transpose(1, 0, 2)
-    areas = 0.5 * np.linalg.norm(np.cross(c - a, d - b), axis=1)
-    nodal = np.bincount(faces.ravel(), weights=np.repeat(areas / 4, 4), minlength=len(x))
-    if not (np.all(areas > 0) and np.all(nodal[side] > 0)):
-        raise ValueError("Degenerate or incomplete shroud surface")
-    return faces, nodal[side]
+# 共享原始网格缓存 / Only the verified input is shared with the research scripts.
+MESH = Path(__file__).resolve().parents[2] / "research/shroud/results" / Path(H8[0]).name
 
 
 def sector(download=False):
@@ -34,11 +32,11 @@ def sector(download=False):
 
     crown = (LOW, HIGH). weights[i] is the area fraction of pair i on one joint.
     """
-    x, cells, groups = simple(download)
+    x, cells, groups = simple(MESH.parent, download=download)
     disk, crown = connections(x, groups)
     t0, t1 = trace(len(x), groups["DIRICHLET"], [disk])
-    _, low = _patch(x, cells, crown[0])
-    _, high = _patch(x, cells, crown[1])
+    _, low = patch(x, cells, crown[0])
+    _, high = patch(x, cells, crown[1])
     np.testing.assert_allclose(low, high, rtol=1e-6, atol=0)
     return x, cells, groups, assemble(x, cells), t0, t1, crown, high / high.sum()
 
@@ -155,7 +153,7 @@ def _plot(x, cells, high, weights, hz, ring):
 
     # 点面积正比于载荷份额 / Marker area follows the nodal share of a uniform pressure.
     face = fig.add_axes([0.362, 0.237, 0.224, 0.467])
-    quads, nodal = _patch(x, cells, high)
+    quads, nodal = patch(x, cells, high)
     rz = np.column_stack((np.linalg.norm(x[:, :2], axis=1), x[:, 2])) * 1e3
     face.add_collection(PolyCollection(rz[quads], facecolor="#FFF4EC", edgecolor="#CC9B80", lw=1.2))
     face.scatter(*rz[high].T, s=weights * 4200, c=orange, zorder=3)

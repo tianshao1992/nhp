@@ -8,8 +8,8 @@ from pathlib import Path
 import numpy as np
 from scipy.sparse.linalg import splu
 
-from research.blade_contact.jenkins import Law, project
-from research.shroud.run import shroud_map
+from nhp.forces.jenkins import Law, project
+from nhp.models.ndcsi4 import shroud_map
 
 from .model import ALPHA, BETA, geometry
 

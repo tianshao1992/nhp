@@ -13,7 +13,8 @@ import numpy as np
 from scipy.sparse.linalg import eigsh
 from scipy.spatial.distance import cdist
 
-from research.full_annulus.assembly import blocks, cyclic, interface, ring, tetrahedra
+from nhp.fem.cyclic import blocks, cyclic, ring
+from research.full_annulus.assembly import interface, tetrahedra
 
 SECTORS = 18
 PITCH = 2 * np.pi / SECTORS

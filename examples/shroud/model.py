@@ -14,7 +14,7 @@ from scipy.sparse.linalg import eigsh, splu
 
 from nhp import HarmonicBalance, HBConfig
 from nhp.forces import Friction
-from research.shroud.run import PITCH, shroud_map
+from nhp.models.ndcsi4 import PITCH, shroud_map
 
 from .geometry import sector
 

@@ -10,7 +10,7 @@ from scipy.sparse.linalg import splu
 
 from nhp.forces import Friction
 from nhp.forces.analytic.friction import prepare
-from research.shroud.run import PITCH
+from nhp.models.ndcsi4 import PITCH
 
 from .model import ALPHA, BETA, geometry, modes
 

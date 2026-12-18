@@ -6,8 +6,8 @@ from importlib.util import find_spec
 import numpy as np
 
 from examples.shroud.distributed import HarmonicMap, maps, solve
-from research.blade_contact.jenkins import Law
-from research.shroud.mesh import OUT
+from examples.shroud.geometry import MESH
+from nhp.forces.jenkins import Law, project
 
 
 def repeated_ports():
@@ -25,6 +25,19 @@ def repeated_ports():
 
 
 class DistributedTests(unittest.TestCase):
+    def test_two_tangents_share_one_coulomb_radius(self):
+        # Circular elastic path, unit friction radius. The continuous slip
+        # solution leads by acos(1 / radius) and dissipates 2π sqrt(radius²−1).
+        radius = 1.2
+        q = np.zeros((1, 3, 3))
+        q[0, 1, 1] = q[0, 2, 2] = radius
+        force, opening, slip, closure = project(q, Law(1, 1, 1, 1, samples=128, method="chord"))
+        self.assertEqual(opening[0], 0)
+        self.assertTrue(slip[0])
+        self.assertLess(closure[0], 1e-10)
+        work = np.pi * radius * (force[0, 2, 1] - force[0, 1, 2])
+        self.assertAlmostEqual(work, 2 * np.pi * np.sqrt(radius**2 - 1), delta=0.005)
+
     def test_split_preserves_slip_liftoff_and_work(self):
         terms = repeated_ports()
         law = Law(0.22, 0.10, 0.1, 0.30)
@@ -52,7 +65,7 @@ class DistributedTests(unittest.TestCase):
             solve(terms, [1, 1], Law(0.22, 0.10, 100, 0.30))
 
     @unittest.skipUnless(
-        find_spec("skfem") and (OUT / "simple_blade_disc.inp").is_file(),
+        find_spec("skfem") and MESH.is_file(),
         "requires scikit-fem and the cached NDCSI4 mesh",
     )
     def test_eo4_local_separation_and_slip(self):

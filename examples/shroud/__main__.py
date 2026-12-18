@@ -21,10 +21,12 @@ def main():
         for key in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS"):
             os.environ[key] = "1"
         os.environ["MPLBACKEND"] = "Agg"
-        from research.shroud.mesh import simple
+        from nhp.models.ndcsi4 import simple
+
+        from .geometry import MESH
 
         try:
-            simple(download=args.download)
+            simple(MESH.parent, download=args.download)
         except FileNotFoundError as error:
             parser.error(f"{error}. Run with --download to obtain the mesh.")
         runs = dict.fromkeys(s.module for s in STUDIES if not args.paper or args.paper == s.folder)

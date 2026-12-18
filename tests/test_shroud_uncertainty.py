@@ -3,17 +3,15 @@
 import unittest
 from importlib import import_module
 from importlib.util import find_spec
-from pathlib import Path
 
 import numpy as np
 
+from examples.shroud.geometry import MESH
 from examples.shroud.model import problem
 from examples.shroud.response import contact, solve
-from research.shroud.mesh import INPUTS, OUT
 
 stochastic = import_module("examples.2007_stochastic_response.shroud")
 robustness = import_module("examples.2009_response_robustness.shroud")
-MESH = OUT / Path(INPUTS[8][0]).name
 
 
 class QuadratureTests(unittest.TestCase):

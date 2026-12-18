@@ -6,10 +6,10 @@ from importlib.util import find_spec
 
 import numpy as np
 
+from examples.shroud.geometry import MESH
 from examples.shroud.stability import KN, KT, MU, Cycle, at_preload, record
 from nhp.forces import Friction
 from nhp.forces.analytic.friction import prepare
-from research.shroud.mesh import OUT
 
 check = import_module("examples.2016_periodic_stability.shroud")
 
@@ -50,7 +50,7 @@ class ShroudCrosscheckTests(unittest.TestCase):
         self.assertLess(error, np.linalg.norm(high[1] - check.seed(row, 1)[1]) / 50)
 
     @unittest.skipUnless(
-        find_spec("skfem") and (OUT / "simple_blade_disc.inp").is_file(),
+        find_spec("skfem") and MESH.is_file(),
         "requires scikit-fem and the cached NDCSI4 mesh",
     )
     def test_sector_preserves_three_distinct_normal_responses(self):

@@ -7,7 +7,7 @@ from math import tau
 
 import numpy as np
 
-from research.shroud.mesh import OUT
+from examples.shroud.geometry import MESH
 
 lco = import_module("examples.2014_flutter_sensitivity.shroud")
 
@@ -68,7 +68,7 @@ class FlutterTests(unittest.TestCase):
                 lco.balance("large", 0.01, **{field: 0})
 
     @unittest.skipUnless(
-        find_spec("skfem") and (OUT / "simple_blade_disc.inp").is_file(),
+        find_spec("skfem") and MESH.is_file(),
         "requires scikit-fem and the cached NDCSI4 mesh",
     )
     def test_open_h8_modal_input(self):

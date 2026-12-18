@@ -1,22 +1,15 @@
-"""NDCSI4-2018 的指定输入 / Read numerical blocks only, never execute input decks."""
+"""NDCSI4 研究用网格 / H20 archive and 144-sector mesh; cache shared with H8."""
 
-import hashlib
-from io import StringIO
 from pathlib import Path
-from urllib.request import urlopen
 
 import numpy as np
-from scipy.spatial import cKDTree
+
+from nhp.models import ndcsi4
 
 OUT = Path(__file__).parent / "results"
-REVISION = "cfa8da853e86cf47ac55d5d4d34b5b9080eb1c02"
-BASE = f"https://raw.githubusercontent.com/jenovencio/NDCSI4-2018/{REVISION}/"
 REFERENCE = "data/ansys_simple_blade_disc_files/"
 INPUTS = {
-    8: (
-        "cases/case_1/simple_blade_disc.inp",
-        "2c4b7877606e72f0af8eb49cde09d8201196cbebd4e5aeef66f4b824eeb6f132",
-    ),
+    8: ndcsi4.H8,
     144: (
         "cases/case_3/mesh_files/real_sector_course.dat",
         "1a05b140b4847cb575066a6e1b541ee48f7dc66c037f7716efdf30d7783d6a50",
@@ -38,39 +31,11 @@ for j, checksum in enumerate(
 
 
 def source(count, download):
-    """仅下载缺失的输入 / Verify the exact public revision before parsing or caching."""
-    name, sha = INPUTS[count]
-    path = OUT / Path(name).name
-    if download and not path.exists():
-        with urlopen(BASE + name, timeout=60) as response:
-            payload = response.read(9_000_000)
-    else:
-        payload = path.read_bytes()
-    if hashlib.sha256(payload).hexdigest() != sha:
-        raise ValueError(f"Unexpected version of {path.name}")
-    if download and not path.exists():
-        OUT.mkdir(exist_ok=True)
-        with path.open("xb") as out:
-            out.write(payload)
-    return payload.decode("latin1").splitlines()
+    return ndcsi4.read_input(INPUTS[count], OUT, download)
 
 
 def simple(download=False):
-    """8 叶简化模型 / H8 nodes in m. Use faces to identify the two distinct interfaces."""
-    rows = source(8, download)
-    blocks = {}
-    for j, row in enumerate(rows):
-        if row.startswith(("*NODE,", "*ELEMENT,")):
-            end = next(i for i in range(j + 1, len(rows)) if rows[i].startswith("*"))
-            name = row.split("=")[-1].strip()
-            blocks[name] = np.loadtxt(StringIO("\n".join(rows[j + 1 : end])), delimiter=",")
-    coordinates = blocks.pop("All")
-    np.testing.assert_array_equal(coordinates[:, 0], np.arange(1, 573))
-    cells = blocks.pop("SOLID_1_1_SOLID_ELSET")[:, 1:].astype(int) - 1
-    groups = {
-        key.removesuffix("_ELSET"): np.unique(a[:, 1:]).astype(int) - 1 for key, a in blocks.items()
-    }
-    return coordinates[:, 1:], cells, groups
+    return ndcsi4.simple(OUT, download)
 
 
 def apdl(key, download=False):
@@ -95,9 +60,3 @@ def apdl(key, download=False):
     np.testing.assert_array_equal(nodes[:, 0], np.arange(1, count + 1))
     np.testing.assert_array_equal(np.unique(np.vstack(bodies)), np.arange(len(nodes)))
     return nodes[:, 1:], bodies, groups
-
-
-def match(x, low, high, rotation):
-    """几何最近邻，仅供审核 / Check uniqueness and distance before imposing any constraint."""
-    distance, indices = cKDTree(x[high]).query(x[low] @ rotation.T)
-    return high[indices], distance

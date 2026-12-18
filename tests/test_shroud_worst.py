@@ -7,7 +7,7 @@ from itertools import product
 
 import numpy as np
 
-from research.shroud.mesh import OUT
+from examples.shroud.geometry import MESH
 
 case = import_module("examples.2001_worst_mistuning.shroud")
 
@@ -31,7 +31,7 @@ class WorstPreloadTests(unittest.TestCase):
         self.assertEqual(case.leaders(np.ones(8)), "1 2 3 4 5 6 7 8")
 
     @unittest.skipUnless(
-        find_spec("skfem") and (OUT / "simple_blade_disc.inp").is_file(),
+        find_spec("skfem") and MESH.is_file(),
         "requires scikit-fem and the cached NDCSI4 mesh",
     )
     def test_worst_class_and_shifted_phases(self):
