@@ -10,6 +10,7 @@ from nhp.tools.pages import fragment, page
 ROOT = Path(__file__).resolve().parents[1]
 NAV = {
     "首页": "README.md",
+    "更新日志": "CHANGELOG.md",
     "算例": "demo/README.md",
     "数值方法": "docs/README.md",
     "论文": "examples/README.md",
@@ -23,6 +24,8 @@ NAV = {
 def build(root=ROOT):
     root = root.resolve()
     sources = set(root.glob("README*.md"))
+    if (root / "CHANGELOG.md").is_file():
+        sources.add(root / "CHANGELOG.md")
     for folder in ("demo", "docs", "examples", "research"):
         for source in (root / folder).rglob("*.md"):
             if not {"results", ".ipynb_checkpoints"}.intersection(source.relative_to(root).parts):

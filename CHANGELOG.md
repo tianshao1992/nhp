@@ -1,0 +1,113 @@
+# nhp 更新日志 / Changelog
+
+[项目首页](README.md) · [架构与接口](docs/architecture.md) · [教学算例](demo/README.md) · [论文复算](examples/README.md) · [研究实验](research/README.md)
+
+更新按 Git 作者日期倒序排列，每组说明使用影响和复核方法。点击短哈希可查看对应差异。首批记录均使用 `0.2.0`，复现实验请同时保存提交号和求解配置。
+
+<details>
+<summary>旧脚本升级指南 · 求解器分包后的导入路径</summary>
+
+使用 `from nhp import NewtonSolver, FrequencySweep, PeakTrack` 的脚本可以沿用。直接导入旧子模块的脚本请按下表迁移。
+
+| 原路径 | 当前入口 | 适用任务 |
+|---|---|---|
+| `nhp.solver` | [nhp.local](nhp/local/) 中的 `NewtonSolver` 和 `LMSolver` | 在给定频率下校正一个解 |
+| `nhp.solver` 的 `ArcLengthSolver`、`nhp.sweep` | [nhp.continuation](nhp/continuation/) | 扫频、扫参、追踪折返支 |
+| `nhp.cubic_search` | [nhp.discovery](nhp/discovery/) 中的 `CubicSearch` | 寻找主支以外的解 |
+| `nhp.peak_search`、`nhp.resonance` | [nhp.analysis](nhp/analysis/) 中的 `PeakSearch`、`PeakTrack` | 校正和追踪共振峰 |
+| `nhp.sensitivity`、`nhp.stability`、`nhp.contact_stability` | [nhp.analysis](nhp/analysis/) 中的 `SensitivitySolver`、`StabilitySolver`、`contact_modes` | 求导与稳定性判定 |
+
+</details>
+
+<details>
+<summary>智能体读取、漏记检查与离线网页生成</summary>
+
+在仓库根目录运行下列命令。JSON 中每条记录包含 `date`、`topic`、`commit`、`url`、`summary`、`impact`、`verification`。修改数值方法时，写明工况、可核验的变化和仍未覆盖的范围。
+
+~~~bash
+python -m docs.changelog --json
+python -m docs.changelog --check
+python -m docs.build_pages
+~~~
+
+第一条从本文件导出 UTF-8 JSON，无需 Git。第二条用完整 Git 历史核对遗漏、重复和日期，列出可补写的提交链接。第三条生成离线 `CHANGELOG.html`。每次更新代码、算例、测试或文档后，在最前面补记本次提交。仅修改本日志的提交免记，避免循环引用。
+
+</details>
+
+## 2026-12-18 · 求解器拆分与研究目录
+
+**影响** 旧子模块的导入见页首的升级指南。多起点、消根和同伦可以提供新初值，仍需核验原始残差。一个收敛的根无法证明已找全所有解。
+
+**复核** 运行 `python -m unittest discover -s tests -p "test_discovery.py"`，对照[分支判定与迁移说明](docs/architecture.md)和[研究入口](research/README.md)。
+
+- [6d5f068](https://github.com/tianshao1992/nhp/commit/6d5f06851eeb5c5a11ab974aaa3d14eba69d85d5) 中英文首页列出四类求解任务，离线指南增加大刚度、分离解支和界面降阶三项研究。
+- [3a55ded](https://github.com/tianshao1992/nhp/commit/3a55ded4bcb3d2089721961aaf8b3db7ebdda36b) 增加接触分支独立寻根、刚度递增、界面柔度误差研究，以及叶根和整盘数据读取与验证。
+- [52bc968](https://github.com/tianshao1992/nhp/commit/52bc968e6b43c7bfa2273c91e417fe10b1b8acbf) 将局部求解、多解发现、延拓、响应分析分包，加入 Levenberg–Marquardt、消根、同伦与多起点工具，迁移调用方。
+
+## 2026-12-18 · 教学、有限元计时与离线文档
+
+**影响** 叶冠算例可独立选择装配后端和摩擦导数。固定网格扫预压时可复用模态。H8 重复装配的 10.03 倍加速，在包含模态和首次摩擦求解后为 1.46 倍，缓存后单次求解约 22 ms。模态迭代和非线性校正仍在 CPU。
+
+**复核** [计时条件与误差](research/benchmarks/README.md)给出硬件、重复次数和复算命令。运行 `python -m demo.tutorials` 后可在[入门教程](demo/tutorials/README.md)核对数值。
+
+- [65f1377](https://github.com/tianshao1992/nhp/commit/65f1377704ac042ff2f0e0da6061263d72244dfb) 教程网页优先打开已执行的本地版本，Markdown 保留可编辑的 Notebook 链接。
+- [7bddf1d](https://github.com/tianshao1992/nhp/commit/7bddf1dcc444dd59f9484596b64b887efa9c6f49) 分开列出 T4、H8 装配、线性响应、降阶与摩擦计算的耗时，补充三种装配方式的使用说明。
+- [e1931dc](https://github.com/tianshao1992/nhp/commit/e1931dc6d566b258434b01cdf4fd4505f71bc410) 为 Markdown 生成同目录 HTML，公式使用原生 MathML，保护已有独立网页。
+- [70881f0](https://github.com/tianshao1992/nhp/commit/70881f0032f5d6f0f7cac06af22fc39e3858cc30) 叶冠摩擦实验在 2800 Hz 对照三个预压和两个谐波阶数，比较完整系数、接触状态、耗能及回代功差。
+- [809ec4e](https://github.com/tianshao1992/nhp/commit/809ec4e5be1cfb90d5e15b4c281fed5f5e9177f5) 增加立方振子、刚性间隙、摩擦分离和两自由度追峰四本入门教程，运行结果单独保存。
+- [1a97392](https://github.com/tianshao1992/nhp/commit/1a973925eddd6be6c9fdb0eb5e83011d78b79216) 分别计时单元装配、周期约束、受迫响应和 Craig–Bampton 降阶，预热与重复测量分开。
+- [817e898](https://github.com/tianshao1992/nhp/commit/817e898e94c376685ce285573ffd41612d82c188) 复用周期映射、NDCSI4 网格与双切向 Jenkins 接触，论文算例可独立于研究脚本加载。
+- [3b3ce8e](https://github.com/tianshao1992/nhp/commit/3b3ce8e11167b6cc4b8db8bf4fb2d27548f74b3b) 统一 T4 和 C3D8 装配入口，支持 scikit-fem、Warp CPU 和 Warp CUDA，返回双精度主机 CSR。
+- [2ac31ce](https://github.com/tianshao1992/nhp/commit/2ac31cee39fad77b3fb8c34d125f0ba211c391ab) 将 Petrov 振子、打靶分段传递、闭合检验与 CSV 输出集中到 nhp。
+
+## 2026-12-18 · 八叶盘叶冠摩擦与 Petrov 研究
+
+**影响** 同一个公开八叶盘模型可按 20 篇论文的方法作定性对照。单接头、16 点分布接触和两模态打靶采用不同假设，两模态稳定区间只适用于对应子空间。
+
+**复核** [叶冠专题](examples/shroud/README.md)列有模型、量纲和逐篇入口。运行 `python -m unittest discover -s tests -p "test_shroud*.py"`，缺少网格或已生成图册时部分检查会跳过。
+
+- [77e280d](https://github.com/tianshao1992/nhp/commit/77e280da4f1d72e5b46dfa0cd2396b4ccacd8c21) 将专题扩展至 20 篇，在同一本 Notebook 中串联逐篇计算和结果阅读。
+- [a7dbcd1](https://github.com/tianshao1992/nhp/commit/a7dbcd1d5b38621fa2be5c4c345da46e6e742bc9) 用事件打靶检查自主极限环与导数，分开研究负阻尼自激和外力驱动。
+- [2d4d598](https://github.com/tianshao1992/nhp/commit/2d4d5980c9603a8cbfca0b2b0c8fd9ad83f72cd8) 枚举八个接头中四高四低的预载排列，按旋转等价类比较最不利响应。
+- [0daa075](https://github.com/tianshao1992/nhp/commit/0daa075ac8a2b7a5d4138bd1ad6566caf01df867) 首次串联 18 篇方法对照，加入叶冠 Notebook 和可离线阅读的图册。
+- [2903977](https://github.com/tianshao1992/nhp/commit/2903977325eab7278b17fecec8514654ff4b34ec) 每次改变谐波或模态截断后重新寻优，分别评估最小峰高和最优预载的变化。
+- [5ea31e2](https://github.com/tianshao1992/nhp/commit/5ea31e2bfc48ec32269db74358f689df80246e9a) 对比摩擦系数、预压和激励对峰值、折点、灵敏度、耗能与首次分离的影响。
+- [1298960](https://github.com/tianshao1992/nhp/commit/12989605b16686073eab94be1a1968f88b03cc82) 用奇次谐波和 24 模态谐波平衡结果检查交替分离的打靶轨道。
+- [e3fa4ea](https://github.com/tianshao1992/nhp/commit/e3fa4eaec362f8fb203dec8b432b6ac3e0d46ce3) 扩展到八接头参数差异，分析逐叶灵敏度与接触不确定性。
+- [993c542](https://github.com/tianshao1992/nhp/commit/993c542b23b78693d752888414685316599f1641) 追踪交替分离轨道、Floquet 乘子及其灵敏度和折叠边界。
+- [94d048d](https://github.com/tianshao1992/nhp/commit/94d048d221edb553ed472b2a8bdcd5bb7b14eb55) 用 16 个面积加权节点对计算局部张开与双切向滑移，检查面平均模型遗漏的局部分离。
+- [1f20800](https://github.com/tianshao1992/nhp/commit/1f20800f237140c7becfc535a195985d65fcf82e) 按各次谐波的节径凝聚叶冠柔度，计算调谐行波响应和受迫共振峰。
+- [d309261](https://github.com/tianshao1992/nhp/commit/d309261197812d4268195ca5f341c2948e66532b) 校验 H8 扇区的几何配对、虚功及叶冠开放和刚接两种极限频谱。
+
+## 2026-12-18 · 谐波离散与有限元基础
+
+**影响** 定频解可以独立做截断误差检查。时间配点适用于无记忆采样力。带粘滑历史的摩擦继续使用相应的力元。有限元装配和 CUDA 降阶按需安装。
+
+**复核** 运行 `python -m demo.harmonic_methods` 观察[混叠和增阶](docs/harmonic.md)。[整盘基准](docs/rotor_fem.md)说明如何用节径解检查 60,912 自由度模型的降阶误差。
+
+- [59f2c77](https://github.com/tianshao1992/nhp/commit/59f2c77e684e9809a2d71c76df5e982b9e4c3ec5) 离线指南补入谐波增阶和叶盘性能实验。
+- [ff3e3d7](https://github.com/tianshao1992/nhp/commit/ff3e3d738cb55759dbd84d7ccf5f86f8fb500aba) 将 Academic Rotor 的 18 个扇区拼成整盘，对比保留端口的响应。相邻摩擦连接采用人为设定的参数。
+- [54dd954](https://github.com/tianshao1992/nhp/commit/54dd95474b515569da89fc801168591b98a847ac) 在同一四面体扇区对比 scikit-fem、专用 NumPy 和 Warp 装配。
+- [468cf93](https://github.com/tianshao1992/nhp/commit/468cf934039a076d82bd36da75670c82fb018613) 增加同阶改变采样数、在同一状态比较导数及逐级增阶的演示。
+- [5470f5e](https://github.com/tianshao1992/nhp/commit/5470f5e470f3c6fb4b67e8a0023ae13460c0344a) 增加固定界面 Craig–Bampton 降阶与惯性修正，可选 cuDSS 稀疏求解。
+- [17df2a9](https://github.com/tianshao1992/nhp/commit/17df2a9e368f19414078b61ed28fcc3630ae814a) 增加 T4 单元的一致质量与线弹性刚度装配，可选 scikit-fem 或 Warp CUDA。
+- [04390d6](https://github.com/tianshao1992/nhp/commit/04390d6e48e984e7eb303af2f4c39ee51afe6c48) 增加奇数相位网格的 TimeCollocation，可将时域位移转换为 Fourier 系数。
+- [b35bf49](https://github.com/tianshao1992/nhp/commit/b35bf492282373fa1b4fdae61bc884e111d0bcaf) 增加 AdaptiveHB，在定频下逐级增阶并记录截断变化，调用者应检查 `converged`。
+- [dcc5fdf](https://github.com/tianshao1992/nhp/commit/dcc5fdf5d9025150393d5e50b1673f0d43742809) 将物理矩阵、线性算子、Fourier 变换、平衡与导数拆入 nhp.harmonic，保留实系数顺序。
+- [8ccda67](https://github.com/tianshao1992/nhp/commit/8ccda675d7a9392a547833e743f81a91a0676074) Notebook 通过 nhp 包入口定位仓库，降低对具体模块文件名的依赖。
+
+## 2026-12-17 · 孤立环、共振追踪与输入变更
+
+**影响** 原来的 40 自由度示例因缺原始矩阵已移除。二维转子碰摩和 Petrov 摩擦分离仍可独立运行。主支扫频可能漏掉不相连的解，峰值还要核对折返与开闭状态。
+
+**复核** [四质量孤立环](docs/cubic_isola.md)在 70 Hz 有三个周期解，其中两个位于孤立环上。[接触扫参](docs/showcase.md)给出全分离与全粘的线性极限。[宽频实验](docs/contact_wide.md)另列双分离区间。
+
+- [4905eca](https://github.com/tianshao1992/nhp/commit/4905ecad310c00661e89faafcaad746f45361601) 对单个立方弹簧做单谐波凝聚寻根，从主支遗漏的根延拓闭环，并以高阶多起点复核。
+- [9656b63](https://github.com/tianshao1992/nhp/commit/9656b6351815341369d01cfa53d5c2eb409d0bbd) 有符号预载扩至 −1200 至 4000 共 102 档，覆盖全分离与全粘，近折点用局部弧长校正峰值。
+- [e003a80](https://github.com/tianshao1992/nhp/commit/e003a80b1b9b6893cceca66f7d6d00436e20533f) 保持 5.3–12.4 rad/s 的频窗，扩大预载、摩擦系数、切向及法向刚度的扫描和峰值追踪范围。
+- [4a9731e](https://github.com/tianshao1992/nhp/commit/4a9731ef0762f8a0bbda4eef567321d1e8719bcc) 在独立宽频实验中核对峰值交换和稳定性，定位一个周期内发生两次分离的区间。
+- [b38075c](https://github.com/tianshao1992/nhp/commit/b38075c51e3bb0ef596cbc4f9b65fabe0b0f8f68) 移除缺少输入的 40 自由度转子示例和专用加载器，保留 RotorModel 与二维示例。
+- [07d12bd](https://github.com/tianshao1992/nhp/commit/07d12bdbc2c8b55043feccbedb6179e165b10e71) 当时将 40 自由度转子示例和基准统一指向 matlab.mat。该入口已在下一次更新移除。
+- [1639496](https://github.com/tianshao1992/nhp/commit/1639496c0d8a59642f6d4b4584956f7733a75685) 用 Petrov 两方向接触模型追峰，稳定性和灵敏度计算保留粘着记忆，并用时域打靶核对。
+- [63aa0d1](https://github.com/tianshao1992/nhp/commit/63aa0d1bdbcf81a8d495d665f6be67197d511d56) 增加二维转子碰摩、三自由度高刚度限位及折返支灵敏度和稳定性示例。
+- [f86f7e6](https://github.com/tianshao1992/nhp/commit/f86f7e688707ac3843e98fdb701643d97b65edf4) 首次纳入事件积分谐波平衡、PyTorch 自动微分与解析导数对照、Petrov 论文复算和有限元矩阵接口。

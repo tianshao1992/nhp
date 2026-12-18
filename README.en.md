@@ -2,7 +2,7 @@
 
 # nhp · Nonlinear harmonic balance in PyTorch
 
-[中文](README.md) · [Four tutorials](demo/tutorials/README.md) · [Shroud friction and CPU/GPU benchmarks](research/benchmarks/README.md) · [Documentation](docs/README.md) · [Numerical experiments](docs/notebooks/README.md) · [Petrov studies](examples/README.md)
+[中文](README.md) · [Changelog](CHANGELOG.md) · [Four tutorials](demo/tutorials/README.md) · [Shroud friction and CPU/GPU benchmarks](research/benchmarks/README.md) · [Documentation](docs/README.md) · [Numerical experiments](docs/notebooks/README.md) · [Petrov studies](examples/README.md)
 
 **A four-mass system has three periodic responses at both 70 and 80 Hz. Why does a sweep along the main branch find only one at 70 Hz?**
 

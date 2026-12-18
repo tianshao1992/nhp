@@ -26,6 +26,7 @@ class PageTests(unittest.TestCase):
             root = Path(tmp)
             directory = root / "demo"
             (directory / "results").mkdir(parents=True)
+            (root / "CHANGELOG.md").write_text("# Updates\n\n[home](README.md)")
             (directory / "results" / "raw.md").write_text("omit")
             (directory / "README.md").write_text("# Test\n\n[home](../README.md)")
             (directory / "run.md").write_text("# Run\n\n![x](figure.png)")
@@ -34,9 +35,13 @@ class PageTests(unittest.TestCase):
                 "[source](https://example.org/file.md) $u^2$"
             )
             pages = build(root)
-            self.assertEqual(len(pages), 3)
+            self.assertEqual(len(pages), 4)
+            changes = (root / "CHANGELOG.html").read_text(encoding="utf8")
+            self.assertIn('href="README.html"', changes)
+            self.assertIn('href="CHANGELOG.md"', changes)
             self.assertFalse((directory / "results" / "raw.html").exists())
             main = (root / "README.html").read_text(encoding="utf8")
+            self.assertIn('href="CHANGELOG.html"', main)
             self.assertIn('href="demo/README.html"', main)
             self.assertIn('href="demo/run.html#run"', main)
             self.assertIn('href="https://example.org/file.md"', main)
