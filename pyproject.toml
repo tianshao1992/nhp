@@ -14,6 +14,8 @@ Repository = "https://github.com/tianshao1992/nhp"
 Documentation = "https://github.com/tianshao1992/nhp/blob/main/docs/README.md"
 
 [project.optional-dependencies]
+fem = ["scikit-fem>=12"]
+warp = ["warp-lang>=1.20.1"]
 demo = ["matplotlib", "sympy"]
 notebooks = ["matplotlib", "ipykernel", "nbclient", "nbformat"]
 

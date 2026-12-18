@@ -1,7 +1,8 @@
-"""可选矩阵读入 / ANSYS and Abaqus matrix exchange for nhp."""
+"""稀疏有限元 / Matrix exchange and optional CPU or GPU assembly."""
 
 from .abaqus import read_abaqus
 from .ansys import read_ansys
+from .assembly import assemble_t4
 from .matrices import FEMatrices
 
-__all__ = ["FEMatrices", "read_abaqus", "read_ansys"]
+__all__ = ["FEMatrices", "assemble_t4", "read_abaqus", "read_ansys"]

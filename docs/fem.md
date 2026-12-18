@@ -2,6 +2,36 @@
 
 [主页](../README.md) · [设计](architecture.md) · [输入文件](../nhp/models/fem/) · [回归测试](../tests/test_fem.py)
 
+## 从四面体网格开始
+
+只做 CPU 计算时安装 `python -m pip install -e ".[fem]"`。对照 NVIDIA GPU 时安装 `python -m pip install -e ".[fem,warp]"`。直接读取 ANSYS 或 Abaqus 导出的矩阵不需要以上可选库。
+
+[assemble_t4](../nhp/fem/assembly.py) 接收三维节点和从零开始的四节点单元连接表，采用各向同性小应变线弹性和一致质量。两种实现分别用 [scikit-fem](https://scikit-fem.readthedocs.io/) 和 [Warp FEM](https://nvidia.github.io/warp/modules/fem.html) 计算相同的弱式
+
+$$
+M_{ij}=\int_\Omega\rho N_i\cdot N_j\,dV,\quad
+K_{ij}=\int_\Omega\left[2\mu\,\varepsilon(N_i):\varepsilon(N_j)
++\lambda\,\mathrm{div}(N_i)\,\mathrm{div}(N_j)\right]dV .
+$$
+
+这里 $N_i$ 为向量形函数，$\varepsilon(u)=(\nabla u+\nabla u^T)/2$。每个节点依次存储 $x,y,z$ 三个平移分量。每个单元需满足 $\det[x_2-x_1,x_3-x_1,x_4-x_1]>0$。
+
+```python
+import numpy as np
+from nhp.fem import assemble_t4
+
+x = np.vstack((np.zeros(3), np.eye(3), np.ones(3)))
+cells = [[0, 1, 2, 3], [1, 2, 3, 4]]
+material = dict(young=210e9, poisson=0.3, density=7800.0)
+solid = assemble_t4(x, cells, **material)  # backend="skfem" or "warp"
+fe = solid.restrict(np.arange(9, 15))      # 节点 0、1、2 固支
+print(fe.to_model().natural_frequencies())  # Hz
+```
+
+两条路径均返回 CPU 上的双精度 SciPy CSR 矩阵。Warp 在 CUDA 上装配并传回有效块，首次调用可能触发编译。装配结果尚未约束，默认 $C=0$。`restrict(free)` 按指定顺序保留零位移约束消元后的自由度。大型问题先在稀疏矩阵上降阶，再调用 `to_model()`。
+
+## 从已有矩阵开始
+
 **先核对物理自由度，再比较响应。** 两组教学文件描述同一个系统，方程顺序相反。ANSYS 格式按 $(41,\mathrm{UX}),(7,\mathrm{UY})$ 排列，Abaqus 格式读入后按 $(7,2),(41,1)$ 排列。以下结果来自构造矩阵的实算，尚未用商业软件工程文件验证。
 
 按激励、接触的顺序记 $x=(x_{41,X},x_{7,Y})^\top$，$e_i$ 为单位列向量，$[z]_+=\max(z,0)$。单侧间隙只作用在第二个物理坐标上。

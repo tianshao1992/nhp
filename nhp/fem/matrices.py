@@ -24,7 +24,7 @@ def _real_matrix(values, name):
 
 @dataclass(kw_only=True)
 class FEMatrices:
-    """已施加约束的实矩阵 / Constrained matrices in one common equation order.
+    """有限元实矩阵 / Real matrices in one common equation order.
 
     dofs[i] = (node, component) identifies physical row i, if known.
     未提供阻尼时 C = 0。Missing damping means an undamped system.
@@ -52,6 +52,25 @@ class FEMatrices:
         if self.dofs is None:
             raise ValueError("no physical DOF map is available for these coordinates")
         return self.dofs.index((node, component))
+
+    def restrict(self, free):
+        """消除零位移约束 / Keep the free equations in the specified order."""
+        rows = np.asarray(free)
+        if (
+            rows.ndim != 1
+            or rows.dtype.kind not in "iu"
+            or not len(rows)
+            or rows.min() < 0
+            or rows.max() >= self.K.shape[0]
+            or np.unique(rows).size != len(rows)
+        ):
+            raise ValueError("expected distinct zero-based free DOFs")
+
+        def select(a):
+            return a[rows][:, rows]
+
+        labels = None if self.dofs is None else tuple(self.dofs[i] for i in rows)
+        return FEMatrices(M=select(self.M), C=select(self.C), K=select(self.K), dofs=labels)
 
     def project(self, basis):
         """Galerkin 降阶 / x = V q, Aᵣ = Vᵀ A V for A in {M, C, K}.
