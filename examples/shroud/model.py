@@ -42,15 +42,15 @@ class Modes:
         return 1e6 * self.ports @ splu(z.tocsc()).solve(self.ports.conj().T)
 
 
-@lru_cache(maxsize=1)
-def geometry():
-    return sector()
+@lru_cache(maxsize=3)
+def geometry(*, backend="skfem", device=None):
+    return sector(backend=backend, device=device)
 
 
-@lru_cache(maxsize=8)
-def modes(nd):
+@lru_cache(maxsize=24)
+def modes(nd, *, backend="skfem", device=None):
     """Harmonic h uses nd = (h EO) mod 8, including nd = 0 for the mean."""
-    x, _, _, fe, t0, t1, crown, weights = geometry()
+    x, _, _, fe, t0, t1, crown, weights = geometry(backend=backend, device=device)
     phase = nd * PITCH
     t = t0 + np.exp(-1j * phase) * t1
     jump = np.kron(weights, np.eye(3)) @ shroud_map(len(x), crown, phase)
@@ -74,20 +74,23 @@ class Joint:
     Nf = 2
     device = torch.device("cpu")
 
-    def __init__(self, harmonics, eo, count, drive, corrected=True):
+    def __init__(
+        self, harmonics, eo, count, drive, corrected=True, *, backend="skfem", device=None
+    ):
         if not 1 <= count <= 48 or harmonics < 1:
             raise ValueError("require 1..48 modes and a positive harmonic order")
         self.eo = eo
         self.h = np.arange(harmonics + 1)
-        blocks = [modes(h * eo % 8) for h in self.h]
-        self.lam = np.array([m.values[:count] for m in blocks])
+        # 回代时沿用本次装配 / Keep the same FE matrices for independent work recovery.
+        self.sectors = [modes(h * eo % 8, backend=backend, device=device) for h in self.h]
+        self.lam = np.array([m.values[:count] for m in self.sectors])
         self.damping = ALPHA + BETA * self.lam
-        v = np.array([m.shapes[:, :count] for m in blocks])
+        v = np.array([m.shapes[:, :count] for m in self.sectors])
         self.products = 1e6 * np.einsum("him,hjm->hijm", v[:, :2], v.conj())
         self.offset = np.zeros_like(self.products[..., 0])
         if corrected:
             # 低频参考柔度修正 / Recover the exact static compliance of discarded modes.
-            self.offset = np.array([m.static[:2] for m in blocks]) - self._sum(1 / self.lam)
+            self.offset = np.array([m.static[:2] for m in self.sectors]) - self._sum(1 / self.lam)
         self.drive = drive
 
     def harmonics(self, nh):
@@ -167,8 +170,13 @@ def problem(
     count=24,
     corrected=True,
     derivatives="analytic",
+    backend="skfem",
+    device=None,
 ):
-    """p>0 is the static normal force. p<0 sets a clearance of −p/kn µm."""
-    joint = Joint(h, eo, count, drive, corrected)
+    """p>0 is the static normal force. p<0 sets a clearance of −p/kn µm.
+
+    仅选择 H8 装配设备 / The modal reduction and HB solve remain on CPU.
+    """
+    joint = Joint(h, eo, count, drive, corrected, backend=backend, device=device)
     fn = Friction((0, 1), kx=kt, ky=kn, n0=p, mu=mu, integration="event")
     return HarmonicBalance(joint, joint, fn, HBConfig(h, 128, derivatives))

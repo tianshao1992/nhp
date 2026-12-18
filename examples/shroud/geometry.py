@@ -27,7 +27,7 @@ OUT = Path(__file__).resolve().parents[1] / "2010_reduced_frf/results/shroud"
 MESH = Path(__file__).resolve().parents[2] / "research/shroud/results" / Path(H8[0]).name
 
 
-def sector(download=False):
+def sector(download=False, *, backend="skfem", device=None):
     """只约束内径与盘切面 / Return the unconstrained FE matrices and the open-shroud trace.
 
     crown = (LOW, HIGH). weights[i] is the area fraction of pair i on one joint.
@@ -38,7 +38,8 @@ def sector(download=False):
     _, low = patch(x, cells, crown[0])
     _, high = patch(x, cells, crown[1])
     np.testing.assert_allclose(low, high, rtol=1e-6, atol=0)
-    return x, cells, groups, assemble(x, cells), t0, t1, crown, high / high.sum()
+    fe = assemble(x, cells, backend=backend, device=device)
+    return x, cells, groups, fe, t0, t1, crown, high / high.sum()
 
 
 def _contact(x, t0, t1, crown, weights):

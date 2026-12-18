@@ -5,8 +5,7 @@ from math import tau
 import numpy as np
 from scipy.sparse.linalg import spsolve
 
-from examples.shroud.model import ALPHA, BETA, modes, problem
-from examples.shroud.output import plot, save, table
+from examples.shroud.model import ALPHA, BETA, problem
 from examples.shroud.response import amplitude, contact, solve
 from nhp.forces.analytic.friction import prepare
 
@@ -15,10 +14,10 @@ PAPER = "2011_flutter_energy"
 
 def energy(hb, hz, q):
     # Full structural recovery, using only the HB reaction as data. No assumed energy balance.
-    paired = prepare(hb.fn, q.numpy().reshape(-1, 2, 2), 128).force
+    paired = prepare(hb.fn, q.numpy().reshape(-1, 2, 2), hb.config.samples).force
     work = damping = kinetic = 0.0
     for h, (cos, sin) in enumerate(paired[1:], 1):
-        sector = modes(4 * h % 8)
+        sector = hb.model.sectors[h]
         c = ALPHA * sector.mass + BETA * sector.stiffness
         w = tau * hz * h
         external = sector.ports[2].conj() * (hb.model.drive if h == 1 else 0)
@@ -39,6 +38,8 @@ def energy(hb, hz, q):
 
 
 def main():
+    from examples.shroud.output import plot, save, table
+
     rows = []
     fig, (a, b) = plot()
     for hz in (2700, 2800):
