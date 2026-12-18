@@ -10,9 +10,24 @@
 |---|---|---|
 | 有限元矩阵交换 | [nhp/fem](../../nhp/fem/)，[使用说明](../../docs/fem.md) | ANSYS 实数 Matrix Market，Abaqus 三列或五列矩阵。没有通用 APDL 或 INP 求解器 |
 | 稀疏投影 | [FEMatrices](../../nhp/fem/matrices.py) | 实数 CSR 及节点方程号，调用 **project(V)**，再调用 **to_model()**。复数节径矩阵保留在研究区 |
-| 装配与周期性 | [assembly.py](../full_annulus/assembly.py) · [academic.py](../full_annulus/academic.py) | 线性四面体、非匹配周期面插值、整环与节径块。H8 和 H20 叶冠算例见[独立研究](../sector_mesh/run.py) |
-| 降阶与界面柔度 | [reduction.py](../../nhp/fem/reduction.py) · [柔度与频率导数](../interface_reduction/interface.py) | 本轮新增固定界面 Craig–Bampton 和惯性修正。早先的柔度校正试验使用另一种方法 |
+| 单元装配 | [assemble_t4、assemble_h8](../../nhp/fem/assembly.py) | 四节点四面体和八节点六面体。默认用 scikit-fem，选择 `backend="warp"` 后可指定 `device="cpu"` 或 `device="cuda:0"` |
+| 周期性与整盘 | [assembly.py](../full_annulus/assembly.py) · [academic.py](../full_annulus/academic.py) | 非匹配周期面插值、整环与节径块。H8 和 H20 叶冠算例见[独立研究](../sector_mesh/run.py) |
+| 降阶与界面柔度 | [craig_bampton](../../nhp/fem/reduction.py) · [柔度与频率导数](../interface_reduction/interface.py) | `cuda=True` 选择 cuDSS 求解内部线性系统，`enrich=True` 追加独立的惯性修正方向。两项可分别启用 |
 | 非线性平衡 | [谐波包](../../nhp/harmonic/) · [Newton](../../nhp/local/newton.py) · [相邻叶片](../../nhp/models/blade.py) | 本文调用采样 Jenkins 元件及解析切线。双切向接触研究另见 [jenkins.py](../blade_contact/jenkins.py) 和 [petrov.py](../blade_contact/petrov.py) |
+
+## 不下载叶盘网格，怎样核对装配和降阶？
+
+[装配测试](../../tests/test_fem_backends.py)用共享面的四面体和六面体比较各后端的质量与刚度矩阵。[降阶测试](../../tests/test_fem_reduction.py)还检查两个容易漏掉的情况。
+
+- **弱耦合**　两个边界坐标的耦合刚度分别为 0.5 和 $10^{-8}$。若共用一个幅值阈值，较弱的独立方向会被舍弃。先按列用质量范数归一化，再判断线性相关性，六自由度模型能保留两个边界坐标、一个固定界面模态和两个修正方向。
+- **重根**　截断位置落在一组重根内部时，保留的子空间会随特征向量的选取改变。此时 `craig_bampton` 会报错，需增大 `modes` 至包含整组模态。
+
+在仓库根目录运行以下命令。可选后端缺失时，对应测试会跳过。
+
+~~~bash
+python -m unittest discover -s tests -p test_fem_backends.py
+python -m unittest discover -s tests -p test_fem_reduction.py
+~~~
 
 ## 本机实测
 
@@ -74,7 +89,7 @@ model = reduced.to_model()
 
 | 组件 | 可用程度和限制 |
 |---|---|
-| [Warp FEM](https://github.com/NVIDIA/warp/tree/main/warp/papers/fem) · Apache-2.0 | [Warp 装配](../../nhp/fem/warp.py) 已跑通三维弹性、一致质量、GPU 块稀疏转 SciPy CSR。周期约束与整环拼接仍复用现有代码 |
+| [Warp FEM](https://github.com/NVIDIA/warp/tree/main/warp/examples/fem) · Apache-2.0 | [Warp 装配](../../nhp/fem/warp.py) 已跑通三维弹性、一致质量、GPU 块稀疏转 SciPy CSR。周期约束与整环拼接仍复用现有代码 |
 | [nvmath-python](https://docs.nvidia.com/cuda/nvmath-python/latest/host-apis/sparse/generated/nvmath.sparse.advanced.DirectSolver.html) · Apache-2.0 | 可直接传 SciPy CSR 与列主序 NumPy 右端。底层 [cuDSS](https://pypi.org/project/nvidia-cudss-cu13/) 采用 NVIDIA 专用许可。Python 接口仍属实验性 |
 | [scikit-fem](https://github.com/kinnala/scikit-fem) | CPU 装配依赖少，已用于独立 H8 与 H20 计算。适合核对单元和边界 |
 | [AMfe](https://github.com/AppliedMechanics/AMfe/blob/913d14efca4ac130c137afeee55027c785830b9d/amfe/mor/reduction_basis.py) · BSD-3 | 有 Craig–Bampton 和可替换线性求解函数。当前研究保留显式分块，便于批量回代、处理保留坐标顺序 |
