@@ -34,3 +34,11 @@ branch = ParameterSweep("n0", frequency=7, start=150, probe=160, stop=900,
 本次五条曲线共 335 点。弧长解与定参数复解的最大位移差小于 $8\times10^{-10}$。两者共用同一投影核，全黏闭式解提供独立校验。详见 [数据表](results/parameters.csv) 和 [脚本](run.py)。
 
 ![五组定频参数延拓与直接复解](results/parameters.png)
+
+## 八叶盘叶冠扩展 · 固定频率，直接延拓接头预压
+
+图 7–9 对比间隙、过盈和摩擦影响。用带符号的预压统一表示两端，直接求参数路径，保留弧长顺序。
+
+在 2700、2750、2800、2840 Hz 从 −0.5 扫至 8 N，共 558 个校正点。负值代表间隙。滑移耗能随预压呈非单调变化，定频响应的极值和共振峰轨迹对应不同问题。
+
+[专题与模型](../shroud/README.md) · [计算脚本](shroud.py) · 在仓库根目录运行 `python -m examples.2004_direct_parameters.shroud`，结果保存在本篇 `results/shroud/`。

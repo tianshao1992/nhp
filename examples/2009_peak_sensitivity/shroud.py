@@ -49,7 +49,14 @@ def main():
                     )
                 )
                 detail.scatter(3240, y, color=COLORS[1], zorder=5)
-                detail.annotate(f"  {y:.2f} µm", (3240, y), va="center", fontsize=9)
+                detail.annotate(
+                    f"{y:.2f} µm",
+                    (3240, y),
+                    xytext=(7, 7 if j != 1 else -14),
+                    textcoords="offset points",
+                    fontsize=9,
+                    bbox={"facecolor": "white", "edgecolor": "none", "alpha": 0.9, "pad": 1},
+                )
             if len(roots) != 3:
                 raise ArithmeticError("expected three distinct, corrected crossings")
     ax.set(title="Clearance and interference", xlabel="Frequency (Hz)", ylabel="Normal jump (µm)")

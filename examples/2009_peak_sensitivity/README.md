@@ -44,3 +44,11 @@ derivatives = peak_sensitivity(problem, omega, q, "k")
 ![两种截断阶数的频率、峰值与灵敏度](results/peak_sensitivity.png)
 
 [完整数据、驻点斜率、曲率与残差](results/peak_sensitivity.csv) · [计算脚本](run.py)
+
+## 八叶盘叶冠扩展 · 间隙、过盈与同频三解
+
+图 11–19 的 92 叶盘在过盈下有开离软化，在间隙下有闭合硬化。这里专门检查第二频带的法向相对运动，沿弧长延拓并校正同频交点。
+
+±0.31 N 的弯曲方向相反。正预压 0.31 N、3240 Hz 下，24 模态 H5 的三组法向基幅为 1.568、3.168、19.291 µm。同频的单叶轴向基幅却只在 0.797–0.848 µm 内。三个交点不等于搜索了所有孤立支。
+
+[专题与模型](../shroud/README.md) · [计算脚本](shroud.py) · 在仓库根目录运行 `python -m examples.2009_peak_sensitivity.shroud`，结果保存在本篇 `results/shroud/`。

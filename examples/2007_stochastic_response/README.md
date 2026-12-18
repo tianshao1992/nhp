@@ -51,3 +51,11 @@ $\Phi$ 为标准正态分布函数，两个频点各用 256 个扰动 Sobol 样�
 ![自设两自由度随机响应](results/stochastic.png)
 
 [统计量与导数](results/moments.csv) · [加密检查](results/refinement.csv) · [摩擦偏移](results/friction_shift.csv) · [解析概率密度](results/pdf.csv) · [直接样本](results/sobol.csv)
+
+## 八叶盘叶冠扩展 · 分离附近，线性误差传播还可靠吗
+
+式 (3)–(4) 从局部导数估计随机响应。本例给全盘共用的预压和摩擦系数施加独立对数正态扰动，变异系数为 10% 与 5%。
+
+2725 Hz、两档预压、三组 Gauss–Hermite 求积共 662 次重求解。相对最高阶求积，0.50 N 和 0.085 N 时一阶标准差分别低估 2.28% 和 47.52%。后一工况跨越分离边界，高阶求积本身也有截断误差。
+
+[专题与模型](../shroud/README.md) · [计算脚本](shroud.py) · 在仓库根目录运行 `python -m examples.2007_stochastic_response.shroud`，结果保存在本篇 `results/shroud/`。

@@ -46,3 +46,11 @@ for point in track.solve(problem):
 ![共振频率与基频响应的参数灵敏度](results/peak_sensitivity.png)
 
 [195 组灵敏度](results/sensitivities.csv) · [中心差分复解](results/checks.csv) · [基频最小值](results/harmonic_optimum.csv)
+
+## 八叶盘叶冠扩展 · 让峰频随参数移动，再求峰值导数
+
+用式 (9)–(10) 的增广方程，同时更新响应和峰频。会议稿与 2009 期刊版属于同一研究线。
+
+31 档预压、4 个参数分别求峰频和峰幅导数，并在选定点正负扰动后重新寻峰。峰幅对预压的导数过零给出局部最优的候选位置，还需验证变号和两侧峰高。
+
+[专题与模型](../shroud/README.md) · [计算脚本](shroud.py) · 在仓库根目录运行 `python -m examples.2008_peak_sensitivity.shroud`，结果保存在本篇 `results/shroud/`。

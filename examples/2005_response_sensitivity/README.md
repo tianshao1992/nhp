@@ -51,3 +51,11 @@ second = s.sen2_cal(q, qp, qpp, absolute=False)[0]
 从仓库根目录运行 `python -m examples.2005_response_sensitivity.run`。[脚本](run.py) 在六个频率上，用两档相对步长独立改变参数并重求平衡。相对步长 0.001 下，三种工况的 $S_1,S_2$ 与中心差分的最大绝对差分别约为 $1.08\times10^{-4}$ 和 $1.05\times10^{-4}$。
 
 [完整曲线](results/profiles.csv) · [峰值](results/peaks.csv) · [正文数值对照](results/comparison.csv) · [108 组差分核验](results/resolves.csv)
+
+## 八叶盘叶冠扩展 · 哪个参数最影响定频振幅
+
+图 3–6 展示法载与刚度灵敏度随频率的变化。本例在固定频率对预压、摩擦系数及两向刚度求隐式导数。
+
+1.3 N 下取 101 个频点，每 5 点独立扰动并复解。圆点为中心差分，曲线为归一化的解析结果。峰附近预压和摩擦系数的影响明显，不能据此把两者在分离工况下等同。
+
+[专题与模型](../shroud/README.md) · [计算脚本](shroud.py) · 在仓库根目录运行 `python -m examples.2005_response_sensitivity.shroud`，结果保存在本篇 `results/shroud/`。

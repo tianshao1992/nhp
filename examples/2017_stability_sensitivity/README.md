@@ -43,3 +43,11 @@ $f_n=k_3x^3$，$k_3=10$。固定 H10 响应，在 H2、H5 和 H10 扰动空间�
 ![摩擦](results/fig11_13_friction.png)
 
 [线性](results/fig01_02_linear.csv) · [立方](results/fig03_07_cubic.csv) · [中心差分核查](results/omega17.csv) · [间隙](results/fig08_10_gap.csv) · [摩擦](results/fig11_13_friction.csv) · [计算脚本](run.py)
+
+## 八叶盘叶冠扩展 · 接近折叠时，稳定指标怎样变化
+
+图 8–13 讨论间隙边界附近及恒法压摩擦中的灵敏度。这里在变法压下计算主乘子模对预压的导数，并计入事件时刻移动。
+
+在 3240 Hz 中间支取 60 个正则点，靠近折叠时灵敏度变大。与四阶中心差分重求周期解的最大绝对差小于 3.7×10⁻⁸ /N。两模态法向方程独立于切向运动，此处主导失稳源于法向开闭。
+
+[专题与模型](../shroud/README.md) · [计算脚本](../2016_periodic_stability/shroud.py) · 在仓库根目录运行 `python -m examples.2016_periodic_stability.shroud`，结果保存在本篇 `results/shroud/`。

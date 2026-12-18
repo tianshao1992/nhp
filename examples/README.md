@@ -2,6 +2,8 @@
 
 [离线阅读全部结果](index.html) · [文献与 DOI 索引](catalog.csv) · [理论导读](../docs/petrov.md) · [返回项目](../README.md)
 
+**[八叶盘叶冠摩擦专题](shroud/README.md)** · [Notebook](shroud/notebook.ipynb)　18 篇论文共用一个独立有限元模型，按接触、共振、稳定性、失谐和分布接触逐项对照。专题只作定性比较，原模型的复算范围保持不变。
+
 收录 30 条文献记录，其中 9 项部分复算原模型、7 项核验方法、14 项列出待补输入。会议和期刊的重复内容不作为独立证据。**复算**表示原模型至少有一项可计算，范围见每篇说明。**方法**使用独立小模型或只核验一个物理分量。**待输入**列出原文算例、核验关系及缺失的原始数据。
 
 在仓库根目录执行 `python -m examples.2003_friction_interface.run --jobs 4`，其他论文将目录名代入 `python -m examples.<目录名>.run`。重新计算会更新本篇的 `results/`，与 `demo/results/` 分开。Notebook 默认查看已算数据，将 `recompute` 设为 `True` 可完整复算。个别分支耗时较长，建议限制 BLAS 和 OpenMP 线程数。

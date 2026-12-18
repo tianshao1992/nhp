@@ -44,3 +44,11 @@ $g=10,k_g=400$ 时，连续接触给出 6.997425 和 8.129779 rad/s，位移峰�
 ![双参数边界](results/fig08.png)
 
 [频响](results/responses.csv) · [立方折叠和尖点](results/cubic_boundaries.csv) · [间隙边界与力跳变](results/gap_boundaries.csv) · [曲面](results/surface.csv) · [计算脚本](run.py)
+
+## 八叶盘叶冠扩展 · 追踪频率与预压平面上的失稳边界
+
+图 11–13 分别给出 −1、共轭复数和 +1 穿越单位圆，图 14 展示用边界寻找孤立解。本例追踪交替分离解的 +1 折叠。
+
+两模态、0.31 N 中间不稳定支在 3218.60–3246.81 Hz，两侧有共存的稳定响应。两条折叠线在约 (3212.15 Hz, 0.2302 N) 与 (3413.54 Hz, 6.0777 N) 会合。此图不排除其他空间波数、倍周期或孤立分支。
+
+[专题与模型](../shroud/README.md) · [计算脚本](../2016_periodic_stability/shroud.py) · 在仓库根目录运行 `python -m examples.2016_periodic_stability.shroud`，结果保存在本篇 `results/shroud/`。
