@@ -6,12 +6,13 @@ This step reads existing results. Run the individual paper modules to recompute 
 
 import csv
 import re
-import subprocess
 from html import escape
 from pathlib import Path
 
 import nbformat as nb
 from nbclient import NotebookClient
+
+from nhp.tools.pages import fragment
 
 ROOT = Path(__file__).resolve().parent
 IMAGE = re.compile(r"!\[([^\]]*)\]\(([^)]+\.png)\)")
@@ -179,15 +180,6 @@ print('{filename}.csv', len(rows), '行')
 
 def render(folder, markdown):
     """Local MathML keeps formulae readable without a CDN or a running server."""
-    html = subprocess.run(
-        ["pandoc", "--from=gfm+tex_math_dollars", "--to=html5", "--mathml", "--wrap=none"],
-        input=markdown,
-        encoding="utf8",
-        capture_output=True,
-        check=True,
-    )
-    if html.stderr:
-        print(folder, html.stderr)
 
     def link(match):
         attr, url = match.groups()
@@ -195,9 +187,9 @@ def render(folder, markdown):
             url = folder + "/" + url
         return f'{attr}="{url}"'
 
-    fragment = re.sub(r'(src|href)="([^"]+)"', link, html.stdout)
+    html = re.sub(r'(src|href)="([^"]+)"', link, fragment(markdown))
     # Pandoc IDs are only unique within a given paper.
-    return re.sub(r' id="[^"]+"', "", fragment)
+    return re.sub(r' id="[^"]+"', "", html)
 
 
 def build(*, books=True, kernel="python3"):
