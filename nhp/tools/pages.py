@@ -56,6 +56,7 @@ math[display=block]{display:block math;overflow-x:auto;padding:12px 2px;font-siz
 table{display:block;overflow:auto;border-collapse:collapse;font-size:15px;font-variant-numeric:tabular-nums}
 td,th{padding:9px 14px;border-bottom:1px solid #dae6eb;min-width:6em}
 th{background:#173f54;color:white;white-space:nowrap}
+meter{display:block;width:100%;height:14px;accent-color:#08796f}
 tr:nth-child(even),code,pre{background:#f0f5f7}
 pre,code{font:14px/1.65 Consolas,monospace;border-radius:5px}
 code{padding:2px 4px;color:#134968}pre{padding:16px;overflow:auto}

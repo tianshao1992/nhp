@@ -97,4 +97,10 @@ for p in (points[0], points[-1]):
 | 复算文献 | [逐篇索引](../examples/README.md) · [Petrov 方法导读](petrov.md) · [开源实现对照](implementations.md) |
 | 新增模型或接入有限元矩阵 | [架构](architecture.md) · [有限元接口](fem.md) · [14 个教学脚本](examples.md) |
 
+## 离线阅读和更新
+
+在项目根目录安装 `python -m pip install -e ".[notebooks]"`。运行 `python -m demo.tutorials` 生成带结果的入门练习，运行 `python -m docs.build_pages` 更新网站。后者只转换 Markdown，无需下载网格或执行求解器。
+
+从根目录的 `README.html` 进入。每份 Markdown 都有同目录、同名的 HTML，目录入口为 `README.md` 和 `README.html`。公式使用浏览器原生 MathML，插图沿用相对路径。修改说明请编辑 Markdown，再运行生成命令。重新计算后的本地结果入口会出现在导航栏中。派生网页保留在本地，手写网页不会被覆盖。
+
 克隆仓库后可直接在本地打开 `docs/guide.html` 阅读教学内容，或打开 `examples/index.html` 浏览论文结果。两份网页都使用本地公式和图。修改文档后，在装有 Pandoc 的环境中运行 `python docs/build_guide.py` 刷新教程，论文页面按[论文目录](../examples/README.md)中的说明重建。
