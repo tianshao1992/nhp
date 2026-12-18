@@ -34,6 +34,31 @@ python -m docs.build_pages
 
 </details>
 
+## 2026-12-18 · 基础算例统一使用编号 Notebook
+
+**影响** [01–14 基础算例](demo/basics/README.md)共用一套求解代码。原来的 `python -m demo.1_gap_1d` 改为 `python -m demo.basics.run 05`。单例导出默认用自动微分，`python -m demo.basics 05` 生成的图册默认用解析微分。批处理接受编号和历史算例名，输出仍按历史名称归档。具体参数见[导出与比较](docs/examples.md)。
+
+**复核** 运行 `python -m unittest discover -s tests`，352 项通过。用解析后端分别运行旧脚本和全部 Notebook，逐组核对 19 幅图的 151 组数据，共 66,454 对坐标完全相同。另用 `python -m nhp.tools.Benchmark --demo 10 1_friction_1d_p` 核验编号去重与双后端计时。05 的高刚度算例分别检查了事件积分的完整扫频、均匀采样中断后的已收敛点和停止原因。两种配置的延拓步长不同。
+
+- [6f0c0c8](https://github.com/tianshao1992/nhp/commit/6f0c0c88263af964fb341e72a5b05dae49ebd7bd) 移除 14 个重复脚本，单例导出和批处理改为运行相同的 Notebook 单元，更新追峰、计时、参考说明与测试。
+- [a8314ca](https://github.com/tianshao1992/nhp/commit/a8314ca0d3e4ded08f74b10d1a08bf061e451388) 按力律和求解任务编号，给每本算例加入公式、参数、断言与作图，并和四本入门教程共用离线图册生成器。
+
+## 2026-12-18 · 逐篇对照论文与叶冠替代算例
+
+**影响** `examples/` 改为 [papers/](papers/README.md)，新增 [Wang 等四自由度孤立环](papers/2022_cubic_isola/README.md)。原 shroud 专题按图号拆入 20 篇文献，各自提供 `fem.py` 和 `comparison.csv`。八叶盘用于定性对照，原工业模型仍按输入可得性标注。[research/](research/README.md) 用于探索，成熟算例进入 demo，数值技巧从 docs/notebooks 迁至 [docs/methods](docs/methods/README.md)。
+
+**复核** 运行 `python -m papers.2022_cubic_isola.run` 核对第 4.1 节多解区间及表 2 解数。复跑全部叶冠算例，拆分前后 40 份 CSV 和 24 张图逐字节一致。`python -m papers.fem --report` 从本地结果重建逐图页。19 篇可与原文图页并排查看，2022 年 ContaDyn 台架验证仅据全文缓存核对文字和图注。
+
+- [b4a45fc](https://github.com/tianshao1992/nhp/commit/b4a45fca6238a3aa1997fe983ef66c74c22064ad) 按论文组织 31 条文献，拆分叶冠工况与观测量，提供逐篇运行及离线比较入口，保留共享模型与独立网格实验。
+
+## 2026-12-18 · 提交后的 GitHub 同步
+
+**影响** 本项目按仓库所有者授权，在每次本地提交后推送至 GitHub 同名分支并核验提交号。遇到分叉保留双方历史。
+
+**复核** 已用 `git ls-remote origin refs/heads/main` 对照本地 `git rev-parse HEAD`。本次重排仅迁移已有基线，新增计算输出、原文页和第三方网格保留在本机。
+
+- [b5c45b1](https://github.com/tianshao1992/nhp/commit/b5c45b1f8831c5a844d5450e27bb166dc71a33a4) 在项目协作约定中写明每次提交后的推送、范围检查和远端核验。
+
 ## 2026-12-18 · 更新历史与智能体读取
 
 **影响** 人和智能体共用一份 Markdown。中英文首页和离线网页均可进入更新日志。历史记录根据 Git、源码和文档补录，未逐版本重跑历史实验。
