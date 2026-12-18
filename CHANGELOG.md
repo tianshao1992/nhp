@@ -34,6 +34,14 @@ python -m docs.build_pages
 
 </details>
 
+## 2026-12-18 · 有限元装配与降阶的复核方法
+
+**影响** [CUDA 有限元实验](research/cuda_fem/README.md)列出 `nhp.fem` 的装配和降阶入口，说明弱耦合修正方向与重根截断的检查方法。两份早期实验脚本未纳入版本库，现有研究命令均调用共享实现。本次未改变求解器。
+
+**复核** 运行 `python -m unittest discover -s tests -p "test_fem*.py"`，32 项通过。小型四面体网格的新旧 Warp 装配一致。六自由度弱耦合测试中，现行实现保留两个独立修正方向，旧实现只保留一个。另检查了装配、降阶与整盘研究命令的帮助入口，未重测整盘性能。
+
+- [d2ff0ee](https://github.com/tianshao1992/nhp/commit/d2ff0ee78a5660a802912d61e98fd47e661c605f) 补充装配和降阶接口、无需外部网格的复核命令，修正 Warp FEM 示例链接。
+
 ## 2026-12-18 · 孤立解算法讲义归入 Wang 等（2022）算例
 
 **影响** 九页 PDF 讲义与[四自由度孤立环复算](papers/2022_cubic_isola/README.md)放在同一目录。保留第 9 页更新过的求解器说明，论文页提供[实验 08 的现行入口](docs/methods/08_cubic_isola.ipynb)。两个 Notebook 仅更新阅读链接。
