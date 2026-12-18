@@ -4,6 +4,7 @@
 每阶按 [aₕ, bₕ] 排列，保留直流正弦占位。The DC sine slot is a placeholder.
 """
 
+from .adaptive import AdaptiveHB, AdaptiveResult, OrderCheck
 from .balance import HarmonicBalance, HBConfig
 from .linear import DynamicStiffness, is_finite, same_state, solve_linear
 from .model import Model
@@ -13,6 +14,9 @@ __all__ = [
     "DynamicStiffness",
     "HBConfig",
     "HarmonicBalance",
+    "AdaptiveHB",
+    "AdaptiveResult",
+    "OrderCheck",
     "solve_linear",
     "is_finite",
     "same_state",
