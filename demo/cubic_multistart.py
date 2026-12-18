@@ -12,13 +12,12 @@ from time import perf_counter
 
 import numpy as np
 import torch
-from scipy.optimize import least_squares
-from scipy.special import ndtri
-from scipy.stats import qmc
 
 from demo.cubic_isola import build
 from nhp import CubicSearch, NewtonSolver
+from nhp.discovery import multistart, stratified_starts
 from nhp.forces.analytic.fourier import sampled_basis
+from nhp.local import solve_lm
 
 
 def _main_branch(problem):
@@ -68,21 +67,6 @@ def _condense(problem, w):
     return residual, jacobian, recover
 
 
-def _starts(center, count, seed, weighted):
-    """每段分层采样半径和随机方向 / Stratify radius and Gaussian directions."""
-    design = qmc.LatinHypercube(d=len(center) + 1, seed=seed)
-    order = np.maximum(1, (np.arange(len(center)) + 1) // 2)
-    for segment in range(3):
-        samples = design.random(count)
-        radius = (segment + samples[:, :1]) * (1e-3 / 3)
-        directions = ndtri(samples[:, 1:])
-        if weighted:
-            # 保留 1/3 等向样本，其余按惯性项衰减 / Inertia scales as h².
-            directions[count // 3 :] /= order**2
-        directions /= np.linalg.norm(directions, axis=1, keepdims=True)
-        yield from center + radius * directions
-
-
 def _relative(q):
     """r = x₄ − x₃, ordered as [DC, cos 1, sin 1, ...]."""
     x = q.numpy().reshape(-1, 4)
@@ -98,25 +82,22 @@ def search(harmonics, count=150, seed=2022, *, weighted=True):
     w = problem.scalar(70 * tau)
     center = _relative(_main_branch(problem))
     residual, jacobian, recover = _condense(problem, w)
-    roots, hits = [], []
-    for start in _starts(center, count, seed, weighted):
-        result = least_squares(residual, start, jac=jacobian, method="lm", max_nfev=150)
-        if not np.linalg.norm(result.fun, np.inf) <= 1e-8:
-            continue
-        q = recover(result.x)
-        # 全模型复核 / Reject minima that do not solve the original HB equations.
-        error = problem.equilibrium(q, w, False)[0].abs().max().item()
-        if not error <= 1e-8:
-            continue
-        for i, (known, _) in enumerate(roots):
-            if (q - known).abs().max().item() < 1e-11:
-                hits[i] += 1
-                break
-        else:
-            roots.append((q, error))
-            hits.append(1)
+    # 惯性项随 h² 增长 / Reduce high-order directions before normalization.
+    order = np.maximum(1, (np.arange(len(center)) + 1) // 2)
+    starts = stratified_starts(
+        center, 1e-3, count, seed=seed, weights=order**2 if weighted else None
+    )
 
-    solutions = [(q, err, n) for (q, err), n in zip(roots, hits)]
+    def error(q):
+        return problem.equilibrium(q, w, False)[0].abs().max().item()
+
+    def correct(start):
+        q = recover(solve_lm(residual, jacobian, start, max_nfev=150, max_err=1e-8))
+        # 全模型复核 / A condensed root must solve the four-mass problem.
+        return q if error(q) <= 1e-8 else None
+
+    roots = multistart(starts, correct, rtol=0, atol=1e-11)
+    solutions = [(q, error(q), n) for q, n in roots]
     return sorted(solutions, key=lambda item: np.linalg.norm(_relative(item[0])[1:3]))
 
 

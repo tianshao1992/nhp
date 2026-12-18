@@ -10,7 +10,7 @@ from scipy.optimize import root
 
 from demo.contact_peaks import build
 from nhp import NewtonSolver
-from nhp.contact_stability import contact_growth, contact_modes
+from nhp.analysis.contact_stability import contact_growth, contact_modes
 
 KT, KN, N0 = 30.0, 40.0, 300.0
 # 选在滑移或分离段内起算，剪力由当前状态确定。Start away from a switch.

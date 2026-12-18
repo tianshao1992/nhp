@@ -4,8 +4,8 @@ from math import hypot, isfinite, sqrt, tau
 
 import torch
 
-from nhp.resonance import iter_peaks, peak_between, solve_peak
-from nhp.solver import ArcLengthSolver
+from nhp.analysis.resonance import iter_peaks, peak_between, solve_peak
+from nhp.continuation import ArcLengthSolver
 
 
 def stiffness_peaks(problem, newton, stop, *, start=1.0, frequency=tau):

@@ -12,7 +12,7 @@ from scipy.linalg import eig
 
 from demo.contact_peaks import build, sweep
 from nhp import NewtonSolver
-from nhp.contact_stability import PARAMETERS, contact_modes
+from nhp.analysis.contact_stability import PARAMETERS, contact_modes
 from nhp.forces.analytic.friction import prepare
 from nhp.tools import Display
 from nhp.tools.Experiment import result_dir

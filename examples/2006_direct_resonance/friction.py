@@ -9,8 +9,8 @@ from scipy.optimize import brentq
 
 from examples.peak_support import damper, figure, save, sharp_peak, sweep, waveform
 from nhp import NewtonSolver, SolverError
-from nhp.resonance import check_maximum, solve_peak
-from nhp.sensitivity import SensitivitySolver
+from nhp.analysis.resonance import check_maximum, solve_peak
+from nhp.analysis.sensitivity import SensitivitySolver
 
 OUTPUT = Path(__file__).with_name("results")
 

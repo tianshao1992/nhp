@@ -6,7 +6,8 @@ from math import floor, isfinite, log10
 import torch
 from scipy.optimize import brentq
 
-from .solver import ArcLengthSolver, NewtonSolver, SolveInfo
+from ..continuation import ArcLengthSolver
+from ..local import NewtonSolver, SolveInfo
 
 
 def _amplitude(coefficients, dof_count, dof, harmonic):

@@ -15,7 +15,7 @@ from scipy.optimize import brentq
 from demo.contact_peaks import GRID, build, correct, peak_info, sweep_grid
 from demo.contact_peaks import scan as scan_window
 from nhp import NewtonSolver
-from nhp.peak_search import PeakNotFound
+from nhp.analysis.peak_search import PeakNotFound
 from nhp.tools import Display
 from nhp.tools.Experiment import result_dir
 from nhp.tools.Results import write_csv

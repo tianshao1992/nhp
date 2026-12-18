@@ -14,9 +14,9 @@ from nhp import (
     Sensitivity,
     Stability,
 )
+from nhp.analysis.stability import StabilitySolver
 from nhp.forces import Cubic, Friction
 from nhp.loads import UnbalanceLoad
-from nhp.stability import StabilitySolver
 
 
 def oscillator(*, k=2, damping=0.4, method="analytic", force=None):

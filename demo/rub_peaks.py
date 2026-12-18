@@ -14,8 +14,8 @@ import torch
 from scipy.optimize import brentq
 
 from nhp import FrequencySweep, HarmonicBalance, HBConfig, Model, PeakSearch, UnbalanceLoad
+from nhp.analysis.stability import StabilitySolver
 from nhp.forces import Rub
-from nhp.stability import StabilitySolver
 from nhp.tools import Display
 from nhp.tools.Experiment import result_dir
 from nhp.tools.Results import write_csv

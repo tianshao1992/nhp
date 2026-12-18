@@ -7,7 +7,7 @@ import numpy as np
 
 from examples.peak_support import cubic_peak, damper, peak_sensitivity, waveform
 from nhp import NewtonSolver
-from nhp.resonance import solve_peak
+from nhp.analysis.resonance import solve_peak
 
 fixed = import_module("examples.2004_direct_parameters.run")
 response = import_module("examples.2005_response_sensitivity.run")

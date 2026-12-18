@@ -9,9 +9,9 @@ from scipy.integrate import solve_ivp
 from scipy.linalg import eig, expm
 
 from nhp import FrequencySweep, HarmonicBalance, HarmonicLoad, HBConfig, Model, NewtonSolver
+from nhp.analysis.stability import StabilitySolver
 from nhp.forces import Cubic, Friction
 from nhp.shooting import checked_root, linear_segment, wave
-from nhp.stability import StabilitySolver
 
 # 式中阻尼与图示阻尼分列 / Compare the printed damping with the one inferred from Fig. 2.
 PRINTED = 0.1 / np.sqrt(40)

@@ -6,7 +6,7 @@ from math import pi
 import torch
 from scipy.optimize import brentq
 
-from .timing import timed
+from ..timing import timed
 
 
 @contextmanager

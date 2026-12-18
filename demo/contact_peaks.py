@@ -16,13 +16,13 @@ import numpy as np
 import torch
 
 from nhp import FrequencySweep, NewtonSolver, PeakSearch
-from nhp.contact_stability import contact_growth
+from nhp.analysis.contact_stability import contact_growth
+from nhp.analysis.peak_search import PeakNotFound
+from nhp.continuation import SweepLimit
 from nhp.forces.analytic.friction import prepare, state_durations
 from nhp.forces.events import closed_windows
+from nhp.local import SolverError
 from nhp.models.petrov import friction_contact as build
-from nhp.peak_search import PeakNotFound
-from nhp.solver import SolverError
-from nhp.sweep import SweepLimit
 from nhp.tools import Display
 from nhp.tools.Experiment import result_dir
 from nhp.tools.Results import write_csv

@@ -7,9 +7,9 @@ import numpy as np
 from scipy.optimize import brentq
 
 from nhp import FrequencySweep, HarmonicBalance, HarmonicLoad, HBConfig, Model, NewtonSolver
+from nhp.analysis.sensitivity import SensitivitySolver
 from nhp.forces import Cubic, Friction
 from nhp.models.petrov import StructuralLoss
-from nhp.sensitivity import SensitivitySolver
 from nhp.tools.Results import write_csv
 
 

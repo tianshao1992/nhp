@@ -6,7 +6,7 @@ import matplotlib.pyplot as plt
 
 from examples.peak_support import damper, figure, peak_sensitivity, save
 from nhp import NewtonSolver, PeakTrack
-from nhp.resonance import minimum_peak, solve_peak
+from nhp.analysis.resonance import minimum_peak, solve_peak
 
 OUTPUT = Path(__file__).with_name("results")
 

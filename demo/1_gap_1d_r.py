@@ -3,9 +3,9 @@
 from math import isfinite
 
 from nhp import HarmonicBalance, HarmonicLoad, HBConfig, Model, NewtonSolver
+from nhp.analysis.resonance import check_maximum, decade_peaks, resonance_response
 from nhp.forces import Gap
 from nhp.models.peaks import stiffness_peaks
-from nhp.resonance import check_maximum, decade_peaks, resonance_response
 from nhp.tools import Display, Experiment
 from nhp.tools.Results import save_peaks, save_resonance
 

@@ -40,7 +40,7 @@ S_1=p\gamma_p/\gamma_0,\qquad S_2=p^2\gamma_{pp}/(100\gamma_0).
 $$
 
 ~~~python
-from nhp.sensitivity import SensitivitySolver
+from nhp.analysis.sensitivity import SensitivitySolver
 
 s = SensitivitySolver(problem)
 qp, qpp = s.solve2(problem.scalar(omega), q, ("mu", "mu"))

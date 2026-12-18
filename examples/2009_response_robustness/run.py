@@ -9,8 +9,8 @@ import torch
 
 from examples.peak_support import figure, save
 from nhp import HarmonicBalance, HarmonicLoad, HBConfig, Model, NewtonSolver
+from nhp.analysis.sensitivity import SensitivitySolver
 from nhp.forces import Gap
-from nhp.sensitivity import SensitivitySolver
 
 OUTPUT = Path(__file__).with_name("results")
 CONFIG = HBConfig(harmonics=6, samples=512, derivatives="analytic")

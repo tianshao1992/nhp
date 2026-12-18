@@ -10,7 +10,7 @@ from nhp import FrequencySweep, HarmonicBalance, HarmonicLoad, HBConfig, Model
 from nhp.forces import Gap
 from nhp.forces.auto.gap import contact_intervals
 from nhp.harmonic import solve_linear
-from nhp.solver import NewtonSolver
+from nhp.local import NewtonSolver
 from nhp.tools import Display
 from nhp.tools.Experiment import result_dir
 from nhp.tools.Results import write_csv

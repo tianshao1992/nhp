@@ -6,7 +6,7 @@ import numpy as np
 
 from demo.contact_peaks import build, sweep
 from demo.contact_sensitivity import check_section, solve_at
-from nhp.contact_stability import contact_modes
+from nhp.analysis.contact_stability import contact_modes
 from nhp.forces.analytic.friction import prepare, state_durations
 
 

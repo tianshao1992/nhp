@@ -9,8 +9,8 @@ import numpy as np
 import torch
 
 from nhp import CubicSearch, FrequencySweep, HarmonicBalance, HarmonicLoad, HBConfig, Model
+from nhp.continuation import correct_fold
 from nhp.forces import CoupledCubic
-from nhp.sweep import correct_fold
 from nhp.tools import Display
 from nhp.tools.Experiment import parse_demo
 from nhp.tools.Results import write_csv

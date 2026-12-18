@@ -8,7 +8,7 @@ from nhp import HarmonicBalance, HBConfig, Model
 from nhp.forces import Cubic, Friction, Gap
 from nhp.forces.analytic.projection import DeriveAFT
 from nhp.forces.auto.projection import AutoAFT
-from nhp.solver import NewtonSolver
+from nhp.local import NewtonSolver
 
 DTYPE = torch.float64
 

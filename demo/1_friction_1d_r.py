@@ -3,14 +3,14 @@
 from math import isfinite
 
 from nhp import HarmonicBalance, HarmonicLoad, HBConfig, Model, NewtonSolver
-from nhp.forces import Friction
-from nhp.models.peaks import preload_peaks
-from nhp.resonance import (
+from nhp.analysis.resonance import (
     check_maximum,
     decade_peaks,
     minimum_peak,
     resonance_response,
 )
+from nhp.forces import Friction
+from nhp.models.peaks import preload_peaks
 from nhp.tools import Display, Experiment
 from nhp.tools.Results import save_peaks, save_resonance
 

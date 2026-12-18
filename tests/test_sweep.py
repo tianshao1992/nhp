@@ -13,11 +13,11 @@ import torch
 from scipy.io import loadmat
 
 from nhp import HarmonicBalance, HBConfig
+from nhp.continuation import FrequencySweep, ParameterSweep, SweepLimit
 from nhp.forces import Cubic, Gap
 from nhp.harmonic import Model
 from nhp.loads import HarmonicLoad
-from nhp.solver import NewtonSolver
-from nhp.sweep import FrequencySweep, ParameterSweep, SweepLimit
+from nhp.local import NewtonSolver
 from nhp.tools.Results import gap_records, save_mat
 
 

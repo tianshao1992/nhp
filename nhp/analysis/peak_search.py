@@ -7,9 +7,9 @@ from numbers import Integral
 import torch
 from scipy.optimize import brentq
 
+from ..continuation import FrequencySweep, SweepLimit
+from ..local import NewtonSolver, SolverError
 from .sensitivity import SensitivitySolver
-from .solver import NewtonSolver, SolverError
-from .sweep import FrequencySweep, SweepLimit
 
 
 class PeakNotFound(RuntimeError):

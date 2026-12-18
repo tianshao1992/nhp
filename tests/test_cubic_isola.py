@@ -10,8 +10,8 @@ from demo.cubic_isola import build, relative, turning_points, waveform
 from demo.cubic_multistart import search
 from demo.verify_cubic_folds import fold_frequencies
 from nhp import CubicSearch, FrequencySweep, HarmonicBalance, HarmonicLoad, HBConfig, Model
+from nhp.analysis.sensitivity import SensitivitySolver
 from nhp.forces import CoupledCubic, Cubic
-from nhp.sensitivity import SensitivitySolver
 
 
 class CubicIsolaTests(unittest.TestCase):

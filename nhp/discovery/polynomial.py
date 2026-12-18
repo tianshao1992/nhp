@@ -5,10 +5,9 @@ from math import isfinite
 import numpy as np
 from scipy.optimize import brentq
 
-from .forces import CoupledCubic, Cubic
-from .harmonic import DynamicStiffness
-from .solver import NewtonSolver
-from .sweep import _same_state
+from ..forces import CoupledCubic, Cubic
+from ..harmonic import DynamicStiffness, same_state
+from ..local import NewtonSolver
 
 
 class CubicSearch:
@@ -75,7 +74,7 @@ class CubicSearch:
         roots = []
         for seed in self.seeds(w):
             q = solver.solve_w_X(w, X0=seed)
-            if not any(_same_state(q, other, rtol) for other in roots):
+            if not any(same_state(q, other, rtol) for other in roots):
                 roots.append(q)
         return roots
 
@@ -83,7 +82,7 @@ class CubicSearch:
         """找出已追踪支未通过的解 / Compare corrected roots with branch crossings."""
         known = [q for curve in curves for q in curve.crossings(self.problem, w, rtol=rtol)]
         return [
-            q for q in self.roots(w, rtol=rtol) if not any(_same_state(q, x, rtol) for x in known)
+            q for q in self.roots(w, rtol=rtol) if not any(same_state(q, x, rtol) for x in known)
         ]
 
     def folds(self, frequencies):

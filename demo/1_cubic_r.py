@@ -11,8 +11,8 @@ from nhp import (
     NewtonSolver,
     SolverError,
 )
+from nhp.analysis.resonance import iter_peaks, solve_peak
 from nhp.forces import Cubic
-from nhp.resonance import iter_peaks, solve_peak
 from nhp.tools import Display, Experiment
 
 

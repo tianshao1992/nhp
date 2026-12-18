@@ -11,7 +11,7 @@ from scipy.optimize import brentq, minimize_scalar
 
 from examples.peak_support import damper, figure, save, sweep, waveform
 from nhp import NewtonSolver, SolverError
-from nhp.sensitivity import SensitivitySolver
+from nhp.analysis.sensitivity import SensitivitySolver
 
 from .friction import harmonic_peak, harmonic_slope, maxima
 

@@ -4,8 +4,8 @@ import numpy as np
 import torch
 from scipy.linalg import eig
 
+from ..timing import timed
 from .sensitivity import _force_parameters
-from .timing import timed
 
 
 class StabilitySolver:

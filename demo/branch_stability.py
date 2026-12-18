@@ -16,10 +16,10 @@ from nhp import (
     Sensitivity,
     Stability,
 )
+from nhp.analysis.sensitivity import SensitivitySolver
+from nhp.analysis.stability import StabilitySolver
+from nhp.continuation import correct_fold as fold
 from nhp.forces import CoupledCubic
-from nhp.sensitivity import SensitivitySolver
-from nhp.stability import StabilitySolver
-from nhp.sweep import correct_fold as fold
 from nhp.tools import Display
 from nhp.tools.Experiment import result_dir
 from nhp.tools.Results import write_csv

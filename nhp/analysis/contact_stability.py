@@ -7,8 +7,8 @@ The event sequence is reconstructed from a regular harmonic-balance orbit.
 import numpy as np
 from scipy.linalg import eig, expm, expm_frechet
 
-from .forces import Friction
-from .forces.analytic.friction import prepare, state_durations
+from ..forces import Friction
+from ..forces.analytic.friction import prepare, state_durations
 from .sensitivity import SensitivitySolver
 
 PARAMETERS = ("kx", "ky", "n0", "mu")

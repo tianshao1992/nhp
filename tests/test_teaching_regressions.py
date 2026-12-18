@@ -14,11 +14,11 @@ from nhp import (
     NewtonSolver,
     SolverError,
 )
+from nhp.analysis.stability import StabilitySolver
 from nhp.forces import Cubic, Force, Friction, Gap, Rub
 from nhp.forces.auto.gap import contact_intervals, project_gap
 from nhp.forces.auto.projection import AutoAFT
 from nhp.models.rotor import RotorModel
-from nhp.stability import StabilitySolver
 
 DTYPE = torch.float64
 

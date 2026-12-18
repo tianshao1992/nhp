@@ -11,8 +11,8 @@ from scipy.special import ndtr, ndtri
 from scipy.stats import qmc
 
 from nhp import HarmonicBalance, HarmonicLoad, HBConfig, Model, NewtonSolver
+from nhp.analysis.sensitivity import SensitivitySolver
 from nhp.forces import Friction
-from nhp.sensitivity import SensitivitySolver
 from nhp.tools.Results import write_csv
 
 OUT = Path(__file__).parent / "results"

@@ -22,9 +22,9 @@ from examples.stability_support import (
     save_figure,
     solve,
 )
+from nhp.analysis.sensitivity import SensitivitySolver
+from nhp.analysis.stability import StabilitySolver
 from nhp.forces import Cubic, Gap
-from nhp.sensitivity import SensitivitySolver
-from nhp.stability import StabilitySolver
 from nhp.tools.Results import write_csv
 
 OUT = Path(__file__).parent / "results"

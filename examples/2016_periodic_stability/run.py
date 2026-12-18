@@ -24,8 +24,8 @@ from examples.stability_support import (
     variational,
     wave,
 )
+from nhp.analysis.stability import StabilitySolver
 from nhp.forces import Cubic, Gap
-from nhp.stability import StabilitySolver
 from nhp.tools.Results import write_csv
 
 OUT = Path(__file__).parent / "results"

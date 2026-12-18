@@ -5,9 +5,9 @@ from unittest.mock import patch
 import numpy as np
 import torch
 
-from nhp import solver as Solver
-from nhp.sensitivity import SensitivitySolver
-from nhp.stability import StabilitySolver
+from nhp import ArcLengthSolver, NewtonSolver, SolverError
+from nhp.analysis.sensitivity import SensitivitySolver
+from nhp.analysis.stability import StabilitySolver
 from nhp.timing import Timings, measure
 
 
@@ -28,8 +28,8 @@ class TimingTests(unittest.TestCase):
 
         def solve(hook):
             problem = demo.make_problem(timing_hook=hook)
-            newton = Solver.NewtonSolver(problem, max_iter=24)
-            arc = Solver.ArcLengthSolver(problem, arc_len=0.01, max_iter=24)
+            newton = NewtonSolver(problem, max_iter=24)
+            arc = ArcLengthSolver(problem, arc_len=0.01, max_iter=24)
             w, q = newton.solve_w_p_X(6.3, 1.0, "k")
             w_next, q_next = arc.solve_w_X(w, q)
             sensitivity = SensitivitySolver(problem).solve1(w_next, q_next, "w")
@@ -64,8 +64,8 @@ class TimingTests(unittest.TestCase):
         demo = importlib.import_module("demo.1_gap_1d_r")
         timings = Timings()
         problem = demo.make_problem(timing_hook=timings)
-        newton = Solver.NewtonSolver(problem, max_iter=0)
-        with self.assertRaises(Solver.SolverError):
+        newton = NewtonSolver(problem, max_iter=0)
+        with self.assertRaises(SolverError):
             newton.solve_w_X(6.3, X0=torch.zeros(8, dtype=torch.float64))
         self.assertEqual(timings.summary()["solver.newton"][0], 1)
         self.assertFalse(newton.last_info.converged)

@@ -10,7 +10,7 @@ import numpy as np
 from demo.contact_peaks import build, correct, find_peaks, peak_info, sweep
 from demo.contact_wide import WINDOW, compare, grazing_preload
 from nhp import PeakSearch
-from nhp.peak_search import PeakNotFound
+from nhp.analysis.peak_search import PeakNotFound
 
 
 def interval(problem, lo, hi, arc=0.065):

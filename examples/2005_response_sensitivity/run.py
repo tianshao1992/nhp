@@ -9,7 +9,7 @@ from scipy.optimize import brentq
 
 from examples.peak_support import damper, figure, save, sharp_peak, sweep, waveform
 from nhp import NewtonSolver
-from nhp.sensitivity import SensitivitySolver
+from nhp.analysis.sensitivity import SensitivitySolver
 
 OUTPUT = Path(__file__).with_name("results")
 PARAMETERS = {"mu": r"$\mu$", "n0": r"$N_0$", "kx": r"$k_t$"}

@@ -5,7 +5,7 @@ import unittest
 import numpy as np
 
 from demo.branch_stability import checks, fold, oscillator, trace
-from nhp.stability import StabilitySolver
+from nhp.analysis.stability import StabilitySolver
 
 
 class BranchStabilityTests(unittest.TestCase):

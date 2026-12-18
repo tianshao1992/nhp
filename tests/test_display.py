@@ -8,7 +8,7 @@ import torch
 from matplotlib.backends.backend_agg import FigureCanvasAgg
 from matplotlib.figure import Figure
 
-from nhp.resonance import ResonanceResponse, ResonanceSweep
+from nhp.analysis.resonance import ResonanceResponse, ResonanceSweep
 from nhp.tools.Display import Panel, PlotResults, plot_panels, plot_resonance
 
 

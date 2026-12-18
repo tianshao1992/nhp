@@ -7,7 +7,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from nhp.solver import SolveInfo, SolverError
+from nhp.local import SolveInfo, SolverError
 from nhp.tools.Experiment import argument_parser, parse_demo
 
 ROOT = Path(__file__).resolve().parents[1]

@@ -126,7 +126,7 @@ class _Run:
         return solve
 
     def _instrument(self, stack):
-        from nhp import solver as Solver
+        from nhp import ArcLengthSolver, NewtonSolver, SolverError
         from nhp.forces.projection import HarmonicProjection
 
         from . import Display
@@ -151,13 +151,13 @@ class _Run:
         stack.enter_context(patch.object(Display.plt, "show", lambda **_: None))
         for name in ("plot_panels", "plot_convergence", "plot_resonance"):
             stack.enter_context(patch.object(Display, name, capture(getattr(Display, name))))
-        for cls, continuation in ((Solver.NewtonSolver, False), (Solver.ArcLengthSolver, True)):
+        for cls, continuation in ((NewtonSolver, False), (ArcLengthSolver, True)):
             methods = [("solve_w_X", "frequency"), ("solve_w_p_X", "peak")]
             if continuation:
                 methods.append(("solve_p_X", "parameter"))
             for method, action in methods:
                 tracked = self._track_solver(
-                    getattr(cls, method), action, continuation, Solver.SolverError
+                    getattr(cls, method), action, continuation, SolverError
                 )
                 stack.enter_context(patch.object(cls, method, tracked))
 

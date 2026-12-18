@@ -6,8 +6,8 @@ from pathlib import Path
 import numpy as np
 from scipy.io import savemat
 
-from nhp.solver import SolverError
-from nhp.sweep import FrequencySweep, SweepLimit
+from nhp.continuation import FrequencySweep, SweepLimit
+from nhp.local import SolverError
 
 
 def write_csv(path, rows):

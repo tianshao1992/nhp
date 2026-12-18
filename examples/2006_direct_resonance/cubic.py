@@ -7,7 +7,7 @@ import numpy as np
 from scipy.optimize import brentq
 
 from examples.peak_support import cubic_orbit, cubic_peak, figure, save, waveform
-from nhp.sensitivity import SensitivitySolver
+from nhp.analysis.sensitivity import SensitivitySolver
 
 OUTPUT = Path(__file__).with_name("results")
 SHOWN = (0.01, 1, 3, 10, 30)

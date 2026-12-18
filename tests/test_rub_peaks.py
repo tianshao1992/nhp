@@ -3,7 +3,7 @@
 import unittest
 
 from demo.rub_peaks import GAP, SEARCH, circular_peak, rotating_growth, rotor
-from nhp.stability import StabilitySolver
+from nhp.analysis.stability import StabilitySolver
 
 
 class RubPeaks(unittest.TestCase):

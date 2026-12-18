@@ -5,9 +5,9 @@ from importlib import import_module
 
 import torch
 
+from nhp.analysis.resonance import check_maximum, decade_peaks, minimum_peak
+from nhp.local import NewtonSolver
 from nhp.models.peaks import preload_peaks, stiffness_peaks
-from nhp.resonance import check_maximum, decade_peaks, minimum_peak
-from nhp.solver import NewtonSolver
 
 
 class ResonanceTests(unittest.TestCase):
