@@ -34,6 +34,14 @@ python -m docs.build_pages
 
 </details>
 
+## 2026-12-18 · 更新历史与智能体读取
+
+**影响** 人和智能体共用一份 Markdown。中英文首页和离线网页均可进入更新日志。历史记录根据 Git、源码和文档补录，未逐版本重跑历史实验。
+
+**复核** `python -m docs.changelog --check` 核对 Git 记录，`python -m docs.changelog --json` 导出同一批条目。[日志测试](tests/test_changelog.py)覆盖漏记、重复、日期和纯日志提交，[网页测试](tests/test_pages.py)检查导航与源文链接。
+
+- [e68db2e](https://github.com/tianshao1992/nhp/commit/e68db2ef3ba39597173c0239c432a79b3aca4a4c) 回溯此前 43 次提交，提供接口迁移表、离线阅读、JSON 导出和漏记检查，并在项目级 AGENTS.md 写明维护流程。
+
 ## 2026-12-18 · 求解器拆分与研究目录
 
 **影响** 旧子模块的导入见页首的升级指南。多起点、消根和同伦可以提供新初值，仍需核验原始残差。一个收敛的根无法证明已找全所有解。
