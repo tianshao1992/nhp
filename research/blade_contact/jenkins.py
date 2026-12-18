@@ -1,0 +1,254 @@
+"""三维弹性摩擦接触 / Periodic two-tangent Jenkins law with normal lift-off.
+
+Each point stores force-scaled Fourier coefficients (kn*u_n, kt*u_1, kt*u_2).
+The normal coordinate is positive in compression. DC sine slots are omitted.
+"""
+
+from dataclasses import dataclass
+from math import tau
+
+import numpy as np
+
+from nhp.forces.analytic.fourier import basis, interval_matrix, sampled_basis
+from nhp.forces.events import closed_windows
+
+
+class ClosureError(RuntimeError):
+    """The local history must close before a Newton trial can be accepted."""
+
+
+@dataclass(frozen=True)
+class Law:
+    kn: float
+    kt: float
+    preload: float
+    mu: float
+    samples: int = 64
+    method: str = "return"
+
+    def __post_init__(self):
+        values = self.kn, self.kt, self.preload, self.mu
+        if not np.isfinite(values).all() or min(self.kn, self.kt) <= 0 or min(values[2:]) < 0:
+            raise ValueError("Require positive stiffness, nonnegative preload and friction")
+        if not isinstance(self.samples, int) or self.samples < 4:
+            raise ValueError("Need at least four phase intervals")
+        if self.method not in ("return", "chord"):
+            raise ValueError("Use the sampled return or chord method")
+
+    @property
+    def cycle(self):
+        if self.method == "chord":
+            from .chord import cycle
+
+            return cycle
+        return _cycle
+
+
+def _cycle(elastic, limit, offset):
+    """c 是负的滑块偏置乘刚度。Project both tangents onto one disk."""
+    force = np.empty_like(elastic)
+    slipped = np.zeros(len(limit), dtype=bool)
+    cx, cy = offset.T
+    for e, radius, out in zip(elastic.transpose(2, 1, 0), limit.T, force.transpose(2, 1, 0)):
+        x, y = e[0] + cx, e[1] + cy
+        length = np.hypot(x, y)
+        slide = length > radius
+        scale = np.minimum(1.0, radius / np.maximum(length, 1e-100))
+        out[0], out[1] = x * scale, y * scale
+        cx, cy = out[0] - e[0], out[1] - e[1]
+        slipped |= slide & (radius > 0) & (length - radius > 1e-9)
+    return force, np.column_stack([cx, cy]), slipped
+
+
+def _closest_offset(centers, radii, first):
+    """Project 0 onto an intersection of disks. None means slip is unavoidable.
+
+    每次加入违反最大的圆盘。若交集仍非空，新的最优点在新增圆周上，
+    是该圆周上离原点最近的点，或与某个已有圆周的交点。
+    """
+    active = []
+    i = first
+    for _ in radii:
+        a, r = centers[i], radii[i]
+        closest = a * (1 - r / max(np.linalg.norm(a), 1e-100))
+        if active:
+            delta = centers[active] - a
+            dist = np.linalg.norm(delta, axis=1)
+            other = radii[active]
+            if np.any(dist > r + other + 1e-11):
+                return None
+            valid = (dist >= abs(r - other)) & (dist > 0)
+            unit = delta[valid] / dist[valid, None]
+            along = (dist[valid] ** 2 + r**2 - other[valid] ** 2) / (2 * dist[valid])
+            middle = a + along[:, None] * unit
+            side = np.sqrt(np.maximum(0, r * r - along**2))[:, None] * unit[:, ::-1] * [-1, 1]
+            candidates = np.vstack([closest, middle + side, middle - side])
+            gap = np.linalg.norm(candidates[:, None] - centers[active], axis=2) - other
+            feasible = candidates[(gap <= 1e-11).all(axis=1)]
+            if not len(feasible):
+                return None
+            closest = feasible[np.argmin(np.linalg.norm(feasible, axis=1))]
+        active.append(i)
+        gap = np.linalg.norm(closest - centers, axis=1) - radii
+        i = int(np.argmax(gap))
+        if gap[i] <= 1e-11:
+            return closest
+    return None
+
+
+def _stick(elastic, limit):
+    """Choose the least initial plastic offset among all feasible stick histories."""
+    centers = -elastic.transpose(0, 2, 1)
+    distance = np.linalg.norm(centers, axis=2)
+    idx = np.arange(len(limit))
+    first = (distance - limit).argmax(axis=1)
+    a = centers[idx, first]
+    radius = limit[idx, first]
+    offset = a * (1 - radius / np.maximum(distance[idx, first], 1e-100))[:, None]
+    stuck = (np.linalg.norm(offset[:, None] - centers, axis=2) <= limit + 1e-11).all(axis=1)
+    # A pair of disjoint disks proves nonexistence without testing all intersections.
+    conflict = (np.linalg.norm(a[:, None] - centers, axis=2) > limit + radius[:, None]).any(axis=1)
+    for j in np.flatnonzero(~(stuck | conflict)):
+        solution = _closest_offset(centers[j], limit[j], first[j])
+        if solution is not None:
+            stuck[j], offset[j] = True, solution
+    return stuck, offset
+
+
+def _periodic(elastic, limit, cycle):
+    """求 c(2π)=c(0)。Accelerate weak contraction using the two offset directions."""
+    offset = np.zeros((len(limit), 2))
+    for k in range(50):
+        force, end, slipped = cycle(elastic, limit, offset)
+        gap = end - offset
+        defect = np.max(np.abs(gap), axis=1)
+        if np.max(defect) < 1e-10:
+            return force, defect, slipped
+        if k == 0:
+            offset = end
+            continue
+        # For active slip a tiny change in initial shear can persist for many periods.
+        active = defect >= 1e-10
+        e, r = elastic[active], limit[active]
+        step = 1e-6
+        perturbed = offset[active, None] + step * np.eye(2)
+        _, shifted, _ = cycle(e.repeat(2, axis=0), r.repeat(2, axis=0), perturbed.reshape(-1, 2))
+        j = (shifted.reshape(-1, 2, 2) - end[active, None]).transpose(0, 2, 1) / step
+        delta = np.linalg.pinv(np.eye(2) - j, rcond=1e-7) @ gap[active, :, None]
+        trial = offset[active] + delta[:, :, 0]
+        _, after, _ = cycle(e, r, trial)
+        accept = np.max(abs(after - trial), axis=1) < 0.9 * defect[active]
+        offset[active] = np.where(accept[:, None], trial, end[active])
+    raise ClosureError(f"Friction history did not close: {max(defect):.3g}")
+
+
+def _open_arc(q, windows, law, keep):
+    """Recontact starts with T = 0. Integrate normal force exactly on each closed arc."""
+    nh = (q.shape[1] + 1) // 2
+    force = np.zeros_like(q)
+    slipped = False
+    for left, right in windows:
+        moment = interval_matrix(nh, left, right)[np.ix_(keep, keep)]
+        force[0] += moment @ q[0]
+        phase = np.linspace(left, right, law.samples + 1)
+        grid = basis(phase, nh)[:, keep]
+        normal, t1, t2 = grid @ q[0], grid @ q[1], grid @ q[2]
+        # Exactly zero at opening and recontact, even when the two events lie in one grid cell.
+        normal[[0, -1]] = 0
+        elastic = np.array([[t1, t2]])
+        shear, _, slip = law.cycle(elastic, law.mu * np.maximum(normal[None], 0), -elastic[:, :, 0])
+        slipped |= slip[0]
+        # Integrate E(θ)-E(left) exactly and only sample the slider correction.
+        stick = q[1:].copy()
+        stick[:, 0] -= elastic[0, :, 0]
+        force[1:] += stick @ moment.T
+        correction = shear[0] - stick @ grid.T
+        correction[:, [0, -1]] *= 0.5
+        weight = (right - left) / (tau * law.samples)
+        force[1:] += (correction @ grid) * weight * np.r_[1, np.full(len(keep) - 1, 2)]
+    return force, slipped
+
+
+def _first_harmonic(trial, law):
+    """H=1 只有一个闭合区间。Batch the moving endpoints and analytic normal moments."""
+    mean, cosine, sine = trial[:, 0].T
+    amplitude = np.hypot(cosine, sine)
+    center = np.arctan2(sine, cosine)
+    half = np.arccos(np.clip(-mean / amplitude, -1, 1))
+    phase = center[:, None] + half[:, None] * np.linspace(-1, 1, law.samples + 1)
+    grid = np.stack((np.ones_like(phase), np.cos(phase), np.sin(phase)), axis=1)
+    path = trial @ grid
+    elastic = path[:, 1:]
+    limit = law.mu * np.maximum(path[:, 0], 0)
+    limit[:, [0, -1]] = 0
+    shear, _, slipped = law.cycle(elastic, limit, -elastic[:, :, 0])
+    force = np.empty_like(trial)
+    weight = (half / (np.pi * law.samples))[:, None, None] * np.array([1, 2, 2])
+    force[:, 1:] = (shear @ grid.transpose(0, 2, 1)) * weight
+    stick_error = abs(shear - (elastic - elastic[:, :, :1])).max(axis=(1, 2))
+    for i in np.flatnonzero((~slipped) & (stick_error < 1e-11)):
+        mat = interval_matrix(2, center[i] - half[i], center[i] + half[i])
+        stick = trial[i, 1:].copy()
+        stick[:, 0] -= elastic[i, :, 0]
+        force[i, 1:] = stick @ mat[np.ix_([0, 2, 3], [0, 2, 3])].T
+    # N(θ) = mean + amplitude*cos(θ-center) for |θ-center| < half.
+    force[:, 0, 0] = (mean * half + amplitude * np.sin(half)) / np.pi
+    factor = (half - np.sin(half) * np.cos(half)) / np.pi
+    force[:, 0, 1:] = trial[:, 0, 1:] * factor[:, None]
+    return force, 1 - half / np.pi, slipped
+
+
+def project(q, law):
+    """Return incremental force, open fraction, sliding flag and history mismatch per point."""
+    q = np.asarray(q, dtype=float)
+    if q.ndim != 3 or not np.isfinite(q).all():
+        raise ValueError("Expected finite Fourier coefficients in three dimensions")
+    n, _, width = q.shape
+    nh = (width + 1) // 2
+    if q.shape[1] != 3 or width % 2 != 1 or law.samples < width:
+        raise ValueError("Expected (points, 3, 1+2H) and at least 1+2H samples")
+    keep = np.r_[0, 2 : width + 1]
+    grid, transform = sampled_basis(nh, law.samples)
+    trial = q.copy()
+    trial[:, 0, 0] += law.preload
+    force = trial.copy()
+    opened, slipped, defect = np.zeros(n), np.zeros(n, bool), np.zeros(n)
+    # Sum of harmonic moduli is an upper bound. Resolve every ambiguous normal event.
+    harmonics = trial[:, 0, 1:].reshape(n, -1, 2)
+    possible = trial[:, 0, 0] <= np.linalg.norm(harmonics, axis=2).sum(axis=1)
+    if nh == 2:
+        amplitude = np.hypot(trial[:, 0, 1], trial[:, 0, 2])
+        detached = trial[:, 0, 0] <= -amplitude
+        force[detached], opened[detached] = 0, 1
+        moving = np.abs(trial[:, 0, 0]) < amplitude
+        if np.any(moving):
+            force[moving], opened[moving], slipped[moving] = _first_harmonic(trial[moving], law)
+        possible[:] = False
+    for i in np.flatnonzero(possible):
+        coeff = np.zeros(2 * nh)
+        coeff[keep] = trial[i, 0]
+        windows, whole = closed_windows(coeff.reshape(nh, 2))
+        if not whole:
+            opened[i] = 1 - sum(right - left for left, right in windows) / tau
+            force[i], slipped[i] = _open_arc(trial[i], windows, law, keep)
+
+    if law.mu == 0:
+        force[:, 1:] = 0
+        force[:, 0, 0] -= law.preload
+        return force, opened, np.zeros(n, bool), defect
+
+    history = trial @ grid[:, keep].T
+    limit = law.mu * np.maximum(history[:, 0], 0)
+    active = (opened == 0) & (np.linalg.norm(history[:, 1:], axis=1) > limit).any(axis=1)
+    if np.any(active):
+        points = np.flatnonzero(active)
+        stuck, offset = _stick(history[points, 1:], limit[points])
+        force[points[stuck], 1:, 0] += offset[stuck]
+        moving = points[~stuck]
+        if len(moving):
+            shear, defect[moving], slipped[moving] = _periodic(
+                history[moving, 1:], limit[moving], law.cycle
+            )
+            force[moving, 1:] = shear @ transform[keep].T
+    force[:, 0, 0] -= law.preload
+    return force, opened, slipped, defect
