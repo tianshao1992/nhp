@@ -124,7 +124,7 @@ from pathlib import Path
 
 from IPython.display import Image, display
 
-root = next(p for p in (Path.cwd(), *Path.cwd().parents) if (p / 'nhp/harmonic.py').is_file())
+root = next(p for p in (Path.cwd(), *Path.cwd().parents) if (p / 'nhp/__init__.py').is_file())
 paper = root / 'examples' / '{folder}'
 results = paper / 'results'
 recompute = False  # True 会重新计算并更新本篇 results，长分支可能需要数分钟

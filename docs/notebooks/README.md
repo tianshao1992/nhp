@@ -30,7 +30,7 @@ python -m pip install jupyterlab
 python -m jupyterlab docs/notebooks
 ```
 
-打开实验，选择安装了本项目依赖的 Python 内核，执行 **Restart Kernel and Run All Cells**。若用 VS Code，也可以直接选择装有 `ipykernel` 的项目解释器。首个代码单元会从当前目录向上定位 `nhp/harmonic.py`。示例暂将本内核的 PyTorch 计算线程数设为 1。
+打开实验，选择安装了本项目依赖的 Python 内核，执行 **Restart Kernel and Run All Cells**。若用 VS Code，也可以直接选择装有 `ipykernel` 的项目解释器。首个代码单元会从当前目录向上定位 `nhp/__init__.py`。示例暂将本内核的 PyTorch 计算线程数设为 1。
 
 ## 如何读数值结果
 
