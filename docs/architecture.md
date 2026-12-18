@@ -10,6 +10,18 @@
 
 [时域微凸体](../nhp/forces/transient.py) 用隐式步进计算给定一维或平面轨迹的剪力，支持标量时变刚度和方向相关摩擦系数。用于 [2003 时域算例](../examples/2003_time_domain_friction/README.md)。两者都没有注册成自动微分或稳定性通用力元。通用周期粘滑问题仍使用 `Friction`。
 
+## 在谐波包中选择离散方法
+
+[nhp.harmonic](../nhp/harmonic/) 将物理矩阵、线性算子、Fourier 变换与残差分开。组装层和分析层之间仍使用原有的实系数顺序。
+
+| 任务 | 入口 | 检查 |
+| --- | --- | --- |
+| 一般频响、事件积分、峰值和灵敏度 | [HarmonicBalance](../nhp/harmonic/balance.py) | 单独检查谐波阶次和采样数。二阶收缩在 [derivatives](../nhp/harmonic/derivatives.py) 中 |
+| 在一个频点判断截断是否足够 | [AdaptiveHB](../nhp/harmonic/adaptive.py) | 逐级补零并校正，检查返回值的 `converged` 和 `history` |
+| 用相位位移求定频周期解 | [TimeCollocation](../nhp/harmonic/collocation.py) | 只支持常矩阵、定幅谐波载荷和无记忆采样力。用 `to_fourier` 后比较 |
+
+两种离散方法共用 [Fourier 变换](../nhp/harmonic/fourier.py) 和定频 Newton 求解器。[数值实验](harmonic.md)展示了为什么相同采样网格上的解一致仍可能受混叠影响。
+
 ## 从物理方程到可选分析
 
 物理模型描述 $M\ddot x+C\dot x+Kx+f_n=f_l$。同一套结构可以用不同的谐波阶数、采样网格和导数实现。`Model` 不保存截断阶数、力元或求解器。`Model`、`DynamicStiffness`、`HarmonicBalance` 放在[谐波包](../nhp/harmonic/)，分别表示物理量、线性 Fourier 算子和平衡方程。
