@@ -1,125 +1,14 @@
-"""线性多自由度系统的实 Fourier 坐标 / Linear dynamics in real Fourier coordinates.
-
-θ = ωt,  x(θ) = a₀ + Σₕ [aₕ cos(hθ) + bₕ sin(hθ)].
-每阶按 [aₕ, bₕ] 排列，保留直流正弦占位。The DC sine slot is a placeholder.
-"""
+"""实 Fourier 系数下的周期平衡 / Harmonic balance in real Fourier coordinates."""
 
 from copy import copy
 from dataclasses import dataclass
-from math import tau
 from numbers import Integral
 
 import torch
-from scipy.linalg import eigvalsh
 
-from .forces.projection import projection_for
-from .timing import timed
-
-
-class Model:
-    """物理坐标中的 Mẍ + Cẋ + Kx / Physical matrices independent of harmonic order."""
-
-    def __init__(self, *, K, C, M, device="cpu", max_matrix_bytes=None):
-        self.device = torch.device(device)
-        self.max_matrix_bytes = max_matrix_bytes
-
-        def matrix(value):
-            if torch.as_tensor(value).is_complex():
-                raise ValueError("physical matrices must be real")
-            a = torch.as_tensor(value, dtype=torch.float64, device=self.device)
-            return a.reshape(1, 1) if a.ndim == 0 else a
-
-        self.K, self.C, self.M = map(matrix, (K, C, M))
-        shape = self.K.shape
-        if (
-            len(shape) != 2
-            or shape[0] == 0
-            or shape[0] != shape[1]
-            or self.C.shape != shape
-            or self.M.shape != shape
-        ):
-            raise ValueError("M, C and K must be nonempty square matrices of the same size")
-        if not all(is_finite(a) for a in (self.K, self.C, self.M)):
-            raise ValueError("physical matrices must be finite")
-        self.Nf = shape[0]
-
-    def harmonics(self, Nh):
-        """为每个 Fourier 阶次生成线性算子 / Nh counts DC and positive orders."""
-        return DynamicStiffness(self, Nh)
-
-    def natural_frequencies(self):
-        """无阻尼固有频率 / Solve Kφ = (2πf)²Mφ and return f in Hz."""
-        return eigvalsh(self.K.detach().cpu().numpy(), self.M.detach().cpu().numpy()) ** 0.5 / tau
-
-
-class DynamicStiffness:
-    """实 Fourier 动刚度与 Hill 扰动 / Real Fourier and Hill operators."""
-
-    def __init__(self, model, Nh):
-        if not isinstance(Nh, Integral) or isinstance(Nh, bool) or Nh < 1:
-            raise ValueError("Nh must be a positive integer including DC")
-        self.K, self.C, self.M = model.K, model.C, model.M
-        Nf = model.Nf
-        size = 2 * int(Nh) * Nf
-        if model.max_matrix_bytes is not None and 8 * size**2 > model.max_matrix_bytes:
-            raise MemoryError(
-                f"one {size} x {size} HB matrix needs {8 * size**2:,} bytes. "
-                "Project the model first or increase max_matrix_bytes."
-            )
-        self.device = model.device
-        self.Nh, self.Nf = Nh, Nf
-        harmonics = torch.arange(Nh, device=self.device)
-        self._harmonic = harmonics[:, None, None].to(torch.float64)
-        self._cosine = 2 * Nf * harmonics[:, None] + torch.arange(Nf, device=self.device)
-        self._sine = self._cosine + Nf
-
-    def _assemble(self, diagonal, coupling=None):
-        """每阶组装 [[D, G], [-G, D]] / Assemble one block per harmonic.
-
-        正弦与余弦的导数决定非对角块的符号。
-        The time derivative maps (aₕ, bₕ) to hω(bₕ, -aₕ).
-        """
-        size = 2 * self.Nh * self.Nf
-        matrix = torch.zeros((size, size), dtype=torch.float64, device=self.device)
-        cos, sin = self._cosine, self._sine
-        diagonal = diagonal.to(matrix)
-        matrix[cos[:, :, None], cos[:, None, :]] = diagonal
-        matrix[sin[:, :, None], sin[:, None, :]] = diagonal
-        if coupling is not None:
-            coupling = coupling.to(matrix)
-            matrix[cos[:, :, None], sin[:, None, :]] = coupling
-            matrix[sin[:, :, None], cos[:, None, :]] = -coupling
-        return matrix
-
-    def get_A(self, w):
-        """线性平衡块 / Dynamic stiffness, D = K - (hω)²M and G = hωC."""
-        h = self._harmonic
-        diagonal = self.K - self.M * (h.square() * w * w)
-        coupling = self.C * (h * w)
-        return self._assemble(diagonal, coupling).unsqueeze(0)
-
-    def get_DADw(self, w):
-        """频率切线 / First derivative, D_ω = -2h²ωM and G_ω = hC."""
-        h = self._harmonic
-        return self._assemble(-self.M * (h.square() * w) * 2, self.C * h).unsqueeze(0)
-
-    def get_D2ADw2(self, w):
-        """频率曲率 / Second derivative, D_ωω = -2h²M and G_ωω = 0."""
-        return self._assemble(-2 * self.M * self._harmonic.square()).unsqueeze(0)
-
-    def get_B(self, w):
-        """Hill 扰动块 / λ and λ² blocks after d/dt → d/dt + λ.
-
-        B₁ = C + 2M(d/dt),  B₂ = M, with the time derivative in Fourier form.
-        """
-        B1 = self._assemble(self.C, (2 * self._harmonic * w) * self.M)
-        B2 = self._assemble(self.M)
-        return B1.detach(), B2.detach()
-
-    def get_DBDw(self, w):
-        """B₁ 的频率导数 / Frequency derivative of B₁, with G_ω = 2hM."""
-        dB1 = self._assemble(torch.zeros_like(self.C), (2 * self._harmonic) * self.M)
-        return dB1.detach()
+from ..timing import timed
+from .derivatives import directional_jacobian, stationarity_row
+from .linear import DynamicStiffness, is_finite, solve_linear
 
 
 @dataclass(frozen=True)
@@ -140,24 +29,6 @@ class HBConfig:
             raise ValueError("require harmonics >= 0 and samples > 2 * harmonics")
 
 
-def solve_linear(matrix, rhs):
-    """先缩放行和列，再求解 A x = b / Equilibrate rows and columns.
-
-    Solve (D_r⁻¹ A D_c⁻¹)y = D_r⁻¹ b and recover x = D_c⁻¹ y.
-    D_r、D_c 取对应方向的最大绝对值。Column norms use the row-scaled matrix.
-    """
-    tiny = torch.finfo(matrix.dtype).tiny
-    row = matrix.abs().amax(dim=-1, keepdim=True).clamp_min(tiny)
-    matrix = matrix / row
-    column = matrix.abs().amax(dim=-2, keepdim=True).clamp_min(tiny)
-    correction = torch.linalg.solve(matrix / column, rhs / row)
-    return (correction / column.transpose(-1, -2)).squeeze(-1)
-
-
-def is_finite(values):
-    return bool(torch.isfinite(values).all())
-
-
 class HarmonicBalance:
     """周期响应的频域方程 / Fourier equilibrium of a periodic response.
 
@@ -167,6 +38,8 @@ class HarmonicBalance:
     """
 
     def __init__(self, model, fl, fn, config=HBConfig(), *, timing_hook=None):
+        from ..forces.projection import projection_for
+
         self.model, self.config = model, config
         self.Nf, self.Nh = model.Nf, config.harmonics + 1
         self.device, self.size = model.device, 2 * self.Nf * self.Nh
@@ -311,54 +184,18 @@ class HarmonicBalance:
         if not jacobian:
             return residual, None
 
-        # 伴随方程 / The adjoint satisfies Jᵀ λ = ∇H.
-        # dg = (Pv)ᵀ(P dq) - λᵀ[(dJ)v + dR_ω].
-        # 二阶项只需计算标量收缩 / Contract second derivatives with v and λ.
-        multiplier = solve_linear(tangent.transpose(-1, -2), gradient.unsqueeze(-1))
-        a_w = self.linear.get_DADw(w).detach()
-        nonlinear_row = self.aft.get_hessian_row(
-            multiplier,
+        row = stationarity_row(
+            self,
+            q,
+            w,
+            parameter,
+            selected,
+            tangent,
+            gradient,
             response_w,
-            parameter[1] if vary_parameter else None,
+            vary_parameter=vary_parameter,
         )
-
-        row_q = -(multiplier.unsqueeze(1) @ a_w).squeeze(1) - nonlinear_row[0]
-        row_q[:, selected] += response_w[:, selected]
-        row_w = -(multiplier.unsqueeze(1) @ a_w @ response_w.unsqueeze(-1)).sum()
-        if hasattr(self.aft, "get_directional_jacobian"):
-            row_w -= (multiplier.unsqueeze(1) @ self._analytic_frequency_second(w, q)).sum()
-        else:
-            get_curvature = getattr(self.linear, "get_D2ADw2", None)
-            if get_curvature is None:
-                row_w -= self.aft.frequency_derivative(
-                    lambda omega: (
-                        multiplier.unsqueeze(1) @ self.linear.get_DADw(omega) @ q.unsqueeze(-1)
-                    ).sum(),
-                    w,
-                )
-            else:
-                row_w -= (
-                    multiplier.unsqueeze(1) @ get_curvature(w).detach() @ q.unsqueeze(-1)
-                ).sum()
-            row_w += self.aft.frequency_derivative(
-                lambda omega: (multiplier * self.fl.get_dfdw(omega).reshape_as(q)).sum(),
-                w,
-            )
-        columns = [row_q, row_w.reshape(1, 1)]
-        if vary_parameter:
-            columns.append(-nonlinear_row[1].reshape(1, 1))
-        row = torch.cat(columns, dim=1).unsqueeze(1).detach()
         return residual, torch.cat((derivatives, row), dim=1)
-
-    def _analytic_frequency_second(self, w, q):
-        """固定 q 的频率二阶偏导 / R_ωω = A_ωω q - F_E,ωω at fixed q."""
-        matrix_second = getattr(self.linear, "get_D2ADw2", None)
-        forcing_second = getattr(self.fl, "get_d2fdw2", None)
-        if matrix_second is None or forcing_second is None:
-            raise ValueError("analytic frequency curvature requires get_D2ADw2 and get_d2fdw2")
-        return matrix_second(w).detach() @ q.unsqueeze(-1) - forcing_second(w).detach().reshape(
-            1, -1, 1
-        )
 
     @timed("solver.peak_curvature")
     def peak_curvature(self, w, p, X, name, DOF=0, *, harmonic=1):
@@ -382,48 +219,6 @@ class HarmonicBalance:
         )
         response = solve_linear(derivative[:, :-1, :-1], -derivative[:, :-1, -1:])
         return (derivative[:, -1, :-1] * response).sum(dim=-1) + derivative[:, -1, -1]
-
-    def _directional_jacobian(self, q, w, parameter, response, direction, *, vary_parameter):
-        """沿平衡支切向求导 / Differentiate [R_q, R_ω, R_p] along the response.
-
-        D_a = ∂_a + q_a · ∂_q,  a ∈ {ω, p}.
-        解析后端直接求方向导数。The analytic backend uses directional derivatives.
-        The AD backend uses centered differences of the assembled Jacobian.
-        """
-        analytic = getattr(self.aft, "get_directional_jacobian", None)
-        if analytic is not None:
-            name = parameter[0] if vary_parameter else None
-            in_frequency = direction == "w"
-            nonlinear = analytic(response, name, change=0.0 if in_frequency else 1.0)
-            a_w = self.linear.get_DADw(w).detach()
-            row_q = nonlinear[:, :, : self.size]
-            row_w = a_w @ response.unsqueeze(-1)
-            if in_frequency:
-                row_q = row_q + a_w
-                row_w = row_w + self._analytic_frequency_second(w, q)
-            return torch.cat((row_q, row_w, nonlinear[:, :, self.size :]), dim=-1)
-
-        eps = torch.finfo(q.dtype).eps ** (1.0 / 3.0)
-        value = w if direction == "w" else parameter[1]
-        interval = eps * max(1.0, abs(value.item()), q.abs().max().item())
-        interval /= max(1.0, response.abs().max().item())
-        if direction == "w":
-            interval = min(interval, w.item() / 4.0)
-
-        def at(delta):
-            frequency = w + delta if direction == "w" else w
-            varied = parameter if direction == "w" else (parameter[0], value + delta)
-            _, derivative = self.equilibrium(
-                q + delta * response,
-                frequency,
-                True,
-                parameter=varied,
-                frequency=True,
-                vary_parameter=vary_parameter,
-            )
-            return derivative
-
-        return (at(interval) - at(-interval)) / (2 * interval)
 
     @timed("sensitivity.response")
     def response_derivatives(self, w, p, X, D_lu, names):
@@ -461,8 +256,8 @@ class HarmonicBalance:
         if len(names) == 1:
             return first
 
-        changes = self._directional_jacobian(
-            q, w, parameter, first, names[0], vary_parameter=parameter is not None
+        changes = directional_jacobian(
+            self, q, w, parameter, first, names[0], vary_parameter=parameter is not None
         )
         if names[1] == "X":
             second = solve(-changes[:, :, :size])

@@ -44,7 +44,7 @@ velocity = w * aft.freq_time(X, order=1)
 
 ## 2. 每个谐波上平衡什么
 
-将运动方程投影到余弦和正弦基上。[动力刚度](../nhp/harmonic.py) 逐阶组装 $A=\operatorname{diag}(A_0,\ldots,A_H)$，再由 [HarmonicBalance](../nhp/harmonic.py) 加入非线性力和外力。
+将运动方程投影到余弦和正弦基上。[动力刚度](../nhp/harmonic/linear.py) 逐阶组装 $A=\operatorname{diag}(A_0,\ldots,A_H)$，再由 [HarmonicBalance](../nhp/harmonic/balance.py) 加入非线性力和外力。
 
 $$
 A_h=
@@ -152,7 +152,7 @@ Jq_{\alpha\beta}=-\big[(D_\alpha J)q_\beta+D_\alpha R_\beta\big],\qquad
 D_\alpha=\partial_\alpha+q_\alpha\cdot\nabla_q .
 $$
 
-每个灵敏度方向都复用同一个切线矩阵。[`response_derivatives`](../nhp/harmonic.py) 包含外力的频率变化，通用二阶响应在 AD 路径上用组装切线的中心差分，在解析路径上用方向导数。[sensitivity.py](../nhp/sensitivity.py) 计算响应与波形峰值灵敏度，已计入频变外载的一、二阶导数。对随转速平方变化的不平衡激励，求频率灵敏度时必须保留 $F_{E,\omega}$。
+每个灵敏度方向都复用同一个切线矩阵。[`response_derivatives`](../nhp/harmonic/balance.py) 包含外力的频率变化，通用二阶响应在 AD 路径上用组装切线的中心差分，在解析路径上用方向导数。[sensitivity.py](../nhp/sensitivity.py) 计算响应与波形峰值灵敏度，已计入频变外载的一、二阶导数。对随转速平方变化的不平衡激励，求频率灵敏度时必须保留 $F_{E,\omega}$。
 
 ## 6. 共振峰与稳定性分别回答什么
 

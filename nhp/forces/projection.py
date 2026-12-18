@@ -1,9 +1,8 @@
 """Shared harmonic coefficient layout and Fourier transforms."""
 
 import torch
-import torch.fft as tfft
-from torch.nn.functional import pad
 
+from ..harmonic.fourier import analyze, phase_history, synthesize
 from ..timing import timed
 
 
@@ -45,25 +44,6 @@ class HarmonicProjection:
             pairs = pairs[:, :, self.force.DOF].reshape(self.Nh, 2, -1)
         return pairs
 
-    def _fft_modes(self, pairs):
-        # 正频率复系数用 Xcₕ - i Xsₕ，实信号的共轭对各占一半。
-        # For h > 0, rFFT stores Nt (Xcₕ - i Xsₕ)/2, and the DC bin is Nt X₀.
-        cosine, sine = pairs.unbind(dim=1)
-        modes = torch.complex(cosine, -sine).T * (self.Nt / 2)
-        return torch.cat(
-            (
-                torch.complex(cosine[0], torch.zeros_like(cosine[0]))[:, None] * self.Nt,
-                modes[:, 1:],
-            ),
-            dim=1,
-        )
-
-    def _spectrum(self, modes, order):
-        if order:
-            harmonic = torch.arange(self.Nh, dtype=modes.real.dtype, device=modes.device)
-            modes = modes * (1j * harmonic) ** order
-        return pad(modes, (0, self.Nt // 2 + 1 - self.Nh))
-
     @timed("aft.reconstruct")
     def freq_time(self, X, order=0, *, local=False):
         """按相位重构 x 或其导数。Reconstruct x or its phase derivatives.
@@ -71,26 +51,14 @@ class HarmonicProjection:
         dᵐe^(ihθ)/dθᵐ = (ih)ᵐ e^(ihθ). For a time derivative, multiply by ωᵐ.
         物理时间导数需再乘 ωᵐ。local=True 仅重构力元自由度。
         """
-        if order not in (0, 1, 2):
-            raise ValueError("the phase derivative order must be 0, 1, or 2")
-        modes = self._fft_modes(self._harmonic_pairs(X, local=local))
-        return tfft.irfft(self._spectrum(modes, order), n=self.Nt, dim=-1)
+        return synthesize(self._harmonic_pairs(X, local=local), self.Nt, order)
 
     def time_freq(self, x):
-        # 从复频谱恢复实系数。Recover Xcₕ = 2 Re(cₕ) and Xsₕ = -2 Im(cₕ), h > 0.
-        coefficients = torch.view_as_real(tfft.rfft(x, dim=-1)) / self.Nt
-        dc_scale = coefficients.new_tensor((1, 0))
-        harmonic_scale = coefficients.new_tensor((2, -2))
-        coefficients = torch.cat(
-            (coefficients[:, :1] * dc_scale, coefficients[:, 1:] * harmonic_scale), dim=1
-        )
-        return coefficients.permute(1, 2, 0)
+        return analyze(x)
 
     @timed("aft.reconstruct")
     def _reconstruct(self, pairs):
-        modes = self._fft_modes(pairs)
-        spectra = torch.stack([self._spectrum(modes, order) for order in (0, 1, 2)])
-        return tfft.irfft(spectra, n=self.Nt, dim=-1).unbind(dim=0)
+        return phase_history(pairs, self.Nt)
 
     @timed("aft.sampled_force")
     def _sample_force(self, displacement, velocity, acceleration):

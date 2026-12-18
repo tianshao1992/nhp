@@ -1311,7 +1311,7 @@ python -m demo.verify_cubic_folds</code></pre>
 python -m pip install -e &quot;.[demo,notebooks]&quot;
 python -m pip install jupyterlab
 python -m jupyterlab docs/notebooks</code></pre>
-<p>打开实验，选择安装了本项目依赖的 Python 内核，执行 <strong>Restart Kernel and Run All Cells</strong>。若用 VS Code，也可以直接选择装有 <code>ipykernel</code> 的项目解释器。首个代码单元会从当前目录向上定位 <code>nhp/harmonic.py</code>。示例暂将本内核的 PyTorch 计算线程数设为 1。</p>
+<p>打开实验，选择安装了本项目依赖的 Python 内核，执行 <strong>Restart Kernel and Run All Cells</strong>。若用 VS Code，也可以直接选择装有 <code>ipykernel</code> 的项目解释器。首个代码单元会从当前目录向上定位 <code>nhp/__init__.py</code>。示例暂将本内核的 PyTorch 计算线程数设为 1。</p>
 <h2>如何读数值结果</h2>
 <ul>
 <li><strong>残差</strong>衡量指定离散方程的平衡。先确认所跟踪的分支，再核对独立积分和谐波加密。</li>
@@ -1353,7 +1353,7 @@ x = aft.freq_time(X)            # 所有自由度的位移样本
 velocity = w * aft.freq_time(X, order=1)</code></pre>
 <p><a href="../nhp/forces/projection.py"><code>freq_time</code></a> 的 <code>order</code> 表示对相位求导。换成物理时间导数要乘 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msup><mi>ω</mi><mrow><mi mathvariant="normal">o</mi><mi mathvariant="normal">r</mi><mi mathvariant="normal">d</mi><mi mathvariant="normal">e</mi><mi mathvariant="normal">r</mi></mrow></msup><annotation encoding="application/x-tex">\omega^{\mathrm{order}}</annotation></semantics></math>。例如一阶导数将第 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>h</mi><annotation encoding="application/x-tex">h</annotation></semantics></math> 阶系数变为 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>h</mi><mi>ω</mi><mo stretchy="false" form="prefix">(</mo><msub><mi>b</mi><mi>h</mi></msub><mo>,</mo><mi>−</mi><msub><mi>a</mi><mi>h</mi></msub><mo stretchy="false" form="postfix">)</mo></mrow><annotation encoding="application/x-tex">h\omega(b_h,-a_h)</annotation></semantics></math>，这就确定了阻尼块的正负号。</p>
 <h2>2. 每个谐波上平衡什么</h2>
-<p>将运动方程投影到余弦和正弦基上。<a href="../nhp/harmonic.py">动力刚度</a> 逐阶组装 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>A</mi><mo>=</mo><mrow><mi mathvariant="normal">diag</mi><mo>&#8289;</mo></mrow><mo stretchy="false" form="prefix">(</mo><msub><mi>A</mi><mn>0</mn></msub><mo>,</mo><mi>…</mi><mo>,</mo><msub><mi>A</mi><mi>H</mi></msub><mo stretchy="false" form="postfix">)</mo></mrow><annotation encoding="application/x-tex">A=\operatorname{diag}(A_0,\ldots,A_H)</annotation></semantics></math>，再由 <a href="../nhp/harmonic.py">HarmonicBalance</a> 加入非线性力和外力。</p>
+<p>将运动方程投影到余弦和正弦基上。<a href="../nhp/harmonic/linear.py">动力刚度</a> 逐阶组装 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>A</mi><mo>=</mo><mrow><mi mathvariant="normal">diag</mi><mo>&#8289;</mo></mrow><mo stretchy="false" form="prefix">(</mo><msub><mi>A</mi><mn>0</mn></msub><mo>,</mo><mi>…</mi><mo>,</mo><msub><mi>A</mi><mi>H</mi></msub><mo stretchy="false" form="postfix">)</mo></mrow><annotation encoding="application/x-tex">A=\operatorname{diag}(A_0,\ldots,A_H)</annotation></semantics></math>，再由 <a href="../nhp/harmonic/balance.py">HarmonicBalance</a> 加入非线性力和外力。</p>
 <p><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>A</mi><mi>h</mi></msub><mo>=</mo><mrow><mo stretchy="true" form="prefix">[</mo><mtable><mtr><mtd columnalign="center" style="text-align: center"><mi>K</mi><mo>−</mo><mo stretchy="false" form="prefix">(</mo><mi>h</mi><mi>ω</mi><msup><mo stretchy="false" form="postfix">)</mo><mn>2</mn></msup><mi>M</mi></mtd><mtd columnalign="center" style="text-align: center"><mi>h</mi><mi>ω</mi><mi>C</mi></mtd></mtr><mtr><mtd columnalign="center" style="text-align: center"><mi>−</mi><mi>h</mi><mi>ω</mi><mi>C</mi></mtd><mtd columnalign="center" style="text-align: center"><mi>K</mi><mo>−</mo><mo stretchy="false" form="prefix">(</mo><mi>h</mi><mi>ω</mi><msup><mo stretchy="false" form="postfix">)</mo><mn>2</mn></msup><mi>M</mi></mtd></mtr></mtable><mo stretchy="true" form="postfix">]</mo></mrow><mo>,</mo><mspace width="2.0em"></mspace><mi>R</mi><mo stretchy="false" form="prefix">(</mo><mi>q</mi><mo>,</mo><mi>ω</mi><mo>,</mo><mi>p</mi><mo stretchy="false" form="postfix">)</mo><mo>=</mo><mi>A</mi><mi>q</mi><mo>+</mo><msub><mi>F</mi><mi>N</mi></msub><mo stretchy="false" form="prefix">(</mo><mi>q</mi><mo>,</mo><mi>p</mi><mo stretchy="false" form="postfix">)</mo><mo>−</mo><msub><mi>F</mi><mi>E</mi></msub><mo stretchy="false" form="prefix">(</mo><mi>ω</mi><mo stretchy="false" form="postfix">)</mo><mo>=</mo><mn>0</mn><mi>.</mi></mrow><annotation encoding="application/x-tex">
 A_h=
 \begin{bmatrix}
@@ -1482,7 +1482,7 @@ Jq_\alpha=-R_\alpha,\qquad
 Jq_{\alpha\beta}=-\big[(D_\alpha J)q_\beta+D_\alpha R_\beta\big],\qquad
 D_\alpha=\partial_\alpha+q_\alpha\cdot\nabla_q .
 </annotation></semantics></math></p>
-<p>每个灵敏度方向都复用同一个切线矩阵。<a href="../nhp/harmonic.py"><code>response_derivatives</code></a> 包含外力的频率变化，通用二阶响应在 AD 路径上用组装切线的中心差分，在解析路径上用方向导数。<a href="../nhp/sensitivity.py">sensitivity.py</a> 计算响应与波形峰值灵敏度，已计入频变外载的一、二阶导数。对随转速平方变化的不平衡激励，求频率灵敏度时必须保留 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>F</mi><mrow><mi>E</mi><mo>,</mo><mi>ω</mi></mrow></msub><annotation encoding="application/x-tex">F_{E,\omega}</annotation></semantics></math>。</p>
+<p>每个灵敏度方向都复用同一个切线矩阵。<a href="../nhp/harmonic/balance.py"><code>response_derivatives</code></a> 包含外力的频率变化，通用二阶响应在 AD 路径上用组装切线的中心差分，在解析路径上用方向导数。<a href="../nhp/sensitivity.py">sensitivity.py</a> 计算响应与波形峰值灵敏度，已计入频变外载的一、二阶导数。对随转速平方变化的不平衡激励，求频率灵敏度时必须保留 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>F</mi><mrow><mi>E</mi><mo>,</mo><mi>ω</mi></mrow></msub><annotation encoding="application/x-tex">F_{E,\omega}</annotation></semantics></math>。</p>
 <h2>6. 共振峰与稳定性分别回答什么</h2>
 <p><strong>共振寻峰（resonance tracking）</strong> 关注固定参数时，某阶幅值如何随频率变化。用 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>P</mi><annotation encoding="application/x-tex">P</annotation></semantics></math> 提取目标自由度、目标阶的余弦和正弦系数，令 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi mathvariant="normal">Φ</mi><mo>=</mo><msup><mrow><mo stretchy="true" form="prefix">‖</mo><mi>P</mi><mi>q</mi><mo stretchy="true" form="postfix">‖</mo></mrow><mn>2</mn></msup><mi>/</mi><mn>2</mn></mrow><annotation encoding="application/x-tex">\Phi=\lVert Pq\rVert^2/2</annotation></semantics></math>。在正则平衡点求解</p>
 <p><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>R</mi><mo>=</mo><mn>0</mn><mo>,</mo><mspace width="2.0em"></mspace><mi>J</mi><mi>v</mi><mo>=</mo><mi>−</mi><msub><mi>R</mi><mi>ω</mi></msub><mo>,</mo><mspace width="2.0em"></mspace><mi>g</mi><mo>=</mo><mfrac><mrow><mi>d</mi><mi mathvariant="normal">Φ</mi></mrow><mrow><mi>d</mi><mi>ω</mi></mrow></mfrac><mo>=</mo><mo stretchy="false" form="prefix">(</mo><mi>P</mi><mi>q</mi><msup><mo stretchy="false" form="postfix">)</mo><mi>T</mi></msup><mi>P</mi><mi>v</mi><mo>=</mo><mn>0</mn><mi>.</mi></mrow><annotation encoding="application/x-tex">
@@ -1872,7 +1872,7 @@ E(X,Y)=\frac{\|X-Y\|_F}{\max(\|X\|_F,\|Y\|_F)}.
 </tbody>
 </table>
 <p>投影包含 <code>process(q)</code>、局部力计算和矩阵装配，每次刷新缓存。完整 Newton 从线性初值开始，含残差、切线、线搜索和线性求解，排除建模、绘图和写盘。中心差分在 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>h</mi><mo>=</mo><msup><mn>10</mn><mrow><mi>−</mi><mn>6</mn></mrow></msup><mo stretchy="false" form="postfix">∥</mo><mi>q</mi><msub><mo stretchy="false" form="postfix">∥</mo><mn>2</mn></msub></mrow><annotation encoding="application/x-tex">h=10^{-6}\|q\|_2</annotation></semantics></math> 下调用 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>2</mn><mrow><mi mathvariant="normal">dim</mi><mo>&#8289;</mo></mrow><mo stretchy="false" form="prefix">(</mo><mi>q</mi><mo stretchy="false" form="postfix">)</mo></mrow><annotation encoding="application/x-tex">2\dim(q)</annotation></semantics></math> 次力值路径，含其计算图开销。各列独立计时，不能相加。</p>
-<p><strong>为什么转子碰摩的结论不同？</strong> 当前<a href="../nhp/forces/analytic/sampled.py">采样解析实现</a> 显式装配所有采样点上的局部导数并收缩 Fourier 基，AD 路径使用 FFT 和批量反向求导。这个工况的一阶切线和定频求解用 AD 更快，但完整 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>D</mi><mi>v</mi></msub><mi>J</mi></mrow><annotation encoding="application/x-tex">D_vJ</annotation></semantics></math> 仍是解析更快。实际<a href="../nhp/harmonic.py">共振峰校正</a> 只需二阶导数收缩，不能把表中整块 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>D</mi><mi>v</mi></msub><mi>J</mi></mrow><annotation encoding="application/x-tex">D_vJ</annotation></semantics></math> 的耗时比套到寻峰过程上。</p>
+<p><strong>为什么转子碰摩的结论不同？</strong> 当前<a href="../nhp/forces/analytic/sampled.py">采样解析实现</a> 显式装配所有采样点上的局部导数并收缩 Fourier 基，AD 路径使用 FFT 和批量反向求导。这个工况的一阶切线和定频求解用 AD 更快，但完整 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>D</mi><mi>v</mi></msub><mi>J</mi></mrow><annotation encoding="application/x-tex">D_vJ</annotation></semantics></math> 仍是解析更快。实际<a href="../nhp/harmonic/derivatives.py">共振峰校正</a> 只需二阶导数收缩，不能把表中整块 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>D</mi><mi>v</mi></msub><mi>J</mi></mrow><annotation encoding="application/x-tex">D_vJ</annotation></semantics></math> 的耗时比套到寻峰过程上。</p>
 <h2>4. 高刚度时如何判断哪一套更准</h2>
 <p>选 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>k</mi><mo>=</mo><msup><mn>10</mn><mn>8</mn></msup></mrow><annotation encoding="application/x-tex">k=10^8</annotation></semantics></math>、<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>ω</mi><mo>=</mo><mn>5.5</mn></mrow><annotation encoding="application/x-tex">\omega=5.5</annotation></semantics></math>。收敛波形的最大穿透量约 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>1.99</mn><mo>×</mo><msup><mn>10</mn><mrow><mi>−</mi><mn>6</mn></mrow></msup></mrow><annotation encoding="application/x-tex">1.99\times10^{-6}</annotation></semantics></math>，接触相位宽度约 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mn>0.001263</mn><annotation encoding="application/x-tex">0.001263</annotation></semantics></math> rad。1024 点均匀采样在这个工作点漏掉接触。事件积分仍能给出非零力。</p>
 <table>
@@ -1992,7 +1992,7 @@ import numpy as np
 import torch
 
 # 在仓库根目录或其下的任意目录启动 / Locate the project root.
-root = next(p for p in (Path.cwd(), *Path.cwd().parents) if (p / &quot;nhp/harmonic.py&quot;).is_file())
+root = next(p for p in (Path.cwd(), *Path.cwd().parents) if (p / &quot;nhp/__init__.py&quot;).is_file())
 if str(root) not in sys.path:
     sys.path.insert(0, str(root))
 
@@ -2283,7 +2283,7 @@ import numpy as np
 import torch
 
 # 在仓库根目录或其下的任意目录启动 / Locate the project root.
-root = next(p for p in (Path.cwd(), *Path.cwd().parents) if (p / &quot;nhp/harmonic.py&quot;).is_file())
+root = next(p for p in (Path.cwd(), *Path.cwd().parents) if (p / &quot;nhp/__init__.py&quot;).is_file())
 if str(root) not in sys.path:
     sys.path.insert(0, str(root))
 
@@ -2507,7 +2507,7 @@ import numpy as np
 import torch
 
 # 在仓库根目录或其下的任意目录启动 / Locate the project root.
-root = next(p for p in (Path.cwd(), *Path.cwd().parents) if (p / &quot;nhp/harmonic.py&quot;).is_file())
+root = next(p for p in (Path.cwd(), *Path.cwd().parents) if (p / &quot;nhp/__init__.py&quot;).is_file())
 if str(root) not in sys.path:
     sys.path.insert(0, str(root))
 
@@ -2745,7 +2745,7 @@ import matplotlib.pyplot as plt
 import torch
 
 # 在仓库根目录或其下的任意目录启动 / Locate the project root.
-root = next(p for p in (Path.cwd(), *Path.cwd().parents) if (p / &quot;nhp/harmonic.py&quot;).is_file())
+root = next(p for p in (Path.cwd(), *Path.cwd().parents) if (p / &quot;nhp/__init__.py&quot;).is_file())
 if str(root) not in sys.path:
     sys.path.insert(0, str(root))
 
@@ -2929,7 +2929,7 @@ import numpy as np
 import torch
 
 # 在仓库根目录或其下的任意目录启动 / Locate the project root.
-root = next(p for p in (Path.cwd(), *Path.cwd().parents) if (p / &quot;nhp/harmonic.py&quot;).is_file())
+root = next(p for p in (Path.cwd(), *Path.cwd().parents) if (p / &quot;nhp/__init__.py&quot;).is_file())
 if str(root) not in sys.path:
     sys.path.insert(0, str(root))
 
@@ -3148,7 +3148,7 @@ import matplotlib.pyplot as plt
 import torch
 
 # 在仓库根目录或其下的任意目录启动 / Locate the project root.
-root = next(p for p in (Path.cwd(), *Path.cwd().parents) if (p / &quot;nhp/harmonic.py&quot;).is_file())
+root = next(p for p in (Path.cwd(), *Path.cwd().parents) if (p / &quot;nhp/__init__.py&quot;).is_file())
 if str(root) not in sys.path:
     sys.path.insert(0, str(root))
 
@@ -3582,7 +3582,7 @@ import matplotlib.pyplot as plt
 import torch
 
 # 在仓库根目录或其下的任意目录启动 / Locate the project root.
-root = next(p for p in (Path.cwd(), *Path.cwd().parents) if (p / &quot;nhp/harmonic.py&quot;).is_file())
+root = next(p for p in (Path.cwd(), *Path.cwd().parents) if (p / &quot;nhp/__init__.py&quot;).is_file())
 if str(root) not in sys.path:
     sys.path.insert(0, str(root))
 
@@ -3744,7 +3744,7 @@ import numpy as np
 import torch
 from IPython.display import Image, display
 
-root = next(p for p in (Path.cwd(), *Path.cwd().parents) if (p / &quot;nhp/harmonic.py&quot;).is_file())
+root = next(p for p in (Path.cwd(), *Path.cwd().parents) if (p / &quot;nhp/__init__.py&quot;).is_file())
 if str(root) not in sys.path:
     sys.path.insert(0, str(root))
 
@@ -3817,7 +3817,7 @@ print(&quot;恢复的 |r₁| (µm)&quot;, amp.round(5))</code></pre>
 恢复的 |r₁| (µm) [17.17474 29.89435 45.57955]</pre>
 <h2>为何零阶正弦占位会使 Newton 失效？</h2>
 <p>第四个质量没有线性接地弹簧，<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>K</mi><annotation encoding="application/x-tex">K</annotation></semantics></math> 奇异。Fourier 系数按 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="false" form="prefix">[</mo><msub><mi>a</mi><mn>0</mn></msub><mo>,</mo><msub><mi>b</mi><mn>0</mn></msub><mo>,</mo><msub><mi>a</mi><mn>1</mn></msub><mo>,</mo><msub><mi>b</mi><mn>1</mn></msub><mo>,</mo><mi>…</mi><mo stretchy="false" form="postfix">]</mo></mrow><annotation encoding="application/x-tex">[a_0,b_0,a_1,b_1,\ldots]</annotation></semantics></math> 排列。<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>a</mi><mn>0</mn></msub><annotation encoding="application/x-tex">a_0</annotation></semantics></math> 的真实静力平衡中存在非线性切线，但 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>b</mi><mn>0</mn></msub><mrow><mi mathvariant="normal">sin</mi><mo>&#8289;</mo></mrow><mo stretchy="false" form="prefix">(</mo><mn>0</mn><mi>θ</mi><mo stretchy="false" form="postfix">)</mo></mrow><annotation encoding="application/x-tex">b_0\sin(0\theta)</annotation></semantics></math> 对任何运动都没有贡献。若沿用 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>K</mi><msub><mi>b</mi><mn>0</mn></msub><mo>=</mo><mn>0</mn></mrow><annotation encoding="application/x-tex">Kb_0=0</annotation></semantics></math>，就留下了一个任意分量。</p>
-<p><a href="../nhp/harmonic.py">HarmonicBalance.matrix</a> 在标准模型中约束 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>b</mi><mn>0</mn></msub><mo>=</mo><mn>0</mn></mrow><annotation encoding="application/x-tex">b_0=0</annotation></semantics></math>，保留 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>a</mi><mn>0</mn></msub><annotation encoding="application/x-tex">a_0</annotation></semantics></math> 的物理方程。下面保持非线性切线完全相同，只替换占位块，比较两个 Jacobian 的秩。</p>
+<p><a href="../nhp/harmonic/balance.py">HarmonicBalance.matrix</a> 在标准模型中约束 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>b</mi><mn>0</mn></msub><mo>=</mo><mn>0</mn></mrow><annotation encoding="application/x-tex">b_0=0</annotation></semantics></math>，保留 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>a</mi><mn>0</mn></msub><annotation encoding="application/x-tex">a_0</annotation></semantics></math> 的物理方程。下面保持非线性切线完全相同，只替换占位块，比较两个 Jacobian 的秩。</p>
 <details class="code" open>
 <summary>
 Python　[4]
@@ -4452,7 +4452,7 @@ K_{ii}\Psi=-K_{ib},\qquad K_{ii}\Phi=M_{ii}\Phi\Lambda,\qquad
 V=\begin{bmatrix}I&amp;0\\\Psi&amp;\Phi\end{bmatrix},\qquad A_r=V^\top A V.
 </annotation></semantics></math></p>
 <p>用稀疏分解分批解右端，避免显式求逆。先检查 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>K</mi><mrow><mi>i</mi><mi>i</mi></mrow></msub><annotation encoding="application/x-tex">K_{ii}</annotation></semantics></math> 的零空间和 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>V</mi><annotation encoding="application/x-tex">V</annotation></semantics></math> 的列秩，再恢复原方程顺序，调用 <code>fe.project(V).to_model()</code>。<code>project</code> 只投影 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>M</mi><mo>,</mo><mi>C</mi><mo>,</mo><mi>K</mi></mrow><annotation encoding="application/x-tex">M,C,K</annotation></semantics></math>，不会继承节点标签。将测点写成 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>y</mi><mo>=</mo><mi>L</mi><mi>x</mi></mrow><annotation encoding="application/x-tex">y=Lx</annotation></semantics></math>，其中 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>L</mi><annotation encoding="application/x-tex">L</annotation></semantics></math> 已包含约束恢复。额外保留接口、载荷和测点的投影，扫频时只重构所需节点。</p>
-<p><a href="../nhp/harmonic.py">当前稠密求解层</a>保留直流正弦占位。最高阶 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>H</mi><annotation encoding="application/x-tex">H</annotation></semantics></math>、降阶维数 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>r</mi><annotation encoding="application/x-tex">r</annotation></semantics></math> 下，单个双精度 Fourier 方阵占 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>8</mn><mo stretchy="false" form="prefix">[</mo><mn>2</mn><mo stretchy="false" form="prefix">(</mo><mi>H</mi><mo>+</mo><mn>1</mn><mo stretchy="false" form="postfix">)</mo><mi>r</mi><msup><mo stretchy="false" form="postfix">]</mo><mn>2</mn></msup></mrow><annotation encoding="application/x-tex">8[2(H+1)r]^2</annotation></semantics></math> 字节。<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>H</mi><mo>=</mo><mn>10</mn><mo>,</mo><mi>r</mi><mo>=</mo><mn>256</mn></mrow><annotation encoding="application/x-tex">H=10,r=256</annotation></semantics></math> 时，<strong>一块就需 242 MiB</strong>。<code>max_matrix_bytes</code> 默认 256 MiB，仅限制单块。还要计入基矩阵、分解填充、切线、自动微分图及稳定性特征矩阵。分别记录峰值内存和耗时。</p>
+<p><a href="../nhp/harmonic/balance.py">当前稠密求解层</a>保留直流正弦占位。最高阶 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>H</mi><annotation encoding="application/x-tex">H</annotation></semantics></math>、降阶维数 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>r</mi><annotation encoding="application/x-tex">r</annotation></semantics></math> 下，单个双精度 Fourier 方阵占 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>8</mn><mo stretchy="false" form="prefix">[</mo><mn>2</mn><mo stretchy="false" form="prefix">(</mo><mi>H</mi><mo>+</mo><mn>1</mn><mo stretchy="false" form="postfix">)</mo><mi>r</mi><msup><mo stretchy="false" form="postfix">]</mo><mn>2</mn></msup></mrow><annotation encoding="application/x-tex">8[2(H+1)r]^2</annotation></semantics></math> 字节。<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>H</mi><mo>=</mo><mn>10</mn><mo>,</mo><mi>r</mi><mo>=</mo><mn>256</mn></mrow><annotation encoding="application/x-tex">H=10,r=256</annotation></semantics></math> 时，<strong>一块就需 242 MiB</strong>。<code>max_matrix_bytes</code> 默认 256 MiB，仅限制单块。还要计入基矩阵、分解填充、切线、自动微分图及稳定性特征矩阵。分别记录峰值内存和耗时。</p>
 <p>若仅界面自由度就超预算，下一步按阶次对 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>D</mi><mi>h</mi></msub><mo>=</mo><mi>K</mi><mo>−</mo><mo stretchy="false" form="prefix">(</mo><mi>h</mi><mi>ω</mi><msup><mo stretchy="false" form="postfix">)</mo><mn>2</mn></msup><mi>M</mi><mo>+</mo><mi mathvariant="normal">i</mi><mi>h</mi><mi>ω</mi><mi>C</mi></mrow><annotation encoding="application/x-tex">D_h=K-(h\omega)^2 M+\mathrm{i}h\omega C</annotation></semantics></math> 做稀疏凝聚。复系数取 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>a</mi><mi>h</mi></msub><mo>−</mo><mi mathvariant="normal">i</mi><msub><mi>b</mi><mi>h</mi></msub></mrow><annotation encoding="application/x-tex">a_h-\mathrm{i}b_h</annotation></semantics></math>。固定 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>h</mi><annotation encoding="application/x-tex">h</annotation></semantics></math> 后，联立求解</p>
 <p><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>D</mi><mrow><mi>i</mi><mi>i</mi></mrow></msub><mo stretchy="false" form="prefix">[</mo><mi>X</mi><mo>,</mo><mi>Y</mi><mo stretchy="false" form="postfix">]</mo><mo>=</mo><mo stretchy="false" form="prefix">[</mo><msub><mi>D</mi><mrow><mi>i</mi><mi>b</mi></mrow></msub><mo>,</mo><msub><mi>f</mi><mi>i</mi></msub><mo stretchy="false" form="postfix">]</mo><mo>,</mo><mspace width="2.0em"></mspace><msub><mi>D</mi><mi>b</mi></msub><mo>=</mo><msub><mi>D</mi><mrow><mi>b</mi><mi>b</mi></mrow></msub><mo>−</mo><msub><mi>D</mi><mrow><mi>b</mi><mi>i</mi></mrow></msub><mi>X</mi><mo>,</mo><mspace width="2.0em"></mspace><msubsup><mi>f</mi><mi>b</mi><mo>*</mo></msubsup><mo>=</mo><msub><mi>f</mi><mi>b</mi></msub><mo>−</mo><msub><mi>D</mi><mrow><mi>b</mi><mi>i</mi></mrow></msub><mi>Y</mi><mi>.</mi></mrow><annotation encoding="application/x-tex">
 D_{ii}[X,Y]=[D_{ib}, f_i],\qquad
@@ -4528,7 +4528,7 @@ u_i=W_i z,\qquad f_r=\sum_i W_i^\top f_i.
 <p><a href="../nhp/forces/drift.py">固定频率的漂移接触</a> 在 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>x</mi><mo stretchy="false" form="prefix">(</mo><mi>θ</mi><mo stretchy="false" form="postfix">)</mo><mo>+</mo><mi>v</mi><mi>θ</mi><mi>/</mi><mi>ω</mi></mrow><annotation encoding="application/x-tex">x(\theta)+v\theta/\omega</annotation></semantics></math> 上按速度转向和饱和事件投影，返回恒法载下的力和固定漂移切线。用于 <a href="../examples/2019_high_energy_rubbing/README.md">2019 高能碰摩</a>。若继续延拓频率，还要计入漂移随频率的导数。</p>
 <p><a href="../nhp/forces/transient.py">时域微凸体</a> 用隐式步进计算给定一维或平面轨迹的剪力，支持标量时变刚度和方向相关摩擦系数。用于 <a href="../examples/2003_time_domain_friction/README.md">2003 时域算例</a>。两者都没有注册成自动微分或稳定性通用力元。通用周期粘滑问题仍使用 <code>Friction</code>。</p>
 <h2>从物理方程到可选分析</h2>
-<p>物理模型描述 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>M</mi><mover><mi>x</mi><mo accent="true">̈</mo></mover><mo>+</mo><mi>C</mi><mover><mi>x</mi><mo accent="true">̇</mo></mover><mo>+</mo><mi>K</mi><mi>x</mi><mo>+</mo><msub><mi>f</mi><mi>n</mi></msub><mo>=</mo><msub><mi>f</mi><mi>l</mi></msub></mrow><annotation encoding="application/x-tex">M\ddot x+C\dot x+Kx+f_n=f_l</annotation></semantics></math>。同一套结构可以用不同的谐波阶数、采样网格和导数实现。<code>Model</code> 不保存截断阶数、力元或求解器。<code>Model</code>、<code>DynamicStiffness</code>、<code>HarmonicBalance</code> 放在<a href="../nhp/harmonic.py">同一模块</a>，分别表示物理量、线性 Fourier 算子和平衡方程。</p>
+<p>物理模型描述 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>M</mi><mover><mi>x</mi><mo accent="true">̈</mo></mover><mo>+</mo><mi>C</mi><mover><mi>x</mi><mo accent="true">̇</mo></mover><mo>+</mo><mi>K</mi><mi>x</mi><mo>+</mo><msub><mi>f</mi><mi>n</mi></msub><mo>=</mo><msub><mi>f</mi><mi>l</mi></msub></mrow><annotation encoding="application/x-tex">M\ddot x+C\dot x+Kx+f_n=f_l</annotation></semantics></math>。同一套结构可以用不同的谐波阶数、采样网格和导数实现。<code>Model</code> 不保存截断阶数、力元或求解器。<code>Model</code>、<code>DynamicStiffness</code>、<code>HarmonicBalance</code> 放在<a href="../nhp/harmonic/">谐波包</a>，分别表示物理量、线性 Fourier 算子和平衡方程。</p>
 <pre class="text"><code>Model(K,C,M)       fl(ω)       fn       HBConfig(H,Nt,derivatives)
      └───────────────┴──────────┴───────────────┘
                      HarmonicBalance
@@ -4556,7 +4556,7 @@ u_i=W_i z,\qquad f_r=\sum_i W_i^\top f_i.
 <tbody>
 <tr>
 <td>同形实矩阵，或三个单自由度标量</td>
-<td><a href="../nhp/harmonic.py">Model</a></td>
+<td><a href="../nhp/harmonic/model.py">Model</a></td>
 <td><code>K,C,M</code> 均为 float64。<code>natural_frequencies()</code> 在对称、正定质量假设下返回 Hz</td>
 </tr>
 <tr>
@@ -4571,7 +4571,7 @@ u_i=W_i z,\qquad f_r=\sum_i W_i^\top f_i.
 </tr>
 <tr>
 <td>截断、样本和微分</td>
-<td><a href="../nhp/harmonic.py">HBConfig</a></td>
+<td><a href="../nhp/harmonic/balance.py">HBConfig</a></td>
 <td><code>harmonics=H</code> 表示最高正阶，内部 <code>Nh=H+1</code> 含直流。最低要求 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>N</mi><mi>t</mi></msub><mo>&gt;</mo><mn>2</mn><mi>H</mi></mrow><annotation encoding="application/x-tex">N_t&gt;2H</annotation></semantics></math>，仍需收敛检查</td>
 </tr>
 <tr>

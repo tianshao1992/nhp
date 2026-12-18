@@ -12,7 +12,7 @@
 
 ## 从物理方程到可选分析
 
-物理模型描述 $M\ddot x+C\dot x+Kx+f_n=f_l$。同一套结构可以用不同的谐波阶数、采样网格和导数实现。`Model` 不保存截断阶数、力元或求解器。`Model`、`DynamicStiffness`、`HarmonicBalance` 放在[同一模块](../nhp/harmonic.py)，分别表示物理量、线性 Fourier 算子和平衡方程。
+物理模型描述 $M\ddot x+C\dot x+Kx+f_n=f_l$。同一套结构可以用不同的谐波阶数、采样网格和导数实现。`Model` 不保存截断阶数、力元或求解器。`Model`、`DynamicStiffness`、`HarmonicBalance` 放在[谐波包](../nhp/harmonic/)，分别表示物理量、线性 Fourier 算子和平衡方程。
 
 ```text
 Model(K,C,M)       fl(ω)       fn       HBConfig(H,Nt,derivatives)
@@ -31,10 +31,10 @@ Model(K,C,M)       fl(ω)       fn       HBConfig(H,Nt,derivatives)
 
 | 用户给出 | 代码入口 | 输出及使用约定 |
 | --- | --- | --- |
-| 同形实矩阵，或三个单自由度标量 | [Model](../nhp/harmonic.py) | `K,C,M` 均为 float64。`natural_frequencies()` 在对称、正定质量假设下返回 Hz |
+| 同形实矩阵，或三个单自由度标量 | [Model](../nhp/harmonic/model.py) | `K,C,M` 均为 float64。`natural_frequencies()` 在对称、正定质量假设下返回 Hz |
 | 直流与基频激励，或同步不平衡激励 | [loads](../nhp/loads.py) | `fl.bind` 按自由度和阶数生成新对象，支持 $F_l,F_{l,\omega},F_{l,\omega\omega}$ |
 | 非线性力、局部自由度、积分方式 | [forces](../nhp/forces/) | `Gap`、`Friction` 可选事件积分，`DoubleGap`、`Cubic`、`CoupledCubic`、`Rub` 使用采样 |
-| 截断、样本和微分 | [HBConfig](../nhp/harmonic.py) | `harmonics=H` 表示最高正阶，内部 `Nh=H+1` 含直流。最低要求 $N_t>2H$，仍需收敛检查 |
+| 截断、样本和微分 | [HBConfig](../nhp/harmonic/balance.py) | `harmonics=H` 表示最高正阶，内部 `Nh=H+1` 含直流。最低要求 $N_t>2H$，仍需收敛检查 |
 | 频带、步长或试探频率 | [FrequencySweep](../nhp/sweep.py) | `solve` 收集结果，`steps` 逐点返回 $(\omega,q,\mathrm{info})$。`failure` 标记提前终止 |
 | 固定频率或独立工况 | [ParameterSweep 和 ParameterGrid](../nhp/sweep.py) | 前者延拓单个力参数，后者按笛卡尔积逐工况运行。二者都保留基准工况 |
 | 峰频初值、参数范围、自由度和谐波 | [PeakTrack](../nhp/resonance.py) | 校正局部驻点，正向或反向延拓至指定参数，逐点核对负曲率 |
