@@ -2,7 +2,7 @@
 
 # nhp · 非线性振动的谐波平衡求解器
 
-**Nonlinear Harmonic Balance in PyTorch**　[English](README.en.md) · [四本入门教程](demo/tutorials/README.md) · [叶冠摩擦与 CPU/GPU 实测](research/benchmarks/README.md) · [算例解析](docs/showcase.md) · [图解入门](docs/README.md) · [八个数值实验](docs/notebooks/README.md) · [Petrov 论文复算](examples/README.md)
+**Nonlinear Harmonic Balance in PyTorch**　[English](README.en.md) · [四本入门教程](demo/tutorials/README.md) · [叶冠摩擦与 CPU/GPU 实测](research/benchmarks/README.md) · [算例解析](docs/showcase.md) · [图解入门](docs/README.md) · [八个数值实验](docs/notebooks/README.md) · [Petrov 论文复算](examples/README.md) · [研究实验](research/README.md)
 
 **同一套方程，70 Hz 和 80 Hz 都有三个周期解。为什么沿主支扫频，在 70 Hz 只能找到一个？**
 
@@ -80,6 +80,19 @@ $$
 按 [2018 年的目标增长率思路](https://doi.org/10.1115/GT2018-76545)，在 351 组预载与法向刚度下追踪两条法向边界。基准折点为 **10.259342 和 10.395811 rad/s**。两折点之间，失稳的中间支与稳定解共存。右图显示折点间距。双参数图只计算单次分离的法向正实乘子，未搜索倍周期、准周期或独立的切向边界。
 
 [运行 Notebook](demo/03_contact_stability.ipynb) · [响应与指数灵敏度](demo/contact_sensitivity.py) · [双参数追踪](demo/contact_boundary.py) · [三例方程与核验](docs/showcase.md)
+
+## 从方程到分支
+
+同一个 `HarmonicBalance` 提供残差和导数。按研究问题选择[四组算法](docs/architecture.md)，也可以直接用 `from nhp import FrequencySweep` 等顶层入口。
+
+| 要做什么 | 源码 | 入口 |
+| --- | --- | --- |
+| 给定初值求一个周期解 | [局部求解](nhp/local/) | `NewtonSolver`、`LMSolver` |
+| 主支外是否有遗漏解 | [多解发现](nhp/discovery/) | `CubicSearch`、`multistart`、`deflate`、`homotopy` |
+| 追踪解支，判定闭合与折返 | [分支延拓](nhp/continuation/) | `FrequencySweep`、`ParameterSweep`、`solve_loop`、`correct_fold` |
+| 求峰频、导数与增长率 | [响应分析](nhp/analysis/) | `PeakTrack`、`PeakSearch`、`Sensitivity`、`Stability`、`contact_modes` |
+
+[Petrov 扩展研究](research/README.md)从三个问题入手。为什么事件积分下仍会发散？不看扫频能找回摩擦分离的三解吗？降阶时只匹配柔度，能否找准共振峰？每项都有实算图、复核脚本和适用边界。
 
 ## 运行四个算例
 
@@ -164,7 +177,7 @@ $$
 | 主支之外还有孤立解吗？ | `CubicSearch`、`Sweep.crossings`、`FrequencySweep.solve_loop` | [四质量立方弹簧](docs/cubic_isola.md)在 70 Hz 的三条轨道与独立多起点核验 |
 | 能否接入已有结构矩阵？ | [nhp.fem](nhp/fem/) | [ANSYS 与 Abaqus 矩阵导入](docs/fem.md)、自由度映射、降阶及教学矩阵对照 |
 
-**适用范围**　当前重点是多自由度和降阶系统。`PeakTrack` 处理光滑驻点。`PeakSearch.solve` 用频率作局部坐标，`solve_arc` 用三个相邻弧长点校正指定谐波峰。事件合并或擦边时，经典导数可能不存在。带滑块历史的摩擦需要额外的状态变分，通用 Hill 接口会拒绝这类问题。算例 04 的[专用变分算法](nhp/contact_stability.py)要求对角结构矩阵、单向耦合且每周期发生滑移或分离。
+**适用范围**　当前重点是多自由度和降阶系统。`PeakTrack` 处理光滑驻点。`PeakSearch.solve` 用频率作局部坐标，`solve_arc` 用三个相邻弧长点校正指定谐波峰。事件合并或擦边时，经典导数可能不存在。带滑块历史的摩擦需要额外的状态变分，通用 Hill 接口会拒绝这类问题。算例 04 的[专用变分算法](nhp/analysis/contact_stability.py)要求对角结构矩阵、单向耦合且每周期发生滑移或分离。
 
 ## 从有限元到叶盘摩擦响应
 

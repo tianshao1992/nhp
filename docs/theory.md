@@ -152,7 +152,7 @@ Jq_{\alpha\beta}=-\big[(D_\alpha J)q_\beta+D_\alpha R_\beta\big],\qquad
 D_\alpha=\partial_\alpha+q_\alpha\cdot\nabla_q .
 $$
 
-每个灵敏度方向都复用同一个切线矩阵。[`response_derivatives`](../nhp/harmonic/balance.py) 包含外力的频率变化，通用二阶响应在 AD 路径上用组装切线的中心差分，在解析路径上用方向导数。[sensitivity.py](../nhp/sensitivity.py) 计算响应与波形峰值灵敏度，已计入频变外载的一、二阶导数。对随转速平方变化的不平衡激励，求频率灵敏度时必须保留 $F_{E,\omega}$。
+每个灵敏度方向都复用同一个切线矩阵。[`response_derivatives`](../nhp/harmonic/balance.py) 包含外力的频率变化，通用二阶响应在 AD 路径上用组装切线的中心差分，在解析路径上用方向导数。[sensitivity.py](../nhp/analysis/sensitivity.py) 计算响应与波形峰值灵敏度，已计入频变外载的一、二阶导数。对随转速平方变化的不平衡激励，求频率灵敏度时必须保留 $F_{E,\omega}$。
 
 ## 6. 共振峰与稳定性分别回答什么
 
@@ -172,4 +172,4 @@ $$
 \rho=e^{\lambda 2\pi/\omega}.
 $$
 
-[stability.py](../nhp/stability.py) 去掉直流正弦占位，筛选 $2n$ 个物理代表指数。任一 $\operatorname{Re}\lambda>0$ 表示失稳，全部小于零表示指数稳定。接近零时应加密谐波和采样再判断。当前 Hill 实现适用于瞬时位移决定的力，拒绝带历史的摩擦元件。分析这类摩擦还需要包含内力状态的周期返回映射。
+[stability.py](../nhp/analysis/stability.py) 去掉直流正弦占位，筛选 $2n$ 个物理代表指数。任一 $\operatorname{Re}\lambda>0$ 表示失稳，全部小于零表示指数稳定。接近零时应加密谐波和采样再判断。当前 Hill 实现适用于瞬时位移决定的力，拒绝带历史的摩擦元件。分析这类摩擦还需要包含内力状态的周期返回映射。

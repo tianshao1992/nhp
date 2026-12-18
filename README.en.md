@@ -73,6 +73,19 @@ Using the [2018 target-growth criterion](https://doi.org/10.1115/GT2018-76545), 
 
 [Notebook](demo/03_contact_stability.ipynb) · [Sensitivities](demo/contact_sensitivity.py) · [Boundary tracking](demo/contact_boundary.py) · [Methods and checks](docs/showcase.md)
 
+## Choose a numerical task
+
+One `HarmonicBalance` supplies the residual and its derivatives to four packages.
+
+| Task | Python package | Entry points |
+| --- | --- | --- |
+| Correct one seed | [nhp.local](nhp/local/) | `NewtonSolver`, `LMSolver` |
+| Discover additional roots | [nhp.discovery](nhp/discovery/) | `CubicSearch`, `multistart`, `deflate`, `homotopy` |
+| Trace a branch | [nhp.continuation](nhp/continuation/) | `FrequencySweep`, `ParameterSweep`, `solve_loop`, `correct_fold` |
+| Analyse a response | [nhp.analysis](nhp/analysis/) | `PeakTrack`, `PeakSearch`, `Sensitivity`, `Stability`, `contact_modes` |
+
+The [Petrov research experiments](research/README.md) check high-stiffness initialization, independently find three contact orbits and measure peak-frequency errors after interface reduction. The [paper reproductions](examples/README.md) document the original cases separately.
+
 ## Run the examples
 
 Use Python 3.11 or later. Scripts write local figures and tables under `demo/results/`. The four source notebooks have no saved outputs.
@@ -160,6 +173,6 @@ python -m unittest discover -s tests
 
 The figure script combines the recomputed peak trajectories with the stored sweeps. The [2003 contact study](examples/2003_friction_interface/README.md) records phase and preload assumptions alongside 37 selected readings within their stated tolerances. The [paper catalog](examples/README.md) distinguishes partial reproductions, component checks and missing inputs. Industrial bladed-disc cases require additional matrices and interface data.
 
-For smooth branches, try [implicit sensitivities](docs/notebooks/02_sensitivity.ipynb) and [Hill stability analysis](docs/notebooks/03_stability.ipynb). Hill analysis currently excludes friction elements with internal memory. For corners, [`PeakSearch`](nhp/peak_search.py) checks both sides of the peak and retries lost candidates with a local sweep. These checks are project extensions.
+For smooth branches, try [implicit sensitivities](docs/notebooks/02_sensitivity.ipynb) and [Hill stability analysis](docs/notebooks/03_stability.ipynb). Hill analysis currently excludes friction elements with internal memory. For corners, [`PeakSearch`](nhp/analysis/peak_search.py) checks both sides of the peak and retries lost candidates with a local sweep. These checks are project extensions.
 
 The [source comparison](docs/implementations.md) contrasts model assembly in NLvib, friction updates in tmdsimpy and residual differentiation in hb-ad. It covers implementation choices only. The linked tutorials and paper notes are primarily in Chinese.

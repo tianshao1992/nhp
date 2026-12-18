@@ -14,13 +14,40 @@
 
 以叶冠为例，网格的材料、配对和面积权重定义在 [ndcsi4.py](../nhp/models/ndcsi4.py)。通用单元装配放在 [fem](../nhp/fem/)，不依赖特定论文。论文算例定义激励、预载、观测量和验证频点。研究计时直接调用同一个[接头模型](../examples/shroud/model.py)，更换装配后端时分别缓存矩阵和模态。原始网格可以共用，每个实验在自己的 `results/` 中输出。
 
-## 摩擦与接触扩展
+## 从谐波平衡方程选择算法
 
-[两自由度接触稳定性](../nhp/contact_stability.py)从事件积分的分段结果重建粘滑、分离时长和导数。`contact_modes(problem, omega, q)` 接受扫频点，返回切向和法向的 Floquet 指数及参数导数、响应导数和状态序列。只适用于对角结构矩阵、单向法切耦合、每周期有记忆重置的 Jenkins 元件。与[通用 Hill 接口](../nhp/stability.py)分开，详见[三支验证](../demo/03_contact_stability.ipynb)和[叶盘扩展计划](fem_plan.md)。
+`HarmonicBalance` 统一给出 $R(q,\omega,p)$、切线和参数偏导。局部求解回答“从这个初值出发能得到哪个根”，多解发现负责寻找别的初值。分支延拓追踪相连的解，响应分析计算它们的峰值、导数和稳定性。
 
-[固定频率的漂移接触](../nhp/forces/drift.py) 在 $x(\theta)+v\theta/\omega$ 上按速度转向和饱和事件投影，返回恒法载下的力和固定漂移切线。用于 [2019 高能碰摩](../examples/2019_high_energy_rubbing/README.md)。若继续延拓频率，还要计入漂移随频率的导数。
+```text
+Harmonic Balance                          nhp/harmonic/
+├── Local Solver       局部求解            nhp/local/
+│   ├── Newton                            newton.py
+│   └── Levenberg-Marquardt               lm.py
+├── Solution Discovery 多解发现            nhp/discovery/
+│   ├── Polynomial Search                 polynomial.py
+│   ├── Multi-start Search                multistart.py
+│   └── Deflation / Homotopy              deflation.py, homotopy.py
+├── Continuation       分支延拓            nhp/continuation/
+│   ├── Frequency                         frequency.py
+│   ├── Parameter                         parameter.py
+│   ├── Isola                             isola.py
+│   └── Fold                              fold.py
+└── Analysis           响应分析            nhp/analysis/
+    ├── Resonance Peak                    resonance.py, peak_search.py
+    ├── Sensitivity                       sensitivity.py
+    └── Stability                         stability.py, contact_stability.py
+```
 
-[时域微凸体](../nhp/forces/transient.py) 用隐式步进计算给定一维或平面轨迹的剪力，支持标量时变刚度和方向相关摩擦系数。用于 [2003 时域算例](../examples/2003_time_domain_friction/README.md)。两者都没有注册成自动微分或稳定性通用力元。通用周期粘滑问题仍使用 `Friction`。
+[弧长步进](../nhp/continuation/arclength.py)与[分支记录](../nhp/continuation/branch.py)由频率和参数延拓共用。[分支后处理](../nhp/analysis/response.py)按已接受点恢复对应参数。支上的两个点即使频率和幅值相同，也要比较包含相位和直流项的完整状态。
+
+| 已有信息 | 下一步 | 验证 |
+| --- | --- | --- |
+| 只有模型和一个初值 | 用 [Newton](../nhp/local/newton.py) 或 [LM](../nhp/local/lm.py) 校正 | 检查原问题的残差，LM 可能停在非零极小值 |
+| 只有一条扫频曲线 | [单立方弹簧凝聚](../nhp/discovery/polynomial.py)或[多起点](../nhp/discovery/multistart.py)，再与 `curve.crossings` 比较 | 单个遗漏解只是新起点，须通过[同向闭合判定](../nhp/continuation/isola.py)才能确认闭环 |
+| 多次回到同一根，或直接启动失败 | [消去已知根](../nhp/discovery/deflation.py)或从易解工况做[实参数同伦](../nhp/discovery/homotopy.py) | 消去后重新检查原残差。同伦途中可能换支，在折返处改用伪弧长 |
+| 频率或幅值沿弧长反转 | 分别校正[频率折点](../nhp/continuation/fold.py)与[幅值峰](../nhp/analysis/peak_search.py) | 用 Floquet 增长率另行判定稳定性 |
+
+[Petrov 扩展实验](../research/README.md)使用同一套接口，专门检验大刚度初值、摩擦分离的解支覆盖、降阶的峰频偏差。
 
 ## 在谐波包中选择离散方法
 
@@ -59,11 +86,11 @@ Model(K,C,M)       fl(ω)       fn       HBConfig(H,Nt,derivatives)
 | 直流与基频激励，或同步不平衡激励 | [loads](../nhp/loads.py) | `fl.bind` 按自由度和阶数生成新对象，支持 $F_l,F_{l,\omega},F_{l,\omega\omega}$ |
 | 非线性力、局部自由度、积分方式 | [forces](../nhp/forces/) | `Gap`、`Friction` 可选事件积分，`DoubleGap`、`Cubic`、`CoupledCubic`、`Rub` 使用采样 |
 | 截断、样本和微分 | [HBConfig](../nhp/harmonic/balance.py) | `harmonics=H` 表示最高正阶，内部 `Nh=H+1` 含直流。最低要求 $N_t>2H$，仍需收敛检查 |
-| 频带、步长或试探频率 | [FrequencySweep](../nhp/sweep.py) | `solve` 收集结果，`steps` 逐点返回 $(\omega,q,\mathrm{info})$。`failure` 标记提前终止 |
-| 固定频率或独立工况 | [ParameterSweep 和 ParameterGrid](../nhp/sweep.py) | 前者延拓单个力参数，后者按笛卡尔积逐工况运行。二者都保留基准工况 |
-| 峰频初值、参数范围、自由度和谐波 | [PeakTrack](../nhp/resonance.py) | 校正局部驻点，正向或反向延拓至指定参数，逐点核对负曲率 |
-| 频窗、峰值定义、独立建模函数和参数序列 | [PeakSearch](../nhp/peak_search.py) | `sample` 定频求解与求导，`solve` 双侧复核，`solve_arc` 在折点附近用局部割线投影校正，`trace` 返回各工况的峰与分段编号 |
-| 已接受的频响或参数支，选做点号 | [Stability 和 Sensitivity](../nhp/analysis.py) | 返回增长率与三态判据，或 $q_p,q_{pr}$。给定参数支会逐点恢复参数值 |
+| 频带、步长或试探频率 | [FrequencySweep](../nhp/continuation/frequency.py) | `solve` 收集结果，`steps` 逐点返回 $(\omega,q,\mathrm{info})$。`failure` 标记提前终止 |
+| 固定频率或独立工况 | [ParameterSweep 和 ParameterGrid](../nhp/continuation/parameter.py) | 前者延拓单个力参数，后者按笛卡尔积逐工况运行。二者都保留基准工况 |
+| 峰频初值、参数范围、自由度和谐波 | [PeakTrack](../nhp/analysis/resonance.py) | 校正局部驻点，正向或反向延拓至指定参数，逐点核对负曲率 |
+| 频窗、峰值定义、独立建模函数和参数序列 | [PeakSearch](../nhp/analysis/peak_search.py) | `sample` 定频求解与求导，`solve` 双侧复核，`solve_arc` 在折点附近用局部割线投影校正，`trace` 返回各工况的峰与分段编号 |
+| 已接受的频响或参数支，选做点号 | [Stability 和 Sensitivity](../nhp/analysis/response.py) | 返回增长率与三态判据，或 $q_p,q_{pr}$。给定参数支会逐点恢复参数值 |
 
 `FrequencySweep` 未给步长时，用频带的 1% 估计初始弦长。只传 `probe` 或 `arc_len` 中的一种。默认按旧算例保留弧长步，允许最后一步跨过边界。`endpoints=True` 把初始点和校正后的精确终点也纳入结果。频率折返时不能排序或按频率去重。`indices` 指沿支的步号。
 
@@ -77,21 +104,29 @@ A_h=\begin{bmatrix}D_h&G_h\\-G_h&D_h\end{bmatrix},
 \qquad R=Aq+F_n-F_l.
 $$
 
-[Newton 和弧长求解器](../nhp/solver.py) 共享残差与校正逻辑。定频解 $R=0$，扫频在 $(q,\omega)$ 上再加一道弧长约束。共振峰额外要求 $g=(Pq)^T(Pq_\omega)=0$，其中 $Jq_\omega=-R_\omega$，$P$ 选择目标谐波。驻值还需判别极大、极小。精确折点的 $J$ 可能奇异，不能把常规定频灵敏度公式直接套到折点上。[Petrov 的寻峰工作](https://doi.org/10.1115/GT2006-90147) 与 [BifurcationKit 等实现](implementations.md) 分别解释了附加方程和延拓的作用。
+[Newton](../nhp/local/newton.py) 和[弧长求解器](../nhp/continuation/arclength.py) 共享残差与校正逻辑。定频解 $R=0$，扫频在 $(q,\omega)$ 上再加一道弧长约束。共振峰额外要求 $g=(Pq)^T(Pq_\omega)=0$，其中 $Jq_\omega=-R_\omega$，$P$ 选择目标谐波。驻值还需判别极大、极小。精确折点的 $J$ 可能奇异，不能把常规定频灵敏度公式直接套到折点上。[Petrov 的寻峰工作](https://doi.org/10.1115/GT2006-90147) 与 [BifurcationKit 等实现](implementations.md) 分别解释了附加方程和延拓的作用。
 
 **尖峰与光滑驻点分开处理。** `PeakTrack` 沿光滑指定谐波驻点做伪弧长延拓。`PeakSearch` 在各参数值上用定频 Newton 与一阶灵敏度括住导数反号处，同时检验峰高和两侧系数。模型由 `factory(p)` 构造，可直接改变激振幅值。连续工况应使用相同的 Fourier 系数布局。`trace` 在丢峰时尝试弧长重扫，在大频差处补算参数中点。这两种操作都不能保证找到全部共存解。见[实验 06](notebooks/06_nonsmooth_resonance.ipynb)。
 
 **先保证投影正确，再讨论收敛。** [Petrov 与 Ewins 的接触元件](https://doi.org/10.1115/1.1539868) 在状态区间上计算力与切线。现有程序把开闭、粘滑的事件定位放进 [events](../nhp/forces/events.py)，再由 [自动微分](../nhp/forces/auto/) 或 [解析微分](../nhp/forces/analytic/) 处理区间及端点。$k=10^8$ 的算例中有一段接触窗只有 0.001263 rad，等距采样可能整段漏掉。此时即使采样方程残差趋于零，接触力仍会出错。擦边、接触状态重排和严重病态还需单独检查。事件积分、行列缩放和缩步解决的是不同问题。见[积分实验](notebooks/01_gap_integration.ipynb)。
 
-**检查外激励对频率的依赖。** 当前力元没有显式时间速度项，因此 $R_\omega=A_\omega q-F_{l,\omega}$，$R_{\omega\omega}=A_{\omega\omega}q-F_{l,\omega\omega}$。对 `UnbalanceLoad`，两项中分别要减 $2\omega U$ 和 $2U$。本次已统一[响应灵敏度](../nhp/sensitivity.py)与 [Hill 特征值灵敏度](../nhp/stability.py)的频变外载处理，见[独立测试](../tests/test_analysis.py)。若将来引入速度力，还需传入 $\dot x=\omega x_\theta$ 并加入显式 $F_{n,\omega}$。
+**检查外激励对频率的依赖。** 当前力元没有显式时间速度项，因此 $R_\omega=A_\omega q-F_{l,\omega}$，$R_{\omega\omega}=A_{\omega\omega}q-F_{l,\omega\omega}$。对 `UnbalanceLoad`，两项中分别要减 $2\omega U$ 和 $2U$。本次已统一[响应灵敏度](../nhp/analysis/sensitivity.py)与 [Hill 特征值灵敏度](../nhp/analysis/stability.py)的频变外载处理，见[独立测试](../tests/test_analysis.py)。若将来引入速度力，还需传入 $\dot x=\omega x_\theta$ 并加入显式 $F_{n,\omega}$。
 
 **区分一维路径与多参数集合。** `ParameterGrid` 可以遍历多个参数的组合，各次从自己的起点出发。`ParameterSweep` 与 `PeakTrack` 沿一条连续解支跟踪。若两个参数都未知，必须再给关系，例如固定峰幅或某一失稳边界条件，才能确定一维路径。两种扫描均不能保证找齐孤立解支。
 
 **失稳和几何折返分别检验。** [Hill 法](https://doi.org/10.1115/1.4034353) 在扰动方程中用 $d/dt+\lambda$ 替换时间导数。`Stability` 按 $\max\operatorname{Re}\lambda$ 与容差比较，临界附近应增加截断阶数并用时域变分核验。[稳定性实验](notebooks/03_stability.ipynb) 展示同频三解。Jenkins 摩擦有滑块历史，当前拒绝用无内状态的 Hill 矩阵给出稳定标签。
 
+## 摩擦与接触扩展
+
+[两自由度接触稳定性](../nhp/analysis/contact_stability.py)从事件积分的分段结果重建粘滑、分离时长和导数。`contact_modes(problem, omega, q)` 接受扫频点，返回切向和法向的 Floquet 指数及参数导数、响应导数和状态序列。只适用于对角结构矩阵、单向法切耦合、每周期有记忆重置的 Jenkins 元件。与[通用 Hill 接口](../nhp/analysis/stability.py)分开，详见[三支验证](../demo/03_contact_stability.ipynb)和[叶盘扩展计划](fem_plan.md)。
+
+[固定频率的漂移接触](../nhp/forces/drift.py) 在 $x(\theta)+v\theta/\omega$ 上按速度转向和饱和事件投影，返回恒法载下的力和固定漂移切线。用于 [2019 高能碰摩](../examples/2019_high_energy_rubbing/README.md)。若继续延拓频率，还要计入漂移随频率的导数。
+
+[时域微凸体](../nhp/forces/transient.py) 用隐式步进计算给定一维或平面轨迹的剪力，支持标量时变刚度和方向相关摩擦系数。用于 [2003 时域算例](../examples/2003_time_domain_friction/README.md)。两者都没有注册成自动微分或稳定性通用力元。通用周期粘滑问题仍使用 `Friction`。
+
 ## 包结构与数据流
 
-安装包 `nhp` 包含数值核心和三个可复用子包。`demo/` 与 `examples/` 是同级的调用端，只在仓库中运行。核心方程不反向导入算例、图形库或报告生成器。安装 `pip install -e ".[demo,notebooks]"` 可同时使用绘图和笔记本工具。
+安装包 `nhp` 包含四组算法以及模型、载荷、力元与辅助工具。`demo/`、`examples/` 和 `research/` 是同级的调用端，只在仓库中运行。核心方程不反向导入算例、图形库或报告生成器。安装 `pip install -e ".[demo,notebooks]"` 可同时使用绘图和笔记本工具。
 
 | 位置 | 职责 | 边界 |
 | --- | --- | --- |
@@ -101,6 +136,7 @@ $$
 | [nhp.tools](../nhp/tools/) | 参数解析、计时、结果保存、绘图与批量对照 | 图形和文件写入在求解循环之外 |
 | [demo](../demo/) | 演示如何组合库接口 | 默认存入 `demo/results/<脚本名>/<ad或analytic>/`，可选积分的入口再按 `event`、`aft` 区分 |
 | [examples](../examples/) | 逐篇核对原文、重建方程并对照指定图表 | 每个研究主题用年份和关键词命名，结果与本篇输入相邻 |
+| [research](../research/README.md) | 在已有模型上实验新方法，比较独立数值证据 | 按问题命名，保存脚本与说明，本机输出写入每个主题的 `results/` |
 
 例如 [2003 接触与摩擦](../examples/2003_friction_interface/) 把法向载荷相位和预载补偿保留为工况选项。`README.md` 写明方程、原始读数与假设，`run.py` 通过 `nhp` 求解，`results/` 存放曲线和对照表，`notebook.ipynb` 串联公式、代码和图。仅有文献资料、尚缺必要输入的目录记录缺项，不提供虚拟脚本或伪造的计算结果。
 
@@ -121,8 +157,15 @@ $$
 
 ## 旧脚本迁移
 
+公开的 `from nhp import ...` 入口继续可用。以前直接引用内部文件的外部脚本请按下表更新。库内代码、算例和 Notebook 已采用新的路径。
+
 | 旧入口 | 新入口 |
 | --- | --- |
+| `nhp.solver` | `nhp.local` 提供 Newton、LM 和诊断，`nhp.continuation` 提供 `ArcLengthSolver` |
+| `nhp.cubic_search` | `nhp.discovery` |
+| `nhp.sweep` | `nhp.continuation` |
+| `nhp.resonance` 与 `nhp.peak_search` | `nhp.analysis.resonance` 与 `nhp.analysis.peak_search` |
+| `nhp.sensitivity`、`nhp.stability`、`nhp.contact_stability` | 分别移到 `nhp.analysis` 下的同名模块 |
 | `src.Model.Model(M,C,K,Nh)` | `Model(K=K,C=C,M=M)` 和 `HBConfig(harmonics=Nh-1)` |
 | `HarmonicLoad(dofs,Nh,Nf,...)` | `HarmonicLoad(dofs,...)`，由平衡层绑定大小 |
 | `make_problem(...)`、`Newton_Solver(**problem)` | `HarmonicBalance(model,fl,fn,config)`、`NewtonSolver(problem)` |

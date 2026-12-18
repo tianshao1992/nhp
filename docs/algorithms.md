@@ -64,7 +64,7 @@ print(q[0, 2:4].norm().item(), aft.freq_time(q).abs().max().item())
 
 本例迭代 4 次，$\|R\|_\infty\approx4.92\times10^{-9}$。基频幅值为 26.538682，整周期的采样绝对峰值为 27.166997。多自由度下请先用 `q.reshape(problem.Nh, 2, model.Nf)` 取对应阶和自由度。
 
-[Newton 迭代](../nhp/solver.py) 解 $J\Delta q=-R$。`solve_linear` 先按行、列缩放再解线性系统。用 $s=\max(1,\|F_E\|_\infty)$ 归一化平衡残差，记 $\phi(q)=\|R(q)/s\|_2$。
+[Newton 迭代](../nhp/local/newton.py) 解 $J\Delta q=-R$。`solve_linear` 先按行、列缩放再解线性系统。用 $s=\max(1,\|F_E\|_\infty)$ 归一化平衡残差，记 $\phi(q)=\|R(q)/s\|_2$。
 
 ```text
 有 X0 时采用给定初值，否则从线性解起步
@@ -75,6 +75,50 @@ print(q[0, 2:4].norm().item(), aft.freq_time(q).abs().max().item())
 ```
 
 本例外力系数最大值为 100，`max_err=1e-10` 对应原始平衡残差约 $10^{-8}$ 的限值。增广方程还要给驻值和弧长约束单独定标。检查 `residual_norm`、`scaled_residual` 和 `constraint_error` 可区分三种量。
+
+### 单个初值没有找到目标解时
+
+[Levenberg–Marquardt 校正](../nhp/local/lm.py)在每步近似求解
+
+$$
+\min_{\Delta q}\|J\Delta q+R\|_2^2+\lambda\|D\Delta q\|_2^2 .
+$$
+
+这里 $D$ 是变量缩放，$\lambda$ 调节步长。`LMSolver` 使用 SciPy 的 CPU 稠密 LM，沿用所选 HB 微分后端。`max_iter` 对 LM 计残差求值次数，对 Newton 计校正步数。两种方法都要求原始平衡方程满足容差。
+
+**反复回到已知根。** 已有根 $q_i$ 时，取与位移同量纲的尺度 $s$，定义
+
+$$
+m(q)=\prod_i\left(1+\frac{s^2}{\|q-q_i\|^2}\right),\qquad
+\widetilde R=mR,\quad
+\widetilde J=m\left(J+R(\nabla\log m)^\top\right).
+$$
+
+在已知根处乘子发散，要跳过恰好命中的初值。以下独立小例用一个已知根得到其余两根，最后回原方程检查。
+
+```python
+import numpy as np
+from nhp import LMSolver
+from nhp.discovery import deflate, multistart
+from nhp.forces import Cubic
+from nhp.local import solve_lm
+
+duffing = HarmonicBalance(
+    Model(K=1, C=0.1, M=1), HarmonicLoad((0,), cosine=0.3),
+    Cubic((0,), 1), HBConfig(1, 16, "analytic"),
+)
+lm = LMSolver(duffing, max_err=1e-11)
+known = lm.solve_w_X(1.4).numpy().ravel()
+r, j = lm.equations(1.4)
+f, g = deflate(r, j, [known], scale=1.0)
+extra = multistart([0.5 * known, 1.2 * known], lambda x: solve_lm(f, g, x))
+assert len(extra) == 2
+for root, hits in extra:
+    assert np.linalg.norm(r(root), np.inf) < 1e-8
+    assert np.linalg.norm(root - known) > 1e-6
+```
+
+**连第一个根都难找。** [刚度同伦实验](../research/stiff_contact/README.md)用 $k(t)=k_0(k_*/k_0)^t$ 从软接触进入硬接触。每次失败从上一个接受解减半参数步长重试。它跟踪给定的实数路径，没有枚举所有多项式根的保证。遇到频率折返需要更换局部坐标。
 
 ## 4. 为什么能通过频率折点
 
@@ -117,7 +161,7 @@ $$
 
 ```python
 from nhp import PeakTrack
-from nhp.resonance import check_maximum
+from nhp.analysis.resonance import check_maximum
 
 track = PeakTrack("k", start=1, stop=10, frequency=6.3, arc_len=1.0)
 points = track.solve(problem)

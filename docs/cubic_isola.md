@@ -48,7 +48,7 @@ r_1=\frac{d}{1+Gs},\qquad
 X=u-\tfrac34\alpha s r_1 v .
 $$
 
-[CubicSearch](../nhp/cubic_search.py) 改用 $y=|G|s$ 缩放。在多项式 $P(y)=y^3+2zy^2+y-t$ 的各个单调区间分别求根，$z=\Re(G)/|G|$，$t=|G||d|^2$。重根只保留一次。最后把解放回完整 HB 方程检查残差。对单个接地或相对立方弹簧，这个入口只搜索零均值单谐波解，要求基波动刚度可逆、外力只有基波。
+[CubicSearch](../nhp/discovery/polynomial.py) 改用 $y=|G|s$ 缩放。在多项式 $P(y)=y^3+2zy^2+y-t$ 的各个单调区间分别求根，$z=\Re(G)/|G|$，$t=|G||d|^2$。重根只保留一次。最后把解放回完整 HB 方程检查残差。对单个接地或相对立方弹簧，这个入口只搜索零均值单谐波解，要求基波动刚度可逆、外力只有基波。
 
 ```python
 from math import tau
@@ -68,7 +68,7 @@ print(len(main.crossings(problem, 80 * tau)))              # 3
 1. **选截面。** 在 10–100 Hz 用 0.5 Hz 网格检查三次判别式，细化变号点，在各多解窗中点取种子。程序无需预先知道 70 Hz 或孤立环的范围。一般网格可能跨过一对很近的折点。
 2. **比对主支。** `Sweep.crossings` 沿延拓次序找出所有穿越，局部插值后用 Newton 定频复解。`CubicSearch.uncovered` 对完整向量去重并挑出主支遗漏的解。
 3. **追踪并判闭合。** 从遗漏解调用 `FrequencySweep.solve_loop`。第一次反向穿过同一频率时继续走。同向返回、定频校正后，用起点和终点两个完整系数向量中较大的二范数作基准，要求向量差的相对二范数不超过 $10^{-7}$。未能闭合时检查 `curve.failure`，算例会停止并报错。
-4. **校正折点。** [correct_fold](../nhp/sweep.py) 用频率反转附近的点作初值，联立 $R(q,\omega)=0$、$R_q v=0$、$v^\mathsf T v=1$。这定位的是频率折点。求幅值峰值时用的是另一组驻值方程。
+4. **校正折点。** [correct_fold](../nhp/continuation/fold.py) 用频率反转附近的点作初值，联立 $R(q,\omega)=0$、$R_q v=0$、$v^\mathsf T v=1$。这定位的是频率折点。求幅值峰值时用的是另一组驻值方程。
 
 | 一阶多解窗 | 原文第 613 页，Hz | 本次求得，Hz | 截面验证 |
 |---|---|---|---|
@@ -132,4 +132,4 @@ python -m demo.verify_cubic_folds
 
 `demo/results/cubic_isola/analytic/` 和 `ad/` 各自保存两张图、完整频响系数、折点、截面和阶数误差表。`--refine` 增加二十阶折点复核。`npz` 中 `omega` 为 rad/s，`q` 为以 m 表示的 Fourier 系数。
 
-换成摩擦、分离或多处非线性时，可复用 `Sweep.crossings`、`FrequencySweep.solve_loop` 与现有微分后端。此时需要按力律重新设计种子搜索。光滑简单折点可以用 `correct_fold`，接触状态切换产生的尖点需另作单侧检查。闭环几何也不能判定稳定性，仍需单独进行稳定性分析。
+[摩擦分离三解实验](../research/contact_branches/README.md)以接触角方程构造初值，在 10.3 rad/s 找到三个均属主支的解。换成摩擦、分离或多处非线性时，可复用 `Sweep.crossings`、`FrequencySweep.solve_loop` 与现有微分后端。此时需要按力律重新设计种子搜索。光滑简单折点可以用 `correct_fold`，接触状态切换产生的尖点需另作单侧检查。闭环几何也不能判定稳定性，仍需单独进行稳定性分析。

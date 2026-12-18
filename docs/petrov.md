@@ -4,6 +4,8 @@
 
 **先读哪几篇？** 想解决刚度增大后的发散，先看 2002 年的接触投影和 2010 年的界面柔度。求共振峰看 2006 年的增广方程。求参数导数时，先确定约束是固定频率、沿峰值轨迹还是沿失稳边界。三种问题都从同一条谐波平衡方程出发。
 
+**从原文继续研究**　[大刚度与初值](../research/stiff_contact/README.md)固定事件积分，单独改变启动方式。[摩擦定频多解](../research/contact_branches/README.md)先按接触角求解，再与主支比较。[双接头降阶](../research/interface_reduction/README.md)检验柔度斜率对峰频的作用。这里的独立搜索和斜率修正是项目扩展。
+
 ## 1　大刚度时，Newton 解的是哪一组方程？
 
 写 $x(\theta)=H(\theta)q$，$\theta=\omega t$。单侧法向力为 $f_n=k_n[x-g]_+$。2002 年会议稿式 (18)–(22) 先求接触、分离、粘滑切换相位，再按状态分段积分。用 $\psi$ 表示含归一化系数的 Fourier 测试函数，$I_j$ 为闭合区间，得到
@@ -27,9 +29,9 @@ $$
 
 | 要回答的问题 | 计算方法 | 检验 |
 | --- | --- | --- |
-| 固定频率改变 $p$ 会怎样？ | $Jq_p=-R_p$，可对多个右端共用切线分解。二阶导再对整式求导。 | [灵敏度](../nhp/sensitivity.py)在规则分支上用同支重求解核验。折叠处改用弧长参数。 |
-| 峰频随 $p$ 怎样变化？ | 设 $P$ 选取一对正余弦，$Jq_\omega=-R_\omega$。2006 年式 (10)–(11) 联立 $G=(R,(Pq)^TPq_\omega)=0$，再求 $G_{(q,\omega)}(q_p,\omega_p)^T=-G_p$。 | [直接寻峰](../nhp/resonance.py)要查曲率和两侧幅值。指定谐波驻值、时域最大值和频率折返各有不同条件。 |
-| 这条周期解稳定吗？ | 令扰动为 $e^{\lambda t}u(\omega t)$，解 $D(\lambda)r=(B_0+\lambda B_1+\lambda^2 B_2)r=0$。乘子为 $\exp(2\pi\lambda/\omega)$。 | [Hill 谱](../nhp/stability.py)须剔除重复谱并做阶数核验。[实验 03](notebooks/03_stability.ipynb)另算一周期变分流。 |
+| 固定频率改变 $p$ 会怎样？ | $Jq_p=-R_p$，可对多个右端共用切线分解。二阶导再对整式求导。 | [灵敏度](../nhp/analysis/sensitivity.py)在规则分支上用同支重求解核验。折叠处改用弧长参数。 |
+| 峰频随 $p$ 怎样变化？ | 设 $P$ 选取一对正余弦，$Jq_\omega=-R_\omega$。2006 年式 (10)–(11) 联立 $G=(R,(Pq)^TPq_\omega)=0$，再求 $G_{(q,\omega)}(q_p,\omega_p)^T=-G_p$。 | [直接寻峰](../nhp/analysis/resonance.py)要查曲率和两侧幅值。指定谐波驻值、时域最大值和频率折返各有不同条件。 |
+| 这条周期解稳定吗？ | 令扰动为 $e^{\lambda t}u(\omega t)$，解 $D(\lambda)r=(B_0+\lambda B_1+\lambda^2 B_2)r=0$。乘子为 $\exp(2\pi\lambda/\omega)$。 | [Hill 谱](../nhp/analysis/stability.py)须剔除重复谱并做阶数核验。[实验 03](notebooks/03_stability.ipynb)另算一周期变分流。 |
 | 失稳边界怎样移动？ | 对简单根，$\lambda_p=-l^H(D_p)r/(l^HD_\lambda r)$。$D_p$ 包含平衡轨道的变化。2018 年式 (16) 联立 $R=0$ 与 $\max_i\Re\lambda_i=\lambda_*$，取零得到边界。 | 跟踪同一模态，遇到重根或主导模态交替要重新判别。此处给出扩展方程，当前求解器只覆盖瞬时位移型力的 Hill 分析与简单根导数。 |
 
 **摩擦的限制**　摩擦历史会随扰动改变。把周期稳态摩擦力对 Fourier 系数的导数直接作为瞬时刚度，可能漏掉内部状态。扩展时应在线性化的一周期返回映射中保留粘着参考位置、滑移和分离时的状态更新。Newton 成功收敛仅说明找到离散平衡点。

@@ -10,6 +10,7 @@ from urllib.parse import unquote
 
 DOCS = Path(__file__).resolve().parent
 ROOT = DOCS.parent
+RESEARCH = ROOT / "research"
 OUTPUT = DOCS / "guide.html"
 CHAPTERS = [
     ("start", "两自由度图解", DOCS / "README.md"),
@@ -35,6 +36,10 @@ CHAPTERS.extend(
         ("fe-plan", "叶盘有限元扩展计划", DOCS / "fem_plan.md"),
         ("map", "架构与扩展", DOCS / "architecture.md"),
         ("papers", "Petrov 系列导读", DOCS / "petrov.md"),
+        ("research", "研究问题与验收", RESEARCH / "README.md"),
+        ("stiff", "大刚度与启动路径", RESEARCH / "stiff_contact/README.md"),
+        ("branches", "摩擦分离的独立寻根", RESEARCH / "contact_branches/README.md"),
+        ("interface", "界面降阶与峰频误差", RESEARCH / "interface_reduction/README.md"),
         ("code", "开源实现对照", DOCS / "implementations.md"),
     ]
 )
@@ -110,7 +115,7 @@ aside small{font:600 11px/1.8 Consolas,monospace;color:#13756e;letter-spacing:1.
 nav{margin:26px 0;padding-bottom:15px;border-bottom:1px solid #dce7ea}
 nav a{display:block;padding:5px 10px;line-height:1.55;border-radius:5px;color:#435a6b;text-decoration:none;font-size:15px;}
 nav a.active,nav a:hover{background:#dfeeea;color:#075c53;font-weight:600}
-nav a[href="#lab01"],nav a[href="#check"]{margin-top:13px}
+nav a[href="#lab01"],nav a[href="#check"],nav a[href="#research"]{margin-top:13px}
 button{font:inherit;color:#215a63;cursor:pointer;border:1px solid #c7dade;background:#fff;padding:4px 12px;border-radius:6px;font-size:14px}
 main{margin-left:252px;background:white;border-inline:1px solid #e0e9ed;padding:20px 5% 80px;min-width:0}
 section{padding:28px 0 44px;border-bottom:1px solid #dce5ea}
@@ -191,7 +196,7 @@ def build():
     const toggle=document.getElementById('toggle');
     toggle.onclick=()=>{const open=!document.querySelector('details.code[open]');document.querySelectorAll('details').forEach(el=>el.open=open);toggle.textContent=open?'折叠实验代码':'展开实验代码';};
     </script></body></html>""")
-    OUTPUT.write_text("\n".join(out), encoding="utf8")
+    OUTPUT.write_text("\n".join(out), encoding="utf8", newline="\n")
 
 
 if __name__ == "__main__":
