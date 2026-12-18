@@ -15,19 +15,11 @@ from pathlib import Path
 import numpy as np
 import torch
 
-from nhp import (
-    FrequencySweep,
-    HarmonicBalance,
-    HarmonicLoad,
-    HBConfig,
-    Model,
-    NewtonSolver,
-    PeakSearch,
-)
+from nhp import FrequencySweep, NewtonSolver, PeakSearch
 from nhp.contact_stability import contact_growth
-from nhp.forces import Friction
 from nhp.forces.analytic.friction import prepare, state_durations
 from nhp.forces.events import closed_windows
+from nhp.models.petrov import friction_contact as build
 from nhp.peak_search import PeakNotFound
 from nhp.solver import SolverError
 from nhp.sweep import SweepLimit
@@ -76,14 +68,6 @@ TARGETS = {
     "x_local": (0, 9.0, 12.4, 10.45),
     "y_main": (1, 8.4, 12.4, 10.3),
 }
-
-
-def build(*, kx=30.0, ky=40.0, n0=300.0, mu=0.3, harmonics=10, derivatives="analytic"):
-    """Petrov & Ewins (2003), Fig. 8, balanced variant / 法向内力为 N − max(N₀, 0)。"""
-    model = Model(K=[[40, 0], [0, 80]], C=[[0.4, 0], [0, 0.4]], M=[[1, 0], [0, 1]])
-    load = HarmonicLoad((0, 1), sine=100)
-    force = Friction((0, 1), kx=kx, ky=ky, n0=n0, mu=mu, integration="event")
-    return HarmonicBalance(model, load, force, HBConfig(harmonics, 512, derivatives))
 
 
 def preload_bounds(omega):

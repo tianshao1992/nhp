@@ -16,6 +16,7 @@ from nhp import (
     SolverError,
 )
 from nhp.forces import Friction, Gap
+from nhp.models.petrov import friction_contact
 
 HERE = Path(__file__).resolve().parent
 RESULTS = HERE / "results"
@@ -48,10 +49,7 @@ def prescribed(n0, a, phase):
 
 def coupled(balanced):
     """Fig. 8. The nhp normal reaction is N−N₀. Use −N₀ on the right for Eq. (36)."""
-    model = Model(K=[[40, 0], [0, 80]], C=[[0.4, 0], [0, 0.4]], M=[[1, 0], [0, 1]])
-    fl = HarmonicLoad((0, 1), sine=100, dc=(0, 0 if balanced else -300))
-    fn = Friction((0, 1), kx=30, ky=40, n0=300, mu=0.3, integration="event")
-    return HarmonicBalance(model, fl, fn, CONFIG)
+    return friction_contact(balanced=balanced)
 
 
 def cases():

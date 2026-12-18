@@ -1,20 +1,22 @@
 """Petrov 稳定性系列的单自由度算例 / SDOF models shared by the four papers."""
 
+from functools import partial
 from math import tau
 
 import matplotlib.pyplot as plt
 import numpy as np
 from scipy.integrate import solve_ivp
 from scipy.linalg import eig, expm
-from scipy.optimize import root
 
 from nhp import FrequencySweep, HarmonicBalance, HarmonicLoad, HBConfig, Model, NewtonSolver
 from nhp.forces import Cubic, Friction
+from nhp.shooting import checked_root, linear_segment, wave
 from nhp.stability import StabilitySolver
 
 # 式中阻尼与图示阻尼分列 / Compare the printed damping with the one inferred from Fig. 2.
 PRINTED = 0.1 / np.sqrt(40)
 FIGURE = 0.1 * np.sqrt(40)
+segment = partial(linear_segment, damping=FIGURE, drive=100)
 
 
 def oscillator(fn, damping=FIGURE, harmonics=10, *, K=40, force=100):
@@ -28,15 +30,6 @@ def oscillator(fn, damping=FIGURE, harmonics=10, *, K=40, force=100):
 
 def solve(problem, omega, seed=None):
     return NewtonSolver(problem, max_iter=36, max_err=1e-11).solve_w_X(omega, X0=seed)
-
-
-def wave(q, phase, order=0):
-    """任意相位重构 x 或相位导数 / Evaluate real Fourier coefficients."""
-    pairs = np.asarray(q).reshape(-1, 2)
-    h = np.arange(len(pairs))
-    modes = (pairs[:, 0] - 1j * pairs[:, 1]) * (1j * h) ** order
-    modes[0] = modes[0].real
-    return np.real(np.exp(1j * np.asarray(phase)[..., None] * h) @ modes)
 
 
 def amplitude(q):
@@ -128,37 +121,6 @@ def variational(problem, w, q, cycles=1, offset=0.0):
     final = orbit.y[:, -1]
     multipliers = np.linalg.eigvals(final[2:].reshape(2, 2))
     return np.max(abs(multipliers)), np.linalg.norm(final[:2] - initial[:2], np.inf), orbit.y[:2]
-
-
-def checked_root(residual, seed, tol=1e-7):
-    """对增广方程直接检查残差 / Require closure even if the solver reports success."""
-    state = root(residual, seed, tol=1e-10).x
-    error = np.linalg.norm(residual(state), np.inf)
-    if not np.isfinite(error) or error > tol:
-        raise RuntimeError(f"Matching residual {error:.3g}")
-    return state, error
-
-
-def segment(stiffness, w, phase, t, bias, initial):
-    """定刚度区间的精确仿射流 / x''+c x'+k x=100 sin(ωt+φ)+bias."""
-    d = FIGURE / 2
-    natural = np.sqrt(stiffness - d**2)
-    cosine, sine = np.cos(natural * t), np.sin(natural * t) / natural
-    transition = np.stack(
-        [
-            np.stack([cosine + d * sine, sine], axis=-1),
-            np.stack([-stiffness * sine, cosine - d * sine], axis=-1),
-        ],
-        axis=-2,
-    )
-    transition *= np.exp(-d * t)[..., None, None]
-    z = -100j / (stiffness - w**2 + 1j * FIGURE * w)
-
-    def steady(angle):
-        value = z * np.exp(1j * angle)
-        return np.stack((value.real + bias / stiffness, -w * value.imag), axis=-1)
-
-    return steady(phase + w * t) + transition @ (initial - steady(phase)), transition
 
 
 def friction_cycle(w, mu, seed, kt=100):

@@ -1,6 +1,5 @@
 """Petrov 低维振子共用的物理输入 / Oscillators and observables, 2004–2009."""
 
-import csv
 from pathlib import Path
 
 import matplotlib.pyplot as plt
@@ -9,24 +8,9 @@ from scipy.optimize import brentq
 
 from nhp import FrequencySweep, HarmonicBalance, HarmonicLoad, HBConfig, Model, NewtonSolver
 from nhp.forces import Cubic, Friction
-from nhp.harmonic import DynamicStiffness
+from nhp.models.petrov import StructuralLoss
 from nhp.sensitivity import SensitivitySolver
-
-
-class _LossBlocks(DynamicStiffness):
-    """式 (22) 的阻尼块 hω(1.6/ω) = 1.6 h，其频率导数为零。"""
-
-    def get_A(self, w):
-        h = self._harmonic
-        return self._assemble(self.K - self.M * (h * w) ** 2, 1.6 * h).unsqueeze(0)
-
-
-class StructuralLoss(Model):
-    """仅用于 GT2006-90147 的定频方程 / Phase-domain structural loss."""
-
-    def harmonics(self, Nh):
-        # C=0 since the extra frequency-independent block has zero derivative.
-        return _LossBlocks(self, Nh)
+from nhp.tools.Results import write_csv
 
 
 def oscillator(fn, *, drive=100, loss=True, harmonics=10, samples=512, dc=0):
@@ -89,12 +73,7 @@ def sharp_peak(problem, lo, hi, seed):
 
 def save(folder, name, rows):
     """写入全部实算点 / Write the actual points in branch order."""
-    folder = Path(folder)
-    folder.mkdir(parents=True, exist_ok=True)
-    with (folder / f"{name}.csv").open("w", encoding="utf-8", newline="") as f:
-        writer = csv.DictWriter(f, fieldnames=rows[0].keys())
-        writer.writeheader()
-        writer.writerows(rows)
+    write_csv(Path(folder) / f"{name}.csv", rows)
 
 
 def figure(folder, name, fig):

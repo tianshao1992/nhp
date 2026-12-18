@@ -5,35 +5,21 @@ growth condition of GT2018-76545 to the independent normal block only.
 """
 
 from argparse import ArgumentParser
+from functools import partial
 from math import tau
 from pathlib import Path
 
 import numpy as np
 
-from demo.contact_peaks import build
-from examples.stability_support import checked_root, wave
 from nhp import FrequencySweep
 from nhp.forces.auto.gap import contact_intervals
+from nhp.models.petrov import friction_contact as build
+from nhp.shooting import checked_root, linear_segment, wave
 from nhp.tools import Display
 from nhp.tools.Experiment import result_dir
 from nhp.tools.Results import write_csv
 
-
-def segment(stiffness, w, phase, duration, bias, initial):
-    """精确仿射流 / z'' + 0.4 z' + stiffness z = 100 sin(ωt + φ) + bias."""
-    d = 0.2
-    wn = np.sqrt(stiffness - d**2)
-    c, s = np.cos(wn * duration), np.sin(wn * duration) / wn
-    phi = np.stack([c + d * s, s, -stiffness * s, c - d * s], axis=-1)
-    phi = np.exp(-d * duration)[..., None, None] * phi.reshape(*np.shape(duration), 2, 2)
-    response = -100j / (stiffness - w**2 + 0.4j * w)
-
-    def particular(angle):
-        z = response * np.exp(1j * angle)
-        return np.stack([z.real + bias / stiffness, -w * z.imag], axis=-1)
-
-    state = particular(phase + w * duration) + phi @ (initial - particular(phase))
-    return state, phi
+segment = partial(linear_segment, damping=0.4, drive=100)
 
 
 def cycle(x, n0, ky, samples=None):
