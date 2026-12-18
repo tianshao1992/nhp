@@ -21,6 +21,7 @@ Thumbs.db
 # Existing tracked baselines stay readable. Do not add generated files or new datasets.
 /demo/results/
 /examples/*/results/
+/research/*/results/
 *.mat
 
 # Local reference manager crosswalk
