@@ -69,11 +69,35 @@ def rigid_body_modes(nodes):
     return basis.reshape(-1, 6)
 
 
+def _nodal3(a, diagonal, xp):
+    """Block Jacobi for consecutive xyz triples. 不将整张稀疏矩阵转成块格式。"""
+    if len(diagonal) % 3:
+        raise ValueError("nodal3 requires complete xyz triples")
+    blocks = np.empty((len(diagonal) // 3, 3, 3))
+    blocks[:, range(3), range(3)] = diagonal.reshape(-1, 3)
+    adjacent = a.diagonal(1)
+    blocks[:, 0, 1] = blocks[:, 1, 0] = adjacent[::3]
+    blocks[:, 1, 2] = blocks[:, 2, 1] = adjacent[1::3]
+    blocks[:, 0, 2] = blocks[:, 2, 0] = a.diagonal(2)[::3]
+    # Factor in batches. Keep exactly one 3×3 inverse per node on the device.
+    for start in range(0, len(blocks), 1 << 16):
+        local = blocks[start : start + (1 << 16)]
+        linv = np.linalg.inv(np.linalg.cholesky(local))
+        local[:] = linv.transpose(0, 2, 1) @ linv
+    inverse = xp.asarray(blocks)
+
+    def apply(r):
+        return (inverse @ r.reshape(len(inverse), 3, -1)).reshape(r.shape)
+
+    return apply
+
+
 class PCG:
     """Build once per real SPD matrix. Each solve accepts a real host vector.
 
     `coarse` gives independent physical directions for exact coarse solves.
     `candidates` guides AMG aggregation only. Keep these dense bases narrow.
+    `nodal3` groups consecutive triples and requires node-major xyz numbering.
     A custom preconditioner must be a fixed linear SPD map on the chosen device.
     It must preserve the residual and return a new vector (or block for block PCG).
     必须先消除刚体零模态。正对角与对称性只是必要条件。
@@ -124,8 +148,12 @@ class PCG:
         elif preconditioner == "jacobi" and candidates is None:
             inverse = xp.asarray(1 / diagonal)
             self.apply = lambda r: (inverse if r.ndim == 1 else inverse[:, None]) * r
+        elif preconditioner == "nodal3" and candidates is None:
+            self.apply = _nodal3(a, diagonal, xp)
         else:
-            raise ValueError("Choose jacobi, amg or a fixed SPD map. Only amg accepts candidates")
+            raise ValueError(
+                "Choose jacobi, nodal3, amg or a fixed SPD map. Only amg accepts candidates"
+            )
         self.t = None
         if coarse is not None:
             self.t, self.at = map(xp.asarray, _coarse(a, coarse))
@@ -148,10 +176,11 @@ class PCG:
             raise ValueError("Expected finite vector")
         return v
 
-    def solve(self, b, *, x0=None, rtol=1e-8, scaled_rtol=None, maxiter=1500):
+    def solve(self, b, *, x0=None, rtol=1e-8, scaled_rtol=None, maxiter=1500, callback=None):
         """Stop only after checking both residuals against the original host matrix.
 
         递推残差若过早达标，以真实残差重新启动。Check result.converged on return.
+        Optional callback(step, relative_recursive_residual) observes every update.
         """
         scaled_rtol = rtol if scaled_rtol is None else scaled_rtol
         if not (0 < rtol < 1 and 0 < scaled_rtol < 1):
@@ -195,10 +224,10 @@ class PCG:
                 u += alpha * p
                 r -= alpha * q
                 steps += 1
-                if (
-                    float(xp.linalg.norm(r)) <= rtol * nb
-                    and float(xp.linalg.norm(self.weight * r)) <= scaled_rtol * ns
-                ):
+                size = float(xp.linalg.norm(r))
+                if callback is not None:
+                    callback(steps, size / nb)
+                if size <= rtol * nb and float(xp.linalg.norm(self.weight * r)) <= scaled_rtol * ns:
                     break
                 if steps == maxiter:
                     break

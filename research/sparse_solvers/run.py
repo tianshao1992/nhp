@@ -10,6 +10,7 @@ from datetime import UTC, datetime
 from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 from tempfile import mkdtemp
+from time import sleep
 
 import numpy as np
 
@@ -102,9 +103,11 @@ def cases(group):
         raise ValueError(group)
 
 
-def bench(system, methods, repeat=3, maxiter=1500, rtol=1e-8):
+def bench(system, methods, repeat=3, maxiter=1500, rtol=1e-8, *, cooldown=0.0):
     if not methods or repeat < 1:
         raise ValueError("Choose at least one method and one repeat")
+    if not 0 <= cooldown < np.inf:
+        raise ValueError("Expected a finite nonnegative cooldown")
     residual = np.linalg.norm(system.a @ system.reference - system.b, axis=0)
     if not np.all(residual <= 1e-7 * np.linalg.norm(system.b, axis=0)):
         raise ArithmeticError(f"Check reference for {system.name}")
@@ -119,6 +122,8 @@ def bench(system, methods, repeat=3, maxiter=1500, rtol=1e-8):
                 flush=True,
             )
             yield r
+            if cooldown and (method.startswith("GPU-") or method == "cuDSS"):
+                sleep(cooldown)
 
 
 def main():
@@ -142,6 +147,7 @@ def main():
     parser.add_argument("--methods", nargs="+", default=CPU)
     parser.add_argument("--repeat", type=int, default=3)
     parser.add_argument("--maxiter", type=int, default=1500)
+    parser.add_argument("--cooldown", type=float, default=0.0, help="Rest after GPU runs (s)")
     args = parser.parse_args()
     if args.group.startswith("ten"):
         with record(args.group, vars(args)) as directory:
@@ -154,7 +160,9 @@ def solve_group(args, path):
     rows = []
     for system in cases(args.group):
         for tol in (1e-8, 1e-10, 1e-12) if args.group == "accuracy" else (1e-8,):
-            for r in bench(system, args.methods, args.repeat, args.maxiter, tol):
+            for r in bench(
+                system, args.methods, args.repeat, args.maxiter, tol, cooldown=args.cooldown
+            ):
                 rows.append(r)
                 write_csv(path, rows)
 

@@ -13,6 +13,35 @@ from research.sparse_solvers.systems import System, grid, weak_mode
 
 
 class CheckedPCGTests(unittest.TestCase):
+    def test_nodal_preconditioner_preserves_each_triple_and_load(self):
+        local = np.array([[4, 1, 2], [1, 3, 0], [2, 0, 4]], dtype=float)
+        base = sparse.block_diag([local, 3 * local]).tocsr()
+        b = np.arange(12.0).reshape(6, 2)
+        # The cross-node entry sits on diagonal(1), outside both 3x3 blocks.
+        a = base + sparse.csr_matrix(([0.5, 0.5], ([2, 3], [3, 2])), shape=(6, 6))
+        solver = PCG(a, preconditioner="nodal3")
+        for rhs in (b, b[:, 0]):
+            assert_allclose(solver.apply(rhs), np.linalg.solve(base.toarray(), rhs), atol=1e-14)
+        out = solver.solve(b[:, 0])
+        self.assertTrue(out.converged)
+        assert_allclose(a @ out.x, b[:, 0], atol=1e-13)
+        self.assertEqual(PCG(base, preconditioner="nodal3").solve(b[:, 0]).steps, 1)
+        with self.assertRaisesRegex(ValueError, "triples"):
+            PCG(sparse.eye(5), preconditioner="nodal3")
+        with self.assertRaises(np.linalg.LinAlgError):
+            PCG(sparse.csr_matrix([[1, 2, 0], [2, 1, 0], [0, 0, 1]]), preconditioner="nodal3")
+
+    @unittest.skipUnless(find_spec("cupy"), "Optional CUDA")
+    def test_nodal_gpu(self):
+        import cupy
+
+        if not cupy.is_available():
+            self.skipTest("No CUDA device")
+        model = grid(9, columns=2)
+        row = measure(model, "GPU-Nodal", 1)
+        self.assertTrue(row["passed"])
+        self.assertLess(row["forward"], 1e-7)
+
     def test_reuse_warm_start_and_zero_load(self):
         model = grid(10, columns=2)
         solver = PCG(model.a)
@@ -46,7 +75,10 @@ class CheckedPCGTests(unittest.TestCase):
         # The symmetric working matrix differs slightly from the assembled one.
         a = sparse.csr_matrix([[1.0, 1e-13], [0.0, 1.0]])
         b = np.array([1.0, 1.0])
-        result = PCG(a).solve(b, rtol=1e-14)
+        history = []
+        result = PCG(a).solve(b, rtol=1e-14, callback=lambda step, r: history.append((step, r)))
+        self.assertEqual([i for i, _ in history], list(range(1, result.steps + 1)))
+        self.assertLess(history[0][1], 1e-14)
         self.assertTrue(result.converged)
         self.assertGreater(result.restarts, 0)
         assert_allclose(a @ result.x, b, atol=1e-14, rtol=0)

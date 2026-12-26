@@ -18,6 +18,18 @@ from research.sparse_solvers.solvers import errors
 
 
 class IndustrialTests(unittest.TestCase):
+    def test_pause_only_between_gpu_measurements_and_outside_solver(self):
+        system = problem("demo", sparse.eye(2), np.ones(2))
+        row = dict(columns=1, total_ms=1, steps=0, residual=0, forward=0, passed=True)
+        with patch.object(run, "measure", return_value=row), patch.object(run, "sleep") as wait:
+            rows = run.bench(system, ["GPU-V", "CPU-V"], repeat=1, cooldown=2)
+            self.assertIs(next(rows), row)
+            wait.assert_not_called()
+            self.assertEqual(len(list(rows)), 3)
+            self.assertEqual(wait.call_count, 2)
+            with self.assertRaises(ValueError):
+                list(run.bench(system, ["GPU-V"], cooldown=-1))
+
     def test_documented_static_plan_without_data_or_devices(self):
         # Parse the published commands using the real CLI. 只展开配置，不启动求解。
         plan = Path(__file__).parents[1] / "research/benchmarks/industrial/README.md"

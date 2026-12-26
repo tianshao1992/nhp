@@ -84,11 +84,11 @@ def systems(key, width, reference):
 
 
 def measurements(
-    cases, methods, *, width=1, reference="SuperLU", repeat=3, maxiter=1500, rtol=1e-8
+    cases, methods, *, width=1, reference="SuperLU", repeat=3, maxiter=1500, rtol=1e-8, cooldown=0.0
 ):
     for key in cases:
         for system in systems(key, width, reference):
-            for row in bench(system, methods, repeat, maxiter, rtol):
+            for row in bench(system, methods, repeat, maxiter, rtol, cooldown=cooldown):
                 row["reference"] = "manufactured" if key in NO_LOAD else reference
                 yield row
 
@@ -102,6 +102,7 @@ def main():
     parser.add_argument("--repeat", type=int, default=3)
     parser.add_argument("--maxiter", type=int, default=1500)
     parser.add_argument("--rtol", type=float, default=1e-8)
+    parser.add_argument("--cooldown", type=float, default=0.0, help="Rest after GPU runs (s)")
     action = parser.add_mutually_exclusive_group()
     action.add_argument("--download", action="store_true", help="Fetch and verify inputs only")
     action.add_argument("--verify", action="store_true", help="Read and check local inputs offline")

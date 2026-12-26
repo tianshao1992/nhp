@@ -10,7 +10,8 @@ from nhp.fem import PCG, _cudss, _pardiso, block_pcg, box_solve
 from research.sparse_solvers.graph import graph_solver
 from research.sparse_solvers.threaded import threaded
 
-CHECKED = {"CPU-V", "GPU-V", "CPU-Checked", "GPU-Checked"}
+PRECONDITIONER = {"Checked": "jacobi", "V": "amg", "Nodal": "nodal3"}
+CHECKED = {f"{device}-{name}" for name in PRECONDITIONER for device in ("CPU", "GPU")}
 BLOCK = {"CPU-Block", "GPU-Block"}
 
 
@@ -78,7 +79,7 @@ def backend(a, width, method):
     elif method in CHECKED:
         solver = PCG(
             a,
-            preconditioner="amg" if method.endswith("-V") else "jacobi",
+            preconditioner=PRECONDITIONER[method.split("-")[1]],
             cuda=method.startswith("GPU-"),
         )
 
