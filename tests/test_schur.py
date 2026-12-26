@@ -18,6 +18,54 @@ def chain(n=8):
 
 
 class SchurTests(unittest.TestCase):
+    def test_overlapping_sparse_traces_match_explicit_schur_and_dense_projection(self):
+        # Six interface nodes, permuted numbering and overlapping coarse supports.
+        order = np.random.default_rng(41).permutation(13)
+        a = chain(13)[order][:, order]
+        labels = np.array([0, -1, 1, -1, 2, -1, 3, -1, 4, -1, 5, -1, 6])[order]
+        z = np.array([[1.0, 0, 0], [2, 0, 0], [0, 1, 0], [0, 1, 2], [0, 0, 1], [1, 0, 1]])
+        ref = SchurPCG(a, labels, coarse=z)
+        scaled = sparse.csr_matrix(z * [1e-6, 1.0, 1e6])
+        before = scaled.copy()
+        solver = SchurPCG(a, labels, coarse=scaled)
+        assert_array_equal(scaled.toarray(), before.toarray())
+        g, i = solver.interface, np.flatnonzero(labels >= 0)
+        d, b = a[g][:, g].toarray(), a[i][:, g].toarray()
+        s = d - b.T @ np.linalg.solve(a[i][:, i].toarray(), b)
+        assert_allclose(solver._st.toarray(), s @ solver._t.toarray(), atol=1e-13)
+        eye = np.eye(len(g))
+        m = solver._precondition(eye)
+        assert_allclose(m, ref._precondition(eye), atol=1e-12)
+        assert_allclose(m, m.T, atol=1e-13)
+        self.assertGreater(np.linalg.eigvalsh(m)[0], 0)
+        self.assertGreater(solver.coarse_factor_nnz, 0)
+        u = np.arange(13.0)
+        u[g] = z @ np.array([2.0, -1.0, 3.0])
+        out = solver.solve(a @ u)
+        self.assertEqual(out.steps[0], 0)
+        assert_allclose(out.x, u, atol=1e-12)
+
+    def test_sparse_trace_rank_checks_and_no_global_dense_basis(self):
+        a = chain(62)
+        labels = np.full(62, -1)
+        labels[0] = labels[-1] = 0
+        # All 30 columns are active at the same subdomain. Exercise chunking.
+        z = np.vstack([np.eye(30), np.eye(30)])
+        z[0] = 1
+        rng = np.random.default_rng(3)
+        b = rng.normal(size=(62, 2))
+        with patch("nhp.fem.schur._coarse", side_effect=AssertionError("dense basis")):
+            solver = SchurPCG(a, labels, coarse=sparse.csc_matrix(z), preconditioner="principal")
+        self.assertLess(solver.trace_bytes, 2 * z.nbytes)
+        assert_allclose(solver.solve(b, rtol=1e-11).x, np.linalg.solve(a.toarray(), b), atol=1e-8)
+        for delta in (0.0, 1e-9):
+            modes = np.column_stack([z[:, 0], z[:, 0] + delta * z[:, 1]])
+            with self.assertRaises(ArithmeticError):
+                SchurPCG(a, labels, coarse=sparse.csr_matrix(modes))
+        for bad in (z[:-1], z * 0, z * 1j, z * np.nan):
+            with self.assertRaises(ValueError):
+                SchurPCG(a, labels, coarse=sparse.csr_matrix(bad))
+
     def test_matrix_free_action_permuted_and_nonconsecutive_labels(self):
         order = [4, 5, 1, 7, 3, 2, 0, 6]
         labels = np.array([20, 20, -1, 30, 30, -1, 10, 10])[order]
@@ -116,7 +164,10 @@ class SchurTests(unittest.TestCase):
         for manufactured in (False, True):
             model, modes = beam(8, 2, 3, manufactured)
             for method in METHODS:
-                row = measure(model, labels, modes, 2, method, 1, 1e-10, 400)
+                row = measure(model, labels, modes, 2, method, 1, 1e-10, 400, probe=True)
                 self.assertTrue(row["passed"])
                 self.assertLess(row["forward"], 1e-6)
                 self.assertLess(row["output"], 1e-6)
+                if method.startswith("Schur"):
+                    self.assertGreater(row["action_us"], 0)
+                    self.assertGreater(row["precondition_us"], 0)

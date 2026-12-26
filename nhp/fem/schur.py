@@ -5,7 +5,7 @@ from numbers import Integral
 
 import numpy as np
 from scipy.linalg import norm
-from scipy.sparse import csr_matrix, issparse
+from scipy.sparse import coo_matrix, csr_matrix, issparse
 from scipy.sparse.linalg import LinearOperator, SuperLU, cg, splu
 
 from .pcg import _coarse
@@ -31,7 +31,7 @@ class _Domain:
     factor: SuperLU
 
 
-def _factor(a):
+def _factor(a, *, pivot_floor=0.0):
     """Symmetric permutations and positive pivots for each SPD principal block."""
     try:
         lu = splu(
@@ -46,7 +46,7 @@ def _factor(a):
     if (
         not np.array_equal(lu.perm_r, lu.perm_c)
         or not np.isfinite(pivots).all()
-        or np.any(pivots <= 0)
+        or np.any(pivots <= pivot_floor)
     ):
         raise ArithmeticError("Expected positive definite principal blocks")
     return lu
@@ -78,6 +78,52 @@ def _domains(a, labels, interface):
         yield _Domain(interior, np.searchsorted(interface, trace), coupling, _factor(diagonal))
 
 
+def _sparse_coarse(boundary, domains, basis):
+    """Form W = SZ using only columns supported on each subdomain trace."""
+    n, k = basis.shape if basis.ndim == 2 else (0, 0)
+    if n != boundary.shape[0] or not 0 < k <= n or basis.dtype.kind not in "iuf":
+        raise ValueError("Expected real sparse interface modes of shape (n, k)")
+    z = csr_matrix(basis, dtype=float, copy=True)
+    z.sum_duplicates()
+    z.eliminate_zeros()
+    if not np.isfinite(z.data).all():
+        raise ValueError("Expected finite sparse interface modes")
+
+    # COO sums overlapping interface contributions, even for nonlocal bases.
+    rows, columns, values = [], [], []
+    for part in domains:
+        t, b = part.trace, part.coupling
+        local = z[t]
+        active = np.unique(local.indices)
+        # Limit the dense interior workspace to 24 RHS at once.
+        for j in range(0, len(active), 24):
+            cols = active[j : j + 24]
+            rhs = (b @ local[:, cols]).toarray(order="F")
+            block = b.T @ part.factor.solve(rhs)
+            i, j_local = np.nonzero(block)
+            rows.append(t[i])
+            columns.append(cols[j_local])
+            values.append(block[i, j_local])
+    w = boundary @ z
+    if values:
+        correction = coo_matrix(
+            (np.concatenate(values), (np.concatenate(rows), np.concatenate(columns))),
+            shape=z.shape,
+        )
+        w = w - correction.tocsr()
+    # Scale Z and W together so the reduced matrix has unit diagonal.
+    gram = (z.T @ w).tocsr()
+    diagonal = gram.diagonal()
+    if not np.isfinite(gram.data).all() or np.any(diagonal <= 0):
+        raise ValueError("Expected positive energy for each sparse coarse vector")
+    scale = 1 / np.sqrt(diagonal)
+    gram = gram.multiply(scale).multiply(scale[:, None]).tocsr()
+    if norm((gram - gram.T).data) > 1e-10 * norm(gram.data):
+        raise ArithmeticError("Asymmetric coarse energy after scaling")
+    factor = _factor((gram + gram.T) * 0.5, pivot_floor=1e-12)
+    return z.multiply(scale).tocsr(), w.multiply(scale).tocsr(), factor
+
+
 class SchurPCG:
     """Factor the interiors once, solve each new load on the interface Γ.
 
@@ -87,6 +133,8 @@ class SchurPCG:
 
     界面默认用 A_ΓΓ 的对角预条件，principal 改用该主块的稀疏分解。
     coarse 可选少量界面模态，按升序排列的界面自由度逐行给出。
+    Dense columns are energy-orthonormalized. A sparse basis retains its
+    local support and uses a sparse solve with the scaled Gram matrix.
     The Schur complement is never assembled. Each action uses local backsolves.
     """
 
@@ -134,9 +182,26 @@ class SchurPCG:
         else:
             inverse = 1 / d[g]
             self._base = lambda r: inverse * r
-        self._t = None
-        if coarse is not None:
+        self._t = self._gram = None
+        if issparse(coarse):
+            self._t, self._st, self._gram = _sparse_coarse(self.boundary, self.domains, coarse)
+        elif coarse is not None:
             self._t, self._st = _coarse(self.operator, coarse)
+
+    @property
+    def trace_bytes(self):
+        """Resident T and ST array bytes only. 不含 LU、输入基与临时工作区。"""
+        if self._t is None:
+            return 0
+        return sum(
+            m.data.nbytes + m.indices.nbytes + m.indptr.nbytes if issparse(m) else m.nbytes
+            for m in (self._t, self._st)
+        )
+
+    @property
+    def coarse_factor_nnz(self):
+        """SuperLU storage count for the sparse coarse solve only."""
+        return self._gram.nnz if self._gram is not None else 0
 
     @property
     def operator(self):
@@ -155,13 +220,17 @@ class SchurPCG:
             raise ArithmeticError("Nonpositive or non-finite Schur curvature")
         return y
 
+    def _coefficients(self, rhs):
+        # For dense orthonormalized modes the Gram matrix is the identity.
+        return rhs if self._gram is None else self._gram.solve(rhs)
+
     def _precondition(self, r):
-        # Q = TTᵀ, TᵀST = I. 双侧投影保持对称 / Q + (I−QS) M⁻¹ (I−SQ).
+        # Q = T(TᵀST)⁻¹Tᵀ. 双侧投影保持对称 / Q + (I−QS) M⁻¹ (I−SQ).
         if self._t is None:
             return self._base(r)
-        c = self._t.T @ r
+        c = self._coefficients(self._t.T @ r)
         z = self._base(r - self._st @ c)
-        return z + self._t @ (c - self._st.T @ z)
+        return z + self._t @ (c - self._coefficients(self._st.T @ z))
 
     def _column(self, b, rtol, maxiter):
         x = np.zeros_like(b)
@@ -189,7 +258,7 @@ class SchurPCG:
             for part in self.domains:
                 if len(part.trace):
                     f[part.trace] -= part.coupling.T @ part.factor.solve(residual[part.interior])
-            start = None if self._t is None else self._t @ (self._t.T @ f)
+            start = None if self._t is None else self._t @ self._coefficients(self._t.T @ f)
             previous = steps
             du, info = cg(
                 op, f, x0=start, M=pre, atol=atol, rtol=0, maxiter=maxiter - steps, callback=count

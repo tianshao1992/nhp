@@ -4,6 +4,7 @@ import argparse
 from time import perf_counter
 
 import numpy as np
+from scipy import sparse
 from scipy.linalg import block_diag
 from scipy.sparse import csr_matrix
 from scipy.sparse.linalg import splu, spsolve
@@ -15,7 +16,8 @@ from research.sparse_solvers.solvers import errors
 from research.sparse_solvers.systems import System
 from research.sparse_solvers.verification import cantilever
 
-METHODS = ("SuperLU", "Jacobi", "Schur", "Schur-RBM")
+DEFAULT_METHODS = ("SuperLU", "Jacobi", "Schur", "Schur-RBM")
+METHODS = (*DEFAULT_METHODS, "Schur-Sparse")
 
 
 def partition(nx, width, parts):
@@ -45,12 +47,26 @@ def beam(nx, width, loads, manufactured):
     return System("H8", a, b, reference, observer=tip), modes
 
 
-def measure(system, labels, modes, parts, method, trial, rtol, maxiter):
+def _probe(solver):
+    """Separate warmed operation costs, outside the solve timer."""
+    v = np.random.default_rng(42).standard_normal(len(solver.interface))
+
+    def micros(action):
+        action(v)
+        start = perf_counter()
+        for _ in range(8):
+            action(v)
+        return 1e6 * (perf_counter() - start) / 8
+
+    return micros(solver.operator.matvec), micros(solver._precondition)
+
+
+def measure(system, labels, modes, parts, method, trial, rtol, maxiter, *, probe=False):
     """Time from assembled inputs. A factorization serves all load columns."""
     if method not in METHODS:
         raise ValueError(f"Unknown method {method}")
     a, b = system.a, system.b
-    factor_nnz = rank = 0
+    factor_nnz = rank = trace_bytes = coarse_nnz = 0
     start = perf_counter()
     if method == "SuperLU":
         solver = splu(a.tocsc(), permc_spec="MMD_AT_PLUS_A")
@@ -59,13 +75,18 @@ def measure(system, labels, modes, parts, method, trial, rtol, maxiter):
         solver = PCG(a)
     else:
         basis = None
-        if method == "Schur-RBM":
+        if method in ("Schur-RBM", "Schur-Sparse"):
             # Six independent rigid motions on each cut, coupled by S.
             traces = np.split(modes[labels == -1], parts - 1)
-            basis = block_diag(*traces)
+            if method == "Schur-Sparse":
+                basis = sparse.block_diag(traces, format="csr")
+            else:
+                basis = block_diag(*traces)
             rank = basis.shape[1]
         solver = SchurPCG(a, labels, coarse=basis)
+        del basis
         factor_nnz = solver.factor_nnz
+        trace_bytes, coarse_nnz = solver.trace_bytes, solver.coarse_factor_nnz
     ready = perf_counter()
 
     steps = []
@@ -84,8 +105,12 @@ def measure(system, labels, modes, parts, method, trial, rtol, maxiter):
         x, accepted = out.x, out.converged
         steps = out.steps.tolist()
     done = perf_counter()
+    action = precondition = None
+    if probe and isinstance(solver, SchurPCG):
+        action, precondition = _probe(solver)
+    release = perf_counter()
     del solver
-    stop = perf_counter()
+    release_ms = 1000 * (perf_counter() - release)
     err = errors(system, x)
     return dict(
         case=system.name,
@@ -97,6 +122,10 @@ def measure(system, labels, modes, parts, method, trial, rtol, maxiter):
         method=method,
         coarse_rank=rank,
         factor_nnz=factor_nnz,
+        coarse_factor_nnz=coarse_nnz,
+        trace_bytes=trace_bytes,
+        action_us=action,
+        precondition_us=precondition,
         trial=trial,
         rtol=rtol,
         maxiter=maxiter,
@@ -104,7 +133,7 @@ def measure(system, labels, modes, parts, method, trial, rtol, maxiter):
         capped=steps.count(maxiter),
         setup_ms=(ready - start) * 1e3,
         solve_ms=(done - ready) * 1e3,
-        total_ms=(stop - start) * 1e3,
+        total_ms=(done - start) * 1e3 + release_ms,
         **err,
         passed=bool(accepted and max(err["residual"], err["scaled_residual"]) <= rtol),
     )
@@ -116,7 +145,10 @@ def main():
     parser.add_argument("--width", type=int, default=4)
     parser.add_argument("--parts", type=int, nargs="+", default=[4])
     parser.add_argument("--loads", type=int, choices=(1, 2, 3), default=3)
-    parser.add_argument("--methods", choices=METHODS, nargs="+", default=list(METHODS))
+    parser.add_argument("--methods", choices=METHODS, nargs="+", default=list(DEFAULT_METHODS))
+    parser.add_argument(
+        "--probe", action="store_true", help="Time separate Schur and preconditioner actions"
+    )
     parser.add_argument("--manufactured", action="store_true", help="Use b = A x* for reference")
     parser.add_argument("--repeat", type=int, default=3)
     parser.add_argument("--rtol", type=float, default=1e-8)
@@ -141,7 +173,15 @@ def main():
                 i = trial % len(args.methods)
                 for method in args.methods[i:] + args.methods[:i]:
                     row = measure(
-                        system, labels, modes, parts, method, trial, args.rtol, args.maxiter
+                        system,
+                        labels,
+                        modes,
+                        parts,
+                        method,
+                        trial,
+                        args.rtol,
+                        args.maxiter,
+                        probe=args.probe,
                     )
                     rows.append(row)
                     write_csv(directory / "schur.csv", rows)
