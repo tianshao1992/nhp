@@ -34,6 +34,18 @@ python -m docs.build_pages
 
 </details>
 
+## 2026-12-26 · 千万自由度与稀疏求解预算
+
+**影响** 新增 `block_pcg` 共享多列搜索空间，`PCG` 支持 `nodal3` 和按步观察递推残差。`box_solve` 与 `solve_layers` 分别用于可分离七点模板和等截面耦合系统。实正定 CSR 可先用 `pardiso_memory` 估算填充，再以 `pardiso64` 检查预算、复用分解。默认求解路径不变。M³E 大矩阵通过独立入口按需获取，文件和实测结果只保存在本机。
+
+**复核** 已运行 `python -m unittest discover -s tests -v`、`ruff check` 与 `ruff format --check`。按[工业测试方案](research/benchmarks/industrial/README.md)和[结构化对照](research/sparse_solvers/README.md)核对双残差、制造解误差与多载荷时序。区分原生和派生算子、分析和分解、暂停与求解时间。限步或中止的记录不能用来推断达标速度。正定试验不覆盖不定或非 Hermitian 动刚度。
+
+- [c167a95](https://github.com/tianshao1992/nhp/commit/c167a95ef31033305cf2cb4a5c6ad6a2fafdeaa2) Document ten-million-equation protocols, memory gates and distinct block and structured solvers
+- [48dbdc9](https://github.com/tianshao1992/nhp/commit/48dbdc97d1307f2501012b57d7a9c6fe05f99e88) Stream verified M3E operators and compare budgeted direct solves with residual-checked Krylov reuse
+- [89b5c7a](https://github.com/tianshao1992/nhp/commit/89b5c7adc47c8937fee92b8bf88b55a466131033) Add nodal Jacobi for xyz displacements, PCG diagnostics and timed-run cooldowns
+- [de0f4cb](https://github.com/tianshao1992/nhp/commit/de0f4cbe696f3b67ab6e30818ee4a50781ba5da8) Estimate symbolic storage and gate wide-index PARDISO factorization on an explicit memory budget
+- [1c16e9b](https://github.com/tianshao1992/nhp/commit/1c16e9b58ec7008f154402f78a9c4c09e81be31e) Add rank-aware block PCG and compare structured direct solvers on coupled and three-dimensional ten-million-dof benchmarks
+
 ## 2026-12-26 · 迭代、分解与频响子空间复用
 
 **影响** [稀疏线性求解](docs/fem.md)新增 `PCG`、`rigid_body_modes`、`pardiso_sequence`、`ShiftedKrylov` 和 `PortUpdate`。实正定迭代可选对称 V 循环和软模态校正，`amg` 为可选依赖。一般复动刚度可复用符号分析，固定载荷方向的移位矩阵族可共用一个复分解。少量局部线性弹簧可单独回代内力。均需显式选择。默认降阶和谐波平衡路径不变。
