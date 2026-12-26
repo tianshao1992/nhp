@@ -9,6 +9,7 @@ from .balance import HarmonicBalance, HBConfig
 from .collocation import TimeCollocation
 from .linear import DynamicStiffness, is_finite, same_state, solve_linear
 from .model import Model
+from .receptance import solve_receptance
 
 __all__ = [
     "Model",
@@ -20,6 +21,7 @@ __all__ = [
     "AdaptiveResult",
     "OrderCheck",
     "solve_linear",
+    "solve_receptance",
     "is_finite",
     "same_state",
 ]
