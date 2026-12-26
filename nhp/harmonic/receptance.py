@@ -3,14 +3,20 @@
 import numpy as np
 import torch
 
+from ..timing import measure
 
-def solve_receptance(G, g, force, config, *, initial=None, max_err=1e-10):
+
+def solve_receptance(
+    G, g, force, config, *, initial=None, max_err=1e-10, reuse_state=False, timing_hook=None
+):
     """Solve d + G F(d) = g. Return displacement and force in the same port order.
 
     G[h] maps a port force to displacement, g[h] is the free linear response.
     Inputs have shapes (H+1, n, n) and (H+1, n), using a − i b and a real DC row.
     直接用柔度，不求逆。A blocked harmonic may have G[h] = 0.
     The dense CPU LM tolerance is absolute in displacement units.
+    reuse_state requires a fixed deterministic force law during this call.
+    仅在连续两次请求的系数完全一致时复用本轮的力投影和微分图。
     """
     from ..forces.projection import projection_for
     from ..local import solve_lm
@@ -42,14 +48,22 @@ def solve_receptance(G, g, force, config, *, initial=None, max_err=1e-10):
         a, b = x.reshape(nh, 2, n).transpose(1, 0, 2)
         return a - 1j * b
 
-    aft = projection_for(config.derivatives)(nh, config.samples, n, force)
+    aft = projection_for(config.derivatives)(nh, config.samples, n, force, timing_hook=timing_hook)
+    last = None
     free = pairs(g)
     # 每阶独立左乘，避免显式构造大块对角矩阵。Apply each harmonic block separately.
     blocks = np.block([[G.real, G.imag], [-G.imag, G.real]])
 
     def reaction(x):
-        aft.process(torch.tensor(x, dtype=torch.float64).reshape(1, -1))
-        return aft.get_vector().detach().numpy().ravel()
+        nonlocal last
+        hit = last is not None and np.array_equal(x, last)
+        with measure(timing_hook, "port.hit" if hit else "port.force"):
+            if not hit:
+                aft.process(torch.tensor(x, dtype=torch.float64).reshape(1, -1))
+                if reuse_state:
+                    # LM can overwrite its input buffer between callbacks.
+                    last = x.copy()
+            return aft.get_vector().detach().numpy().ravel()
 
     def residual(x):
         f = reaction(x).reshape(nh, 2 * n, 1)
@@ -57,7 +71,8 @@ def solve_receptance(G, g, force, config, *, initial=None, max_err=1e-10):
 
     def jacobian(x):
         reaction(x)
-        tangent = aft.get_jacobian().detach().numpy().reshape(nh, 2 * n, x.size)
+        with measure(timing_hook, "port.tangent"):
+            tangent = aft.get_jacobian().detach().numpy().reshape(nh, 2 * n, x.size)
         return np.eye(x.size) + (blocks @ tangent).reshape(x.size, x.size)
 
     x = solve_lm(residual, jacobian, pairs(seed), max_err=max_err)

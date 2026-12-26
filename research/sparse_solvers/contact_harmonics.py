@@ -11,6 +11,7 @@ from nhp import HarmonicBalance, HarmonicLoad, HBConfig, NewtonSolver
 from nhp.fem import ContactHarmonics, FEMatrices
 from nhp.forces import Friction
 from nhp.forces.analytic.friction import prepare, state_durations
+from nhp.timing import Timings
 from nhp.tools.Results import write_csv
 from research.sparse_solvers.run import record
 
@@ -53,6 +54,34 @@ def fractions(law, d, samples):
     return opened / tau, sliding / tau
 
 
+def phase_times(timings):
+    """Top-level times are disjoint. 子项已计入上层，不能重复相加。"""
+    if timings is None:
+        return {}
+    summary = timings.summary()
+    fields = {}
+    for key in (
+        "contact.responses",
+        "contact.project",
+        "contact.interface",
+        "contact.recover",
+        "contact.recheck",
+        "contact.balance",
+        "contact.factor",
+        "port.force",
+        "port.hit",
+        "port.tangent",
+        "aft.project_force",
+        "aft.reuse_force",
+    ):
+        count, seconds, _ = summary.get(key, (0, 0.0, 0.0))
+        name = key.split(".")[1]
+        fields[name + "_ms"] = seconds * 1000
+        if not key.startswith("contact.") or key == "contact.factor":
+            fields[name + "_calls"] = count
+    return fields
+
+
 def study(
     *,
     nodes=4,
@@ -64,8 +93,10 @@ def study(
     cache_mib=256,
     skip_full=False,
     repeat=1,
+    compare_states=False,
+    profile=False,
 ):
-    """Each trial starts empty. Alternate cold and cached runs to reduce order bias."""
+    """Rotate the order of independent linear-response and LM-state reuse options."""
     if harmonics < 1 or repeat < 1:
         raise ValueError("harmonics and repeat must be positive")
     if not skip_full and 4 * nodes * (harmonics + 1) > 1024:
@@ -74,11 +105,15 @@ def study(
     cfg = HBConfig(harmonics, max(128, 4 * harmonics), backend)
     reference = None if skip_full else full_reference(fe, loads, cfg)
     solver = ContactHarmonics(fe, ports, loads, cache_bytes=cache_mib * 1024**2)
+    paths = [(True, False), (False, False)]
+    if compare_states:
+        paths += [(True, True), (False, True)]
     for trial in range(repeat + 1):
         # Trial zero warms both paths. Store only small port outputs for comparison.
         first = {}
         # Run identical parameter grids with and without the cache.
-        for reuse in (False, True) if trial % 2 else (True, False):
+        i = trial % len(paths)
+        for reuse, reuse_state in paths[i:] + paths[:i]:
             solver.clear()
             for w in frequencies:
                 for amp in amplitudes:
@@ -88,8 +123,11 @@ def study(
                         law = Friction((0, 1), 2.0, 4.0, n0, 0.3, integration="event")
                         if not reuse:
                             solver.clear()
+                        timings = Timings() if profile else None
                         start = perf_counter()
-                        result = solver.solve(w, b, law, cfg)
+                        result = solver.solve(
+                            w, b, law, cfg, reuse_state=reuse_state, timing_hook=timings
+                        )
                         ms = 1000 * (perf_counter() - start)
                         key = (w, amp, n0)
                         ports_out = np.stack((result.displacement, result.reaction))
@@ -114,6 +152,7 @@ def study(
                         yield dict(
                             trial=trial,
                             reuse=reuse,
+                            reuse_state=reuse_state,
                             dofs=2 * nodes,
                             harmonics=harmonics,
                             omega=w,
@@ -129,6 +168,7 @@ def study(
                             passed=bool(result.residual <= 1e-8 and result.mismatch <= 1e-8),
                             open_fraction=opened,
                             sliding_fraction=sliding,
+                            **phase_times(timings),
                         )
 
 
@@ -142,6 +182,12 @@ def main():
     parser.add_argument("--backend", choices=["ad", "analytic"], default="analytic")
     parser.add_argument("--cache-mib", type=int, default=256)
     parser.add_argument("--repeat", type=int, default=1)
+    parser.add_argument(
+        "--compare-states",
+        action="store_true",
+        help="Pair both LM state settings with cold and cached linear solves",
+    )
+    parser.add_argument("--profile", action="store_true", help="Include per-stage times and counts")
     parser.add_argument("--skip-full", action="store_true", help="Omit the dense Newton reference")
     args = parser.parse_args()
     with record("contact-harmonics", vars(args)) as folder:

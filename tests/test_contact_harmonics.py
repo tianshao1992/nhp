@@ -11,9 +11,58 @@ from nhp import HarmonicBalance, HarmonicLoad, HBConfig, NewtonSolver
 from nhp.fem import FEMatrices
 from nhp.fem.contact_harmonics import ContactHarmonics
 from nhp.forces import Cubic, Friction
+from nhp.timing import Timings
 
 
 class ContactHarmonicsTests(unittest.TestCase):
+    def test_profile_separates_cold_response_and_exact_state_reuse(self):
+        from research.sparse_solvers.contact_harmonics import study
+
+        rows = list(
+            study(
+                frequencies=[1.4],
+                amplitudes=[1.0],
+                skip_full=True,
+                compare_states=True,
+                profile=True,
+            )
+        )
+        self.assertEqual(len(rows), 24)
+        stages = ("responses", "project", "interface", "recover", "recheck", "balance")
+        for row in rows:
+            self.assertTrue(row["passed"])
+            self.assertEqual(row["factor_calls"], row["factorizations"])
+            self.assertGreater(row["tangent_calls"], 0)
+            self.assertGreater(row["force_calls"], 0)
+            self.assertEqual(
+                row["force_calls"], row["project_force_calls"] + row["reuse_force_calls"]
+            )
+            self.assertLessEqual(sum(row[key + "_ms"] for key in stages), row["total_ms"])
+            self.assertLessEqual(row["factor_ms"], row["responses_ms"])
+            if not row["reuse_state"]:
+                self.assertEqual(row["hit_calls"], 0)
+        self.assertTrue(any(r["hit_calls"] for r in rows))
+        self.assertTrue(any(0 < r["open_fraction"] < 1 and r["sliding_fraction"] > 0 for r in rows))
+        self.assertEqual(sum(r["port_difference"] is not None for r in rows), 18)
+
+    def test_reuse_is_local_to_one_solve_and_preserves_both_derivative_paths(self):
+        for backend in ("analytic", "ad"):
+            cfg = HBConfig(3, 128, backend)
+            for preload in (0.15, 3.0):
+                law = Friction((0, 1), 2, 4, preload, 0.3, integration="event")
+                baseline = self.solver.solve(1.4, self.b, law, cfg)
+                timings = Timings()
+                result = self.solver.solve(
+                    1.4, self.b, law, cfg, reuse_state=True, timing_hook=timings
+                )
+                np.testing.assert_allclose(result.x, baseline.x, rtol=1e-12, atol=1e-13)
+                np.testing.assert_allclose(
+                    result.reaction, baseline.reaction, rtol=1e-12, atol=1e-13
+                )
+                self.assertLess(result.residual, 1e-10)
+                self.assertEqual(timings.summary()["contact.recheck"][0], 1)
+                self.assertNotIn("contact.factor", timings.summary())
+
     def test_benchmark_pairs_even_without_dense_reference(self):
         from research.sparse_solvers.contact_harmonics import study
 
@@ -105,8 +154,9 @@ class ContactHarmonicsTests(unittest.TestCase):
         # A stale zero reaction satisfies linear reconstruction but violates contact.
         stale = np.zeros_like(self.b)
         with patch("nhp.fem.contact_harmonics.solve_receptance", return_value=(stale, stale)):
-            with self.assertRaisesRegex(ArithmeticError, "residual"):
-                self.solver.solve(1, self.b, self.law, self.cfg)
+            for reuse in (False, True):
+                with self.assertRaisesRegex(ArithmeticError, "residual"):
+                    self.solver.solve(1, self.b, self.law, self.cfg, reuse_state=reuse)
 
     def test_reject_invalid_inputs_and_singular_block(self):
         for v in (self.v[0], self.v[:2], self.v[:, :0], self.v * np.nan, self.v + 1j):

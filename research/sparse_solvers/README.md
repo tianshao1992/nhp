@@ -37,6 +37,29 @@ python -m research.sparse_solvers.schur --nx 96 --width 6 --parts 4 8 16 24 48 -
 
 `trace_bytes` 统计两份常驻基数组的字节数，含 CSR 索引，不含初始输入、临时工作区和分解。`factor_nnz` 和 `coarse_factor_nnz` 分别为 SuperLU 报告的局部与粗分解存储计数，不能换算成整个进程的峰值。`--probe` 额外用固定向量预热并分别执行八次算子和预条件器，报告平均 `action_us` 与 `precondition_us`。算子包括本地回代与耦合乘法。探针耗时不计入 `total_ms`。先复核原方程双残差、输出差和总步数，再比较相同分区的建层、求解与存储。扩大规模且不做全局参考解时，增加 `--manufactured` 并明确排除 `SuperLU`。
 
+## 接触扫频时，哪些结果可以复用？
+
+[接触基准](contact_harmonics.py)独立控制两种复用。第一种针对固定的线性结构和端口方向，跨工况保留同一数值频率 $\nu=h\omega$ 的响应列。第二种仅在一次端口 Levenberg–Marquardt 校正内生效。残差与切线连续请求完全相同的谐波系数时，`reuse_state=True` 允许复用最近一次力投影和微分图。它要求力律在该次求解中确定且参数固定，默认关闭。系数变化、下一次求解或全阶验收都要重新计算。复用不会将相近频率或接触状态合并。
+
+~~~bash
+python -m research.sparse_solvers.contact_harmonics --compare-states --repeat 4
+python -m research.sparse_solvers.contact_harmonics --compare-states --repeat 4 --backend ad --frequencies 1.4 --amplitudes 1
+python -m research.sparse_solvers.contact_harmonics --compare-states --repeat 4 --nodes 5000 --skip-full --amplitudes 1 --profile
+~~~
+
+`--compare-states` 将 `reuse` 与 `reuse_state` 交叉成四组，轮换运行顺序。`trial=0` 只预热。每轮同一频率、幅值和预压下，以第一组的接触位移和反力检查其余三组。小模型还对照全阶 Newton 解。`--skip-full` 只省去该参照，仍会根据重构的全场重新投影接触力并检查平衡。应同时查看周期内的开离与滑移占比。四种配置都不会跨不同的非线性求解复用微分图。
+
+| `--profile` 输出 | 计时含义 |
+|---|---|
+| `responses_ms`、`project_ms` | 从缓存或动力刚度求响应列，再投影到端口 |
+| `interface_ms` | 端口 LM 校正与返回反力，含力投影、切线和迭代器本身 |
+| `recover_ms`、`recheck_ms`、`balance_ms` | 恢复全场、重新求接触力和检查完整谐波方程 |
+| `factor_ms` | 响应列中的 CSC 转换、稀疏分解和回代，已计入 `responses_ms` |
+| `force_ms`、`hit_ms`、`tangent_ms` | 端口校正内的重新处理、同点复用和切线计算，均已计入 `interface_ms` |
+| `project_force_calls`、`reuse_force_calls` | 力投影后端自身的计数。手推事件摩擦在基准路径中已有局部状态复用 |
+
+嵌套子项不能与上层相加。性能对比请关闭 `--profile`，按配置先对每轮所有工况的 `total_ms` 求和，再比较正式轮中位数。单次求解时间不含参照求解、配对复核、接触时长统计和文件写入。
+
 ## 先跑 CPU
 
 在仓库根目录安装 `python -m pip install -e .`。以下命令只需要 NHP 的基本依赖。`results` 为本地输出目录。

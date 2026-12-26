@@ -2,15 +2,45 @@
 
 import unittest
 from math import pi
+from unittest.mock import patch
 
 import numpy as np
 
 from nhp import HarmonicBalance, HarmonicLoad, HBConfig, Model, NewtonSolver
-from nhp.forces import Friction
+from nhp.forces import Cubic, Friction
 from nhp.harmonic import solve_receptance
+from nhp.timing import Timings
 
 
 class ReceptanceTests(unittest.TestCase):
+    def test_reuse_exact_state_only_with_mutable_lm_buffer(self):
+        def callbacks(residual, jacobian, x, **kwargs):
+            original = residual(x)
+            tangent = jacobian(x)
+            np.testing.assert_array_equal(tangent, jacobian(x))
+            first = x[2]
+            x[2] = np.nextafter(first, np.inf)
+            jacobian(x)
+            x[2] = first
+            np.testing.assert_array_equal(original, residual(x))
+            return x
+
+        for backend in ("analytic", "ad"):
+            timings = Timings()
+            with patch("nhp.local.solve_lm", side_effect=callbacks):
+                solve_receptance(
+                    np.ones((2, 1, 1)),
+                    np.array([[0.0], [1.0]]),
+                    Cubic([0], 2.0),
+                    HBConfig(1, 16, backend),
+                    reuse_state=True,
+                    timing_hook=timings,
+                )
+            stages = timings.summary()
+            self.assertEqual(stages["port.force"][0], 3)
+            self.assertEqual(stages["port.hit"][0], 3)
+            self.assertEqual(stages["port.tangent"][0], 3)
+
     def test_same_contact_as_kcm_including_real_dc(self):
         k = np.array([[6.0, 0.4], [0.4, 9.0]])
         m = np.eye(2)
