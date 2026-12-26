@@ -34,6 +34,14 @@ python -m docs.build_pages
 
 </details>
 
+## 2026-12-27 · H8 测点的伴随估计和残差修正
+
+**影响** 新增独立的[伴随试验](research/sparse_solvers/README.md)，在相同正定刚度和测点下对比两档原方程容差、单独使用伴随响应与用原方程真残差修正测点。原位移场、求解器停止条件和双机验证入口均未变。
+
+**复核** `python -m unittest discover -s tests -p test_adjoint.py -v` 检查非精确解的两个误差恒等式、转置残差、载荷复用与限步失败。用 `python -m research.sparse_solvers.adjoint --nx 64 --width 10` 逐路线检查求解和端点精度。只在算子与测点均不变时复用伴随列。
+
+- [f53f69a](https://github.com/tianshao1992/nhp/commit/f53f69a9d6ad32878d243633fb84c717997a2c88) Compare reusable dual outputs with residual-corrected H8 sensor displacements
+
 ## 2026-12-27 · 残差和测点位移分别验收
 
 **影响** `campaign` 记录测点检查行数、超限行数和最差相对误差。若有测点的算例丢失输出列，拒绝验收。测点警告与求解器残差判据分开，避免只按力平衡判断弱刚度方向的位移精度。原求解器的停止条件保持不变。
