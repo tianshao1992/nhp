@@ -34,6 +34,18 @@ python -m docs.build_pages
 
 </details>
 
+## 2026-12-27 · 高罚刚度接触的位移表示、短窗积分与刚度延拓
+
+**影响** [接触端口](docs/fem.md)默认从全场相减并重算力。指定 `port_atol` 后独立保留相对位移，按混合方程检查力平衡、端口残差和几何相容，另报 `field_residual` 和 `reaction_gap`。解析后端对严重相消的短法向区间使用中点展开和局部 Gauss 积分，沿用解析切线。自动微分仍用原复区间矩。`solve_lm`、`solve_receptance` 与 `ContactHarmonics.solve` 可用 `polish=True` 校正小步退出时尚未达标的方程，默认关闭。[精度试验](research/sparse_solvers/README.md)加入 H1 开离滑移制造解、固定外载链、自由初值对照以及 `--substeps` 限次对数插点。
+
+**复核** 已运行 `python -m unittest tests.test_contact_precision tests.test_short_contact tests.test_friction_events tests.test_contact_harmonics tests.test_contact_cycle tests.test_receptance tests.test_event_reuse tests.test_analytic_derivatives tests.test_port_prediction tests.test_discovery` 和 Ruff。本机对两种微分、共同运动幅值、刚度、预载、链长和阶次作对照，用高精度区间矩复核部分短接触窗。混合解需保留独立位移，单存全场可能无法恢复反力。残差合格不能证明耗散和峰值随阶次收敛，插点也不能保证跨越折返或找到全部分支。
+
+- [b3b4426](https://github.com/tianshao1992/nhp/commit/b3b4426f728452360389063199b1f314096f2aea) Retry rejected stiffness targets through bounded logarithmic substeps
+- [604efa5](https://github.com/tianshao1992/nhp/commit/604efa575a94938d9c9652c0e835423f95473cae) Validate friction and separation against a manufactured orbit and fixed-load penalty sweeps
+- [9066d2a](https://github.com/tianshao1992/nhp/commit/9066d2a5567c2b8aad40472c291b8e3bae9b83f0) Optionally correct rounded LM steps and recheck the original nonlinear residual
+- [c5ec9bf](https://github.com/tianshao1992/nhp/commit/c5ec9bf3d2967298aea9d634f5f30f09dc8e2d1a) Recenter cancelling normal forces on narrow gap and friction event panels
+- [14c4c2f](https://github.com/tianshao1992/nhp/commit/14c4c2fd7c6d900c753cb50f0d59e8265a25cff4) Verify independent contact coordinates alongside the displacement-only residual
+
 ## 2026-12-27 · Schur 缓存校准与独立载荷分批回代
 
 **影响** [SchurPCG](docs/fem.md) 可在两次求解之间用 `base.with_cache(cache_bytes, actions=N)` 生成共享局部分解的对象。按预计剩余界面作用次数、实测回代和估计的凝聚开销选择局部缓存。原对象、构造时的短界面优先策略及默认零缓存不变。`solve(..., batch_size=k)` 可让独立 PCG 迭代共用多列回代，各列独立退出并复核，默认宽度 1。[对照方案](research/sparse_solvers/README.md)在梁和气藏脚本增加 `--pilot`、`--batch-size` 与含独立复核的总时间。首列校准只面向单列作用。
