@@ -34,6 +34,16 @@ python -m docs.build_pages
 
 </details>
 
+## 2026-12-27 · Schur 缓存校准与独立载荷分批回代
+
+**影响** [SchurPCG](docs/fem.md) 可在两次求解之间用 `base.with_cache(cache_bytes, actions=N)` 生成共享局部分解的对象。按预计剩余界面作用次数、实测回代和估计的凝聚开销选择局部缓存。原对象、构造时的短界面优先策略及默认零缓存不变。`solve(..., batch_size=k)` 可让独立 PCG 迭代共用多列回代，各列独立退出并复核，默认宽度 1。[对照方案](research/sparse_solvers/README.md)在梁和气藏脚本增加 `--pilot`、`--batch-size` 与含独立复核的总时间。首列校准只面向单列作用。
+
+**复核** 已运行 `python -m unittest tests.test_schur tests.test_sparse_solvers tests.test_campaign tests.test_residual tests.test_reservoir tests.test_multigrid tests.test_adjoint` 及 Ruff。涵盖预算不足、收益排序、共享因子、稀疏粗空间、重复与零载荷、独立限步和重启。另在本机测试 H8 和固定外边界气藏邻域的批量求解与列顺序。首列可能在界面上没有有效载荷，或与后续列差异过大。校准耗时和估算误差都应计入选型判断。稠密块字节上限不限制多列求解的临时工作区。
+
+- [cd72a5f](https://github.com/tianshao1992/nhp/commit/cd72a5fd1b1a0936a4830fa8fae1a61784f0bcd0) Share Schur products and triangular solves across independent PCG columns
+- [cffc85f](https://github.com/tianshao1992/nhp/commit/cffc85fc6879e239029e1ed67360fd2647c61851) Compare first-load Schur cache calibration and full verified batch costs
+- [35f69c3](https://github.com/tianshao1992/nhp/commit/35f69c3f4c47ee44a25dbbb8a6302ff8ee44ab55) Select Schur trace caches from timed local solves and remaining actions
+
 ## 2026-12-27 · 三分量块平滑、坐标旋转与同位端口校正
 
 **影响** [弹性 AMG](docs/fem.md)新增可选 `PCG(..., preconditioner="elastic-block", candidates=B)`。在完整 xyz 节点上只改最细层的前后平滑，权重采用归一化块行范数上界。保留原聚合、粗层与默认选项。[稀疏求解对照](research/sparse_solvers/README.md)在梁和固定边界气藏邻域提供 `--block`，梁还可改变支承刚度、泊松比和分量基。逐列 PCG 的内部复核失败会保留到整批记录。同位载荷和测点可另查 `corrected_output`。研究函数 `adjoint.collocated` 可只对估计误差较大的载荷列再解增量。
