@@ -2,6 +2,8 @@
 
 目标是为有限元降阶和谐波平衡建立可复核的线性求解基准。比较一次建模成本、批量回代、迭代次数以及解的物理准确性。这里只向 CG 和 PCG 提供实对称正定矩阵。穿越固有频率后的不定系统和有阻尼的复数系统另见[动刚度分类](../../docs/rotor_fem.md)。
 
+[公开工业模型](#公开工业模型)提供带载荷的结构、传热和复频响算例。可先从 NASA 小矩阵开始，再比较大型稀疏分解和多右端回代。
+
 ## 先跑 CPU
 
 在仓库根目录安装 `python -m pip install -e .`。以下命令只需要 NHP 的基本依赖。`results` 为本地输出目录。
@@ -56,3 +58,41 @@ python -m research.sparse_solvers.penalty CPU-CG CPU-J GPU-J PARDISO-8 cuDSS
 ~~~
 
 千万级算例存储的是稀疏线性系统，未知量数不等于三维实体单元数。三维直接法的填充可能远大于原始 CSR，运行前应单独核对资源。以上 PCG 路径用于研究，未替代非线性求解器和模态迭代中的默认逆作用。
+
+## 公开工业模型
+
+[输入清单与 SHA-256](industrial_data.py)和[机床数据清单](max_stand.py)只在显式请求时下载。执行前查看出处、许可和数据量。模型与 CSV 均在忽略目录 `results/` 下，允许复用已有文件。工业模型包含简化几何和公开离散系统，未提供独立测量时，交叉核验的范围限于给定方程的数值解。
+
+~~~bash
+python -m research.sparse_solvers.industrial nasa4704 gyro --download
+python -m research.sparse_solvers.industrial nasa4704 gyro --methods CPU-J SuperLU --maxiter 2000
+python -m research.sparse_solvers.gyro --methods SuperLU
+~~~
+
+| 输入名 | 来源与计算边界 | 右端或输出 |
+|---|---|---|
+| `nasa4704` | [NASA Langley 结构矩阵](https://sparse.tamu.edu/Nasa/nasa4704) | 随矩阵发布的右端，未指认部件 |
+| `BenElechi1` | [Arcelor 提供的系统](https://sparse.tamu.edu/BenElechi) | 40,543 列原始稀疏载荷，按索引等距选列后才转稠密 |
+| `gyro` | [Butterfly 陀螺](https://modelreduction.org/morwiki/Butterfly_Gyroscope)与[模型说明](https://sparse.tamu.edu/Oberwolfach) | 静力取输入通道 B，频响按每个电极 0.055 μN 激励，C 是 12 路位移输出 |
+| `rail-79841`、`rail-317377`、`rail-1265537` | [FEniCS Rail](https://zenodo.org/records/5113560)，J. Saak 与 M. Behr，CC BY 4.0 | 取稳态 $(S+M_\Gamma)X=B$，7 个冷却通道，沿用 `getrail.m` 的 6 行输出系数 |
+| `max` | [Model of a machine tool stand](https://doi.org/10.5281/zenodo.10039696)，CRC/TR 96，TU Dresden，v1.0，CC BY 4.0 | 四部件首步，另可联算停机首小时，输出 69 路端口温升 |
+| `ct20stif`、`pwtk` | [缸体](https://sparse.tamu.edu/Boeing/ct20stif)、[加压风洞](https://sparse.tamu.edu/Boeing/pwtk) | 只有刚度，使用制造解 |
+| `crankseg_1`、`bmw7st_1`、`audikw_1` | [PARASOL 的曲轴局部、车身、汽车曲轴](https://sparse.tamu.edu/GHS_psdef) | 只有刚度，使用制造解 |
+
+[静态试验](industrial.py)为最后两行设 $x_* \sim \mathcal N(0,I)$，随机种子 42，令 $b=A x_*$。这可以识别低刚度方向的误差，不能预测实际载荷下的位移。含载荷的系统默认使用 SuperLU 对称排序、零主元阈值的独立参考，仅适用于这里核实的正定基准。大型系统建议显式用 `--reference PARDISO-8`，并用第二种后端交叉验证。被测方法与参考方法相同得到的解差不能作为独立证据。
+
+除了原始相对残差，还记录 $D=\mathrm{diag}(A)$ 对应的 $\|D^{-1/2}r\|_2/\|D^{-1/2}b\|_2$ 和输出相对差 $\|C(x-x_*)\|_2/\|Cx_*\|_2$。多列分别取最差值，不能用残差达标替代输出验收。以下命令需要可选依赖。每个静态 CSV 由算例、列数、步数和容差命名，相同设置再次运行会更新该表。大曲轴原文件约 530 MB，直接分解前需单独检查内存。
+
+~~~bash
+python -m research.sparse_solvers.industrial ct20stif pwtk bmw7st_1 crankseg_1 --download
+python -m research.sparse_solvers.industrial ct20stif pwtk bmw7st_1 crankseg_1 --methods Torch-J-8 GPU-J GPU-Graph PARDISO-8 cuDSS --maxiter 2000
+python -m research.sparse_solvers.industrial max BenElechi1 rail-79841 --download
+python -m research.sparse_solvers.industrial BenElechi1 --reference PARDISO-8 --methods PARDISO-8 cuDSS --width 8 --maxiter 2000
+python -m research.sparse_solvers.industrial rail-79841 --methods GPU-J CPU-AMG PARDISO-8 cuDSS --maxiter 5000
+python -m research.sparse_solvers.max_stand --methods PARDISO-8 cuDSS --steps 360
+python -m research.sparse_solvers.gyro --methods SuperLU PARDISO-8 cuDSS
+~~~
+
+[机床首小时](max_stand.py)按原始静止工况以 10 s 步进，各部件内部后向 Euler，部件间按上一步的温升差显式换热。每个部件独立保留一个分解或预条件器。`max_stand.csv` 的总耗时包括耦合反馈、载荷更新、求解、端口读出和真残差复核。`max_stand_reference.csv` 记录 SuperLU 的步末温升与该步施加的通量，首小时后的进给和摩擦热未建模。
+
+[陀螺频响](gyro.py)采用 $e^{i\omega t}$，方程为 $[(1+i\omega\beta)K-\omega^2 M]x=BF$，$\beta=10^{-6}$ s。复动刚度逐频分解作为参照。GMRES 的基向量在 CPU，左预条件 $K^{-1}$ 用实部和虚部两列回代，同一扫频只分解一次 K。`gyro.csv` 中按方法与轮次求和 `total_ms`，首频含准备，末频含释放。比较 12 路复响应和同一主通道相位，通道顺序以 MAT 的 `cname` 为准。幅值按输入数值和模型坐标报告，公开数据没有独立标定长度单位。结构模型未包括科氏耦合。

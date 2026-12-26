@@ -14,6 +14,7 @@ class System:
     b: np.ndarray
     reference: np.ndarray
     condition: float | None = None
+    observer: sparse.csr_matrix | None = None
 
 
 def grid(side, dim=2, *, kind="shift", columns=1):

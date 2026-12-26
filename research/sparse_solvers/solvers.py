@@ -93,8 +93,19 @@ def errors(system, x):
     if np.any(norm(b) == 0) or np.any(norm(ref) == 0):
         raise ValueError("Use nonzero loads and references for relative errors")
     energy = np.sum(e * (a @ e), axis=0) / np.sum(ref * b, axis=0)
+    # 核对量纲差异与物理输出 / Do not hide weak equations behind large loads.
+    scale = 1 / np.sqrt(a.diagonal()[:, None])
+    c = system.observer
+    output = None
+    if c is not None:
+        size = norm(c @ ref)
+        if np.any(size == 0):
+            raise ValueError("Relative output error needs nonzero reference outputs")
+        output = np.max(norm(c @ e) / size)
     return dict(
         residual=np.max(norm(r) / norm(b)),
+        scaled_residual=np.max(norm(scale * r) / norm(scale * b)),
+        output=output,
         forward=np.max(norm(e) / norm(ref)),
         energy=np.sqrt(np.max(abs(energy))),
     )
