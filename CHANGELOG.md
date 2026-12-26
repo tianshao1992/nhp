@@ -34,6 +34,17 @@ python -m docs.build_pages
 
 </details>
 
+## 2026-12-27 · 接触加阶预报、切线复用与逐阶功平衡
+
+**影响** [端口预报](docs/fem.md)增加 `nhp.harmonic.predict_receptance` 和 `ContactHarmonics.predict`。将低阶位移补零后重新投影目标频带的反力，分别计算冻结反力与一次耦合 Newton 试探。可选 `refine=True` 用同一份端口切线因子再作一次缺陷校正。新增频率仍需求线性体的响应列。预报不改变正式求解器的默认初值。[阶次试验](research/sparse_solvers/README.md)的 `contact_prediction` 从同一低阶解独立校正各目标阶，可选 `--compare-starts` 与 `--refine`。`nhp.analysis.harmonic_work` 给出各谐波和方向的有符号功，两项接触阶次实验同时核对逐阶和整周期平衡。
+
+**复核** 已运行 `python -m unittest discover -s tests -p test_port_prediction.py -v` 及 `test_contact_cycle.py`、`test_receptance.py`、`test_contact_harmonics.py`，覆盖复数激励、相移、奇异切线、两种微分、接触极限、参照失败与单阶功抵消。本机对两种尺寸的双向链做阶次和预载对照，并用独立的相位步进核验给定轨道上的摩擦功。单阶功允许为负，低阶方程达标、试探残差缩小或初值一致都不能单独证明耗散收敛。应再校正更高阶并检验分支。
+
+- [0650d09](https://github.com/tianshao1992/nhp/commit/0650d09e8f9f186c9b64a85cdaf82f5955147f57) Separate work transferred across contact harmonics and verify balance at each order
+- [0c05542](https://github.com/tianshao1992/nhp/commit/0c05542270d3c6cdaba877bdd0cdb2e0c6730c7e) Reuse one port tangent factor for optional defect correction during harmonic enrichment
+- [f0e676b](https://github.com/tianshao1992/nhp/commit/f0e676b8d364a0a954e6a170881cd121f9436148) Compare contact work forecasts with independently corrected orders and alternate initial states
+- [6096de5](https://github.com/tianshao1992/nhp/commit/6096de5bd6a25b8dbf04651b9b26aa9cfe381763) Probe omitted contact harmonics with frozen forces and one coupled port tangent
+
 ## 2026-12-27 · Schur 局部缓存与大刚度下的平衡复核
 
 **影响** [SchurPCG](docs/fem.md) 的 `cache_bytes` 限制已缓存局部凝聚块的常驻字节，默认零，内部因子仍用于载荷凝聚和位移恢复。[梁和气藏对照](research/sparse_solvers/README.md)支持 `--cache-kib` 与 `--probe`，气藏载荷按列生成，和此前连续抽样只保证首列相同。`PCG`、`block_pcg` 和 `SchurPCG` 在对角项提示大数相消时补偿原方程残差，重启时独立求修正量，位移停滞且残差超限会报告未收敛。可以主动调用 `nhp.fem.accurate_residual` 复核实 CSR。`spring_balance` 分开验收绝对位移和独立内力，并给出该开链上双精度位移的残差下界。
