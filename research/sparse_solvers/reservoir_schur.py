@@ -29,23 +29,24 @@ def study(
     maxiter,
     cache_kib=(0,),
     probe=False,
+    pilot=False,
 ):
-    requested = cache_cases(methods, cache_kib)
+    requested = cache_cases(methods, cache_kib, pilot)
     block, nodes, cut = neighborhood(a, seed, radius, max_nodes=max_nodes)
     # Match all load columns in reservoir.py, even as the batch grows.
     system = manufactured(f"guenda11m-fixed-{seed}-r{radius}", block, loads=loads)
     start = int(np.searchsorted(nodes, seed))
-    cases = [(m, 0, "none", 0) for m, _ in requested if not m.startswith("Schur")]
+    cases = [(m, 0, "none", 0, False) for m, _, _ in requested if not m.startswith("Schur")]
     cases.extend(
-        (m, p, origin, kib)
+        (m, p, origin, kib, calibrate)
         for p in parts
         for origin in ("seed", "peripheral")
-        for m, kib in requested
+        for m, kib, calibrate in requested
         if m.startswith("Schur")
     )
     for trial in range(repeat + 1):
         i = trial % len(cases)
-        for method, count, origin, kib in cases[i:] + cases[:i]:
+        for method, count, origin, kib, calibrate in cases[i:] + cases[:i]:
             partition_ms = 0.0
             balance = None
             if count:
@@ -70,6 +71,7 @@ def study(
                 maxiter,
                 probe=probe,
                 cache_kib=kib,
+                pilot=calibrate,
             )
             yield dict(
                 seed=seed,
@@ -79,6 +81,7 @@ def study(
                 imbalance=balance,
                 partition_ms=partition_ms,
                 cold_ms=partition_ms + row["total_ms"],
+                cold_verified_ms=partition_ms + row["verified_ms"],
                 **row,
             )
 
@@ -91,6 +94,7 @@ def main():
     parser.add_argument("--parts", type=int, nargs="+", default=[2, 4])
     parser.add_argument("--methods", nargs="+", choices=METHODS, default=list(METHODS))
     parser.add_argument("--cache-kib", type=int, nargs="+", default=[0])
+    parser.add_argument("--pilot", action="store_true", help="Also try first-load cache selection")
     parser.add_argument("--probe", action="store_true", help="Time warmed interface actions")
     parser.add_argument("--loads", type=int, default=1)
     parser.add_argument("--repeat", type=int, default=3)
@@ -111,7 +115,7 @@ def main():
                 write_csv(directory / "schur.csv", rows)
                 print(
                     f"{seed} {row['trial']} {row['origin']} {row['parts']} {row['method']} "
-                    f"{row['cache_kib']} KiB {row['cold_ms']:.2f} ms {row['steps']} it "
+                    f"{row['policy']} {row['cache_kib']} KiB {row['cold_verified_ms']:.2f} ms {row['steps']} it "
                     f"{'OK' if row['passed'] else 'MISS'}",
                     flush=True,
                 )

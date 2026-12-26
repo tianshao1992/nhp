@@ -36,6 +36,21 @@ python -m research.sparse_solvers.reservoir_schur --seeds 0 --radius 8 --parts 2
 
 `cache_kib` 为请求的 KiB，`cached_bytes` 为已选块的常驻字节数，`cached_domains` 为已选子域数。`trace_columns` 和 `cached_columns` 按子域分别累加，相邻子域共用的界面会重复计数。单次界面作用时间见 `action_us`。用 `total_ms` 或含图分区的 `cold_ms` 评估实际收益，并核对原方程残差及独立观测量。只比较算子时间会漏掉建立成本。全域对照方法不会随预算重复。
 
+### 用首列校准回代成本
+
+加 `--pilot` 后，对每个正预算同时测试按短界面预存的 `shortest` 和[首列校准](../../docs/fem.md)的 `pilot`。给出 0 预算以保留逐次回代的 `none` 对照。直接法与节点块 Jacobi 各运行一次，不重复计为不同预算。
+
+~~~bash
+python -m research.sparse_solvers.schur --parts 4 --loads 3 --methods Schur Schur-Sparse --cache-kib 0 128 512 --pilot
+python -m research.sparse_solvers.reservoir_schur --seeds 0 --radius 8 --parts 2 --methods Nodal SuperLU-Symmetric Schur-Principal --loads 16 --cache-kib 0 768 8192 --pilot
+~~~
+
+校准使用首列的实际结果，后续只算其余列。首列失败、没有迭代或没有剩余载荷时不校准。取 `forecast_actions` 为首列步数与剩余非零载荷数的乘积。用 `steps - pilot_steps` 事后检查预测偏差。首次载荷代表性不足会使预测失准。测试时应固定同一分区和载荷，对每个方法和预算分别比较，报告选择波动。可用一批分区和载荷列数检查算法，再用另一批检验。
+
+- `calibration_ms` 为局部成本探测和选择耗时。`tune_ms` 还包括建立选中块等开销，已计入 `setup_ms`，不再加到总时间。直接预存的缓存构造计入原始建立时间。
+- `verified_ms` 在 `total_ms` 基础上加独立误差复核 `verify_ms`。气藏的 `cold_verified_ms` 还包含图构造和分层。均不计载入、制造参考解、可选的 `--probe` 和写文件时间。PCG 或 Schur 的真实残差验收已包含在求解时间内。
+- 排除预热轮，分别汇总整次时间、驻留字节、原方程两种最坏残差、前向误差和梁端点误差。失败记录单独列出。稠密块预算不覆盖局部因子与校准工作区。按当前机器探测出的选择不能外推到另一台机器。
+
 ## 大刚度时，位移很准为何内力还会错？
 
 [弹簧链](spring_balance.py)有 129 个自由度、8 个内部子域和 7 个界面点。每个节点用单位弹簧接地，相邻节点用刚度 $k$ 相连。设 $(Dx)_i=x_{i+1}-x_i$，$A=I+kD^TD$。均匀力取 $q=0$，混合力取固定种子 42 的正态向量。用 $x_*=\mathbf1+q/k$ 和 $b=x_*+D^TDq$ 制造载荷，避免先从舍入后的位移重建伸长。

@@ -172,6 +172,47 @@ class SchurTests(unittest.TestCase):
             else:
                 self.assertEqual(r["cached_bytes"], 0)
 
+    def test_first_load_budget_and_failure_are_not_replayed(self):
+        a = sparse.kron(chain(31), np.eye(3), format="csr")
+
+        def run(loads, limit):
+            return list(
+                study(
+                    a,
+                    15,
+                    6,
+                    parts=[3],
+                    loads=loads,
+                    methods=["Nodal", "Schur"],
+                    max_nodes=20,
+                    repeat=1,
+                    rtol=1e-10,
+                    maxiter=limit,
+                    cache_kib=[0, 1],
+                    pilot=True,
+                )
+            )
+
+        with patch("nhp.fem.schur._costs", return_value=(4, 1, 1)):
+            rows = run(4, 100)
+        self.assertEqual(len(rows), 14)
+        self.assertTrue(all(r["passed"] for r in rows))
+        for r in rows:
+            self.assertAlmostEqual(r["cold_verified_ms"], r["cold_ms"] + r["verify_ms"])
+            self.assertLessEqual(r["calibration_ms"], r["tune_ms"])
+            if r["policy"] == "pilot":
+                self.assertEqual(r["forecast_actions"], 3 * r["pilot_steps"])
+                self.assertGreater(r["cached_bytes"], 0)
+                self.assertLessEqual(r["cached_bytes"], 1024)
+                control = next(q for q in rows if q["origin"] == r["origin"] and not q["cache_kib"])
+                self.assertEqual(control["steps"], r["steps"])
+        with patch.object(SchurPCG, "with_cache", side_effect=AssertionError("Useless pilot")):
+            for loads, limit in ((1, 100), (4, 1)):
+                trial = [r for r in run(loads, limit) if r["policy"] == "pilot"]
+                self.assertEqual(len(trial), 4)
+                self.assertTrue(all(not r["cached_bytes"] and not r["tune_ms"] for r in trial))
+                self.assertTrue(all(r["passed"] == (limit == 100) for r in trial))
+
     def test_layer_cuts_preserve_xyz_and_match_explicit_interface(self):
         # One long y-to-z edge only. Permute whole nodes, not the xyz components.
         k = sparse.kron(chain(17), np.eye(3), format="lil")

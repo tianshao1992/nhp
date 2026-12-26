@@ -167,11 +167,23 @@ def errors(system, x):
     )
 
 
+def verified_errors(system, x, checks):
+    """Combine independent errors with solver checks, keeping the worse residuals."""
+    err = errors(system, x)
+    accepted = True
+    # A plain CSR product can round a large cancelling force to zero.
+    # 补偿复核若拒绝某一列，整批不得由普通重算重新判为通过。
+    for converged, raw, scaled in checks:
+        accepted &= converged
+        err["residual"] = max(err["residual"], raw)
+        err["scaled_residual"] = max(err["scaled_residual"], scaled)
+    return err, accepted
+
+
 def measure(system, method, trial, *, maxiter=1500, rtol=1e-8, modes=None):
     a, b = system.a, system.b
     steps = []
     checks = []
-    accepted = True
     start = perf_counter()
     if method in BLOCK:
         solver = PCG(a, preconditioner="amg", cuda=method.startswith("GPU"))
@@ -201,13 +213,7 @@ def measure(system, method, trial, *, maxiter=1500, rtol=1e-8, modes=None):
                     steps.append(it)
             done = perf_counter()
     stop = perf_counter()
-    err = errors(system, x)
-    # A plain CSR product can round a large cancelling force to zero.
-    # 补偿复核若拒绝某一列，整批不得由普通重算重新判为通过。
-    for converged, raw, scaled in checks:
-        accepted &= converged
-        err["residual"] = max(err["residual"], raw)
-        err["scaled_residual"] = max(err["scaled_residual"], scaled)
+    err, accepted = verified_errors(system, x, checks)
     return dict(
         case=system.name,
         n=len(b),
