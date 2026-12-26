@@ -5,7 +5,7 @@ from functools import cached_property
 import numpy as np
 
 from ..events import closed_spans, find_crossings
-from .fourier import basis, interval_matrix, sampled_basis, weights
+from .fourier import basis, interval_matrix, normal_moment, sampled_basis, weights
 
 
 def _parameter(value):
@@ -29,12 +29,19 @@ class _EventChannel:
         left, right = closed_spans(closed)
 
         self._moments = np.zeros((2 * nh, 2 * nh))
+        self._projected_penetration = np.zeros(2 * nh)
         if np.all(closed):
             np.fill_diagonal(self._moments, 1.0)
             self._moments[1, 1] = 0.0
+            self._projected_penetration = self._penetration.copy()
         else:
             for start, end in zip(left, right):
-                self._moments += interval_matrix(nh, phases[start], phases[end])
+                a, b = phases[start], phases[end]
+                moment = interval_matrix(nh, a, b)
+                self._moments += moment
+                self._projected_penetration += normal_moment(
+                    moment, self._penetration, a, b, pairs, gap=gap
+                )
 
         ends = np.r_[left, right]
         signs = np.r_[-np.ones(len(left)), np.ones(len(right))]
@@ -49,7 +56,6 @@ class _EventChannel:
         self._weighted_endpoints = (
             weights(nh)[:, None] * self._endpoint_basis.T * (-signs[regular] / slope[regular])
         )
-        self._projected_penetration = self._moments @ self._penetration
         self.force = stiffness * self._projected_penetration
 
     def jacobian(self):

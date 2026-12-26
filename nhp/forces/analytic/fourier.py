@@ -1,9 +1,11 @@
 """Real Fourier basis and interval matrices for derived force tangents."""
 
+from decimal import Decimal, localcontext
 from functools import lru_cache
-from math import pi, tau
+from math import cos, pi, sin, tau
 
 import numpy as np
+from scipy.special import roots_legendre
 
 
 def basis(phase, nh, order=0):
@@ -63,3 +65,50 @@ def interval_matrix(nh, left, right):
     matrix = (width / 2) * weights(nh)[:, None] * (difference_term + total_term)
     matrix[:, 1] = 0.0
     return matrix
+
+
+def _center_value(pairs, middle, stiffness, preload, gap):
+    """Evaluate N(m) = P + k (d(m) − g) before rounding its large terms.
+
+    仅在严重相消时加精计算一个标量。Normalize one unit phasor and reuse it
+    for every order, so angle errors correspond to a common phase shift.
+    """
+    with localcontext() as ctx:
+        ctx.prec = 36
+        c, s = Decimal(cos(middle)), Decimal(sin(middle))
+        norm = (c * c + s * s).sqrt()
+        c, s = c / norm, s / norm
+        u, v = Decimal(1), Decimal(0)
+        value = Decimal(float(pairs[0, 0])) - Decimal(float(gap))
+        for a, b in pairs[1:]:
+            u, v = u * c - v * s, u * s + v * c
+            value += u * Decimal(float(a)) + v * Decimal(float(b))
+        return float(Decimal(float(preload)) + Decimal(float(stiffness)) * value)
+
+
+_NODES, _WEIGHTS = roots_legendre(16)
+
+
+def normal_moment(moment, coefficients, left, right, pairs, *, stiffness=1, preload=0, gap=0):
+    """Project one closed normal panel, retaining the analytic moment for its tangent.
+
+    coefficients holds the trial force P + k(d − g). If the mean on a short
+    panel nearly cancels, integrate about m instead of subtracting large moments.
+    仅在已定位的事件区间内积分。最高乘积频率 2H 对应半窗相位跨度至多 1。
+    """
+    result = moment @ coefficients
+    width = right - left
+    nh = len(pairs)
+    if (nh - 1) * width > 1 or abs(result[0]) > 1e-4 * width / tau * np.sum(abs(coefficients)):
+        return result
+    middle = (left + right) / 2
+    center = _center_value(pairs, middle, stiffness, preload, gap)
+    h = np.arange(1, nh)
+    c, s = np.cos(middle * h), np.sin(middle * h)
+    a, b = pairs[1:].T
+    # cos(ht) − 1 = −2 sin²(ht/2) avoids a second cancellation near t=0.
+    t = (width / 2) * _NODES
+    ht = t[:, None] * h
+    delta = (-2 * np.sin(ht / 2) ** 2) @ (a * c + b * s) + np.sin(ht) @ (b * c - a * s)
+    values = center + stiffness * delta
+    return (width / 2) * weights(nh) * (basis(middle + t, nh).T @ (_WEIGHTS * values))

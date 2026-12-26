@@ -8,7 +8,7 @@ import numpy as np
 from scipy.optimize import brentq
 
 from ..events import closed_windows, find_crossings
-from .fourier import basis, interval_matrix, weights
+from .fourier import basis, interval_matrix, normal_moment, weights
 
 
 @dataclass(frozen=True)
@@ -412,6 +412,26 @@ class _FrictionProjection:
         b = basis(phase.value % tau, self.nh)
         return np.outer(self._weights * b, b @ jacobian)
 
+    def _panel_force(self, panel, moment):
+        """Slip follows ±μN on its own interval. 粘着时保留切向历史偏置。"""
+        if self.shape[-1] == 1 or panel.law == "elastic":
+            offset = 0.0 if panel.offset is None else panel.offset.value
+            return moment @ (self.laws[panel.law].coefficients + offset * self.dc)
+        kt, kn, preload, mu = self.parameter_values
+        normal = normal_moment(
+            moment,
+            self.laws["normal"].coefficients,
+            panel.left.value,
+            panel.right.value,
+            self.pairs[:, :, 1],
+            stiffness=kn,
+            preload=preload,
+        )
+        if panel.law == "normal":
+            return normal
+        sign = 1 if panel.law == "positive" else -1
+        return sign * (mu if kt else 0.0) * normal
+
     def _project(self, direction=None):
         derivatives = _FrictionDerivatives(self, direction)
         rows = 2 * self.shape[0]
@@ -426,8 +446,7 @@ class _FrictionProjection:
                 if direction is None:
                     # 相邻分段的力连续，一阶积分端点项抵消。
                     # Continuity of traction cancels the first-order endpoint terms.
-                    offset = 0.0 if panel.offset is None else panel.offset.value
-                    force[:, coordinate] += (moment @ (law.coefficients + offset * self.dc))[:rows]
+                    force[:, coordinate] += self._panel_force(panel, moment)[:rows]
                     jacobian[:, coordinate, :] += (moment @ coefficients)[:rows]
                 else:
                     # 一阶切线可能跳变，D_v J 需加上下端点的 Leibniz 项。
