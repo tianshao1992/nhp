@@ -34,6 +34,17 @@ python -m docs.build_pages
 
 </details>
 
+## 2026-12-26 · 迭代、分解与频响子空间复用
+
+**影响** [稀疏线性求解](docs/fem.md)新增 `PCG`、`rigid_body_modes`、`pardiso_sequence`、`ShiftedKrylov` 和 `PortUpdate`。实正定迭代可选对称 V 循环和软模态校正，`amg` 为可选依赖。一般复动刚度可复用符号分析，固定载荷方向的移位矩阵族可共用一个复分解。少量局部线性弹簧可单独回代内力。均需显式选择。默认降阶和谐波平衡路径不变。
+
+**复核** `python -m unittest discover -s tests -v` 在本地含 oneMKL、PyAMG、CUDA 和公开输入的环境通过 432 项，`ruff check`、`ruff format --check` 与离线页面构建通过。[小型验证](research/sparse_solvers/verification.py)覆盖解析弱模态、固支实体与增广方程。按[工业方案](research/benchmarks/industrial/README.md)实测三档钢轨和陀螺 63 频点。顺序扩基有残差达标但检测输出超差的点，另以两端优先的顺序复核。该策略不保证任意频带精度，不能直接推广到变化的接触切线。原始输入与结果均留在本地。
+
+- [02ecaad](https://github.com/tianshao1992/nhp/commit/02ecaadd779cf71e7542fc241cc235f6cc7e501c) Explain solver assumptions and reproduce modal, port, rail and frequency-order checks without uploading inputs
+- [b9eda29](https://github.com/tianshao1992/nhp/commit/b9eda29d9929153b9450efcfdd3bdbdaecd99c9b) Share a checked shifted Krylov basis across frequencies and verify elastic modes and spring reactions
+- [ebd6628](https://github.com/tianshao1992/nhp/commit/ebd6628eb5bf47979f65e648aa43705e06a90e80) Add reusable CPU and CUDA PCG with balanced coarse modes, symmetric AMG and true residual checks
+- [51d3e9c](https://github.com/tianshao1992/nhp/commit/51d3e9c78e1fcba177bb93d8c66918ebcbcb853a) Reuse PARDISO analysis across frequency and solve local spring sweeps with port flexibility
+
 ## 2026-12-26 · 工业算例下载与测试方案
 
 **影响** [测试方案](research/benchmarks/industrial/README.md)列出公开来源、静态分组和动态核验方法。`industrial all --download` 只下载和校验，`all --verify` 离线读取，不启动求解。新缓存为 `research/benchmarks/industrial/inputs/`，可用 `NHP_INDUSTRIAL_DATA` 指定已有目录。旧缓存沿用原文件名复制即可。三个工业命令将每次运行写入 `research/sparse_solvers/results/runs/` 的独立子目录，静态表改为 `static.csv`。输入、输出与机器记录均留在本地。
