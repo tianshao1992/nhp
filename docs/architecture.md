@@ -16,6 +16,20 @@
 
 以叶冠为例，网格的材料、配对和面积权重定义在 [ndcsi4.py](../nhp/models/ndcsi4.py)。通用单元装配放在 [fem](../nhp/fem/)，不依赖特定论文。论文算例定义激励、预载、观测量和验证频点。研究计时直接调用同一个[接头模型](../papers/disk.py)，更换装配后端时分别缓存矩阵和模态。原始网格可以共用，每个实验在自己的 `results/` 中输出。
 
+## 每次修改怎么检查
+
+发布包仅包含 `nhp`。Ruff 的 `TID251` 规则检查核心包是否反向导入 `demo`、`papers`、`research`、`docs` 或 `tests`。若多个算例共享一段求解逻辑，先将它提炼成只依赖模型与配置的函数，再从各个算例调用。
+
+~~~bash
+python -m pip install ruff==0.12.0
+ruff check
+ruff format --check
+python -m unittest discover -s tests -v
+python -m docs.build_pages
+~~~
+
+[GitHub Actions](../.github/workflows/quality.yml) 在主分支推送和拉取请求上检查格式、独立安装导入、CPU 回归及离线网页构建。每次校验日志格式，仅改日志的收尾提交再用完整历史检查提交覆盖。CI 不上传结果或下载第三方网格。缺少 GPU、网格或预生成图册的测试会显示为跳过。变更 CUDA 或外部模型时，应在有相应设备和输入的工作区复测并在[更新日志](../CHANGELOG.md)记录验证范围。
+
 ## 从谐波平衡方程选择算法
 
 `HarmonicBalance` 统一给出 $R(q,\omega,p)$、切线和参数偏导。局部求解回答“从这个初值出发能得到哪个根”，多解发现负责寻找别的初值。分支延拓追踪相连的解，响应分析计算它们的峰值、导数和稳定性。

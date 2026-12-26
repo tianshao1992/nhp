@@ -1,0 +1,49 @@
+name: NHP quality
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  cpu:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      OMP_NUM_THREADS: "1"
+      OPENBLAS_NUM_THREADS: "1"
+      MKL_NUM_THREADS: "1"
+      MPLBACKEND: Agg
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Style and library boundaries
+        run: |
+          python -m pip install ruff==0.12.0
+          ruff check
+          ruff format --check
+      - name: Check the changelog at the end of a batch
+        run: |
+          python -m docs.changelog --json > /dev/null
+          if [[ "$(git diff-tree --no-commit-id --name-only -r HEAD)" == "CHANGELOG.md" ]]; then
+            python -m docs.changelog --check
+          fi
+      - name: Install and import outside the source tree
+        run: |
+          python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
+          python -m pip install ".[demo,fem,notebooks]"
+          python -I -c "from nhp import HarmonicBalance, NewtonSolver; from nhp.fem import craig_bampton"
+      - name: CPU regression and offline guides
+        run: |
+          python -m unittest discover -s tests -v
+          python -m docs.build_pages
