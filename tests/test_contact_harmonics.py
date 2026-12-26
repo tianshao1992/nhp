@@ -1,0 +1,122 @@
+"""Fixed-frequency contact reduction vs full Newton and independent linear solutions."""
+
+import unittest
+from unittest.mock import patch
+
+import numpy as np
+from scipy.sparse import csr_matrix
+from scipy.sparse.linalg import splu
+
+from nhp import HarmonicBalance, HarmonicLoad, HBConfig, NewtonSolver
+from nhp.fem import FEMatrices
+from nhp.fem.contact_harmonics import ContactHarmonics
+from nhp.forces import Cubic, Friction
+
+
+class ContactHarmonicsTests(unittest.TestCase):
+    def test_benchmark_pairs_even_without_dense_reference(self):
+        from research.sparse_solvers.contact_harmonics import study
+
+        rows = list(study(frequencies=[1.4], amplitudes=[1.0], skip_full=True))
+        self.assertEqual(len(rows), 12)
+        self.assertTrue(all(row["passed"] and row["full_error"] is None for row in rows))
+        for trial in (0, 1):
+            pairs = [r for r in rows if r["trial"] == trial]
+            self.assertEqual([r["reuse"] for r in pairs[:3]], [trial == 0] * 3)
+            self.assertTrue(all(r["port_difference"] <= 1e-10 for r in pairs[3:]))
+            for reuse, count in [(False, 12), (True, 4)]:
+                self.assertEqual(
+                    sum(r["factorizations"] for r in pairs if r["reuse"] == reuse), count
+                )
+
+    def setUp(self):
+        self.fe = FEMatrices(
+            K=[[6, 0.4, -1], [0.4, 9, -0.5], [-1, -0.5, 7]],
+            M=np.diag([1.0, 1.2, 1.1]),
+            C=np.diag([0.1, 0.2, 0.3]),
+        )
+        self.v = np.array([[1.0, 0], [0, 1], [-1, 0]])
+        self.loads = csr_matrix(np.eye(3, 2))
+        self.b = np.zeros((4, 2), complex)
+        self.b[1] = [1, -1j]
+        self.cfg = HBConfig(3, 128, "analytic")
+        self.law = Friction((0, 1), 2, 4, 0.15, 0.3, integration="event")
+        self.solver = ContactHarmonics(self.fe, self.v, self.loads)
+
+    def test_relative_contact_matches_full_newton_with_both_derivatives(self):
+        # q₀ = x₀ − x₂. Full Newton uses all three coordinates without condensation.
+        t = np.eye(3)
+        t[0, 2] = 1
+        load = HarmonicLoad([0, 1, 2], cosine=[1, 0, 1], sine=[0, 1, 0])
+        hb = HarmonicBalance(self.fe.project(t).to_model(), load, self.law, self.cfg)
+        q = NewtonSolver(hb, max_err=1e-11).solve_w_X(1.4).numpy().reshape(4, 2, 3)
+        expected = (q[:, 0] - 1j * q[:, 1]) @ t.T
+        for backend, factorizations in [("analytic", 4), ("ad", 0)]:
+            res = self.solver.solve(1.4, self.b, self.law, HBConfig(3, 128, backend))
+            self.assertEqual(res.factorizations, factorizations)
+            np.testing.assert_allclose(res.x, expected, atol=1e-10)
+            np.testing.assert_allclose(res.displacement, expected @ self.v, atol=1e-10)
+            self.assertLess(res.residual, 1e-10)
+            self.assertLess(res.mismatch, 1e-10)
+            self.assertGreater(abs(res.reaction[0, 1]), 1e-5)
+            np.testing.assert_array_equal(res.x[0].imag, 0.0)
+
+    def test_reuse_only_exact_frequencies_and_evict_within_budget(self):
+        budget = 4 * 16 * 3 * 4
+        solver = ContactHarmonics(self.fe, self.v, self.loads, cache_bytes=budget)
+        with patch("nhp.fem.contact_harmonics.splu", wraps=splu) as factor:
+
+            def count(w, b, preload):
+                law = Friction((0, 1), 2, 4, preload, 0.3, integration="event")
+                result = solver.solve(w, b, law, self.cfg)
+                self.assertEqual(solver.cached_bytes, budget)
+                return result.factorizations
+
+            self.assertEqual(count(1, self.b, 0.15), 4)
+            self.assertEqual(count(1, self.b / 2, 3.0), 0)
+            self.assertEqual(count(0.5, self.b, -1.0), 2)  # reuse ν=0 and ν=1
+            self.assertEqual(count(np.nextafter(0.5, 1.0), self.b, -1.0), 3)
+            self.assertEqual(solver.factorizations, 9)
+            self.assertEqual(factor.call_count, 9)
+            solver.clear()
+            self.assertEqual(solver.cached_bytes, 0)
+            self.assertEqual(count(1, self.b, -1.0), 4)
+            small = ContactHarmonics(self.fe, self.v, self.loads, cache_bytes=budget - 1)
+            with self.assertRaises(MemoryError):
+                small.solve(1, self.b, self.law, self.cfg)
+            self.assertEqual(factor.call_count, 13)
+
+    def test_snapshot_and_arbitrary_load_harmonics(self):
+        self.b[0] = [-0.1, 0.2]
+        self.b[3] = [0.5 + 0.3j, 0.4j]
+        expected = []
+        for h, b in enumerate(self.b):
+            z = self.fe.K - h**2 * self.fe.M + 1j * h * self.fe.C
+            expected.append(np.linalg.solve(z.toarray(), self.loads @ b))
+        ports = self.v.copy()
+        self.fe.K.data[:] = 0
+        self.v[:] = 0
+        self.loads.data[:] = 0
+        result = self.solver.solve(1, self.b, Cubic([0], 0), self.cfg)
+        np.testing.assert_allclose(result.x, expected, atol=1e-12)
+        np.testing.assert_allclose(result.displacement, expected @ ports, atol=1e-12)
+
+    def test_recompute_contact_force_from_recovered_displacement(self):
+        # A stale zero reaction satisfies linear reconstruction but violates contact.
+        stale = np.zeros_like(self.b)
+        with patch("nhp.fem.contact_harmonics.solve_receptance", return_value=(stale, stale)):
+            with self.assertRaisesRegex(ArithmeticError, "residual"):
+                self.solver.solve(1, self.b, self.law, self.cfg)
+
+    def test_reject_invalid_inputs_and_singular_block(self):
+        for v in (self.v[0], self.v[:2], self.v[:, :0], self.v * np.nan, self.v + 1j):
+            with self.assertRaises(ValueError):
+                ContactHarmonics(self.fe, v, self.loads)
+        for b in (self.b[:2], self.b + 1j, self.b * np.nan):
+            with self.assertRaises(ValueError):
+                self.solver.solve(1, b, self.law, self.cfg)
+        with self.assertRaises(ValueError):
+            self.solver.solve(0, self.b, self.law, self.cfg)
+        singular = FEMatrices(M=np.eye(3), K=np.eye(3))
+        with self.assertRaisesRegex(np.linalg.LinAlgError, "ν=1"):
+            ContactHarmonics(singular, self.v, self.loads).solve(1, self.b, self.law, self.cfg)

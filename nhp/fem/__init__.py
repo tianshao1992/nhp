@@ -6,21 +6,27 @@ from .abaqus import read_abaqus
 from .ansys import read_ansys
 from .assembly import assemble_h8, assemble_t4
 from .block import BlockPCGResult, block_pcg
+from .contact_harmonics import ContactHarmonics, ContactResult
 from .layers import solve_layers
 from .matrices import FEMatrices
 from .pcg import PCG, PCGResult, rigid_body_modes
 from .ports import PortUpdate
 from .reduction import craig_bampton
+from .schur import SchurPCG, SchurResult
 from .separable import box_solve
 from .shifted import ShiftedKrylov, ShiftedResult
 
 __all__ = [
     "BlockPCGResult",
+    "ContactHarmonics",
+    "ContactResult",
     "FEMatrices",
     "PCG",
     "PCGResult",
     "PardisoMemory",
     "PortUpdate",
+    "SchurPCG",
+    "SchurResult",
     "ShiftedKrylov",
     "ShiftedResult",
     "assemble_h8",
