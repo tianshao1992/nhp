@@ -34,6 +34,14 @@ python -m docs.build_pages
 
 </details>
 
+## 2026-12-27 · 残差和测点位移分别验收
+
+**影响** `campaign` 记录测点检查行数、超限行数和最差相对误差。若有测点的算例丢失输出列，拒绝验收。测点警告与求解器残差判据分开，避免只按力平衡判断弱刚度方向的位移精度。原求解器的停止条件保持不变。
+
+**复核** [双机计划](research/benchmarks/gpu_validation/README.md)新增 `cpu-tight` 与 `gpu-tight`。固定 23,232 自由度 H8 梁的矩阵、三列制造解与迭代预算，对照两档容差。通过 `test_campaign.py` 检查残差达标但输出超限、漏报和严格容差三种情况。
+
+- [cecbff6](https://github.com/tianshao1992/nhp/commit/cecbff67a0084e6e71c26b3c6a9dd3f2853083fb) Flag sensor errors independently of force balance and add tighter paired H8 checks
+
 ## 2026-12-27 · 弹性多重网格、界面迭代与接触谐波复用
 
 **影响** `PCG` 新增可选的 `elastic` 节点聚合，接受完整 xyz 自由度上的三列或六列候选。新接口 `SchurPCG` 复用子域分解并迭代求解界面，`ContactHarmonics` 在激励或接触参数变化时复用同频率响应列。后两项当前在 CPU 执行。SciPy 下限为 1.12，基准兼容 CuPy 的两种 CG 容差参数名。guenda11m 可单独校验归档候选，未将它们认作实测几何。原有默认预条件器保持不变。
