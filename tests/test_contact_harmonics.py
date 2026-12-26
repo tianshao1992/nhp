@@ -157,6 +157,49 @@ class ContactHarmonicsTests(unittest.TestCase):
             for reuse in (False, True):
                 with self.assertRaisesRegex(ArithmeticError, "residual"):
                     self.solver.solve(1, self.b, self.law, self.cfg, reuse_state=reuse)
+            with self.assertRaisesRegex(ArithmeticError, "Port mismatch"):
+                self.solver.solve(1, self.b, self.law, self.cfg, port_atol=1e-10)
+            with self.assertRaisesRegex(ArithmeticError, "Port residual"):
+                self.solver.solve(1, self.b, self.law, self.cfg, port_atol=1.0)
+
+    def test_preserve_relative_motion_below_one_ulp_of_common_motion(self):
+        # Z₁=I, VᵀV=2I. Two normal coordinates round to the same 1.5 in float64.
+        fe = FEMatrices(K=2 * np.eye(4), M=np.eye(4))
+        v = np.vstack([np.eye(2), -np.eye(2)])
+        solver = ContactHarmonics(fe, v, np.eye(4))
+        k = 2.0**54
+        b = np.array([[0, 0, 0, 0], [0, 2, 0, 1]])
+        law = Friction((0, 1), 1, k, 2, 1, integration="event")
+        for backend in ("analytic", "ad"):
+            cfg = HBConfig(1, 128, backend)
+            with self.assertRaisesRegex(ArithmeticError, "Full harmonic residual"):
+                solver.solve(1, b, law, cfg)
+            out = solver.solve(1, b, law, cfg, port_atol=1e-13)
+            self.assertEqual(out.factorizations, 0)
+            self.assertEqual((out.x @ v)[1, 1].real, 0.0)
+            self.assertAlmostEqual(k * out.displacement[1, 1], 0.5, places=12)
+            self.assertAlmostEqual(out.reaction[1, 1], 0.5, places=12)
+            self.assertAlmostEqual(out.reaction_gap, 0.5, places=12)
+            self.assertAlmostEqual(out.field_residual, 1 / np.sqrt(10), places=12)
+            self.assertLess(max(out.residual, out.mismatch, out.port_error), 1e-13)
+
+    def test_mixed_force_is_reprojected_before_full_balance(self):
+        args = (1.4, self.b, self.law, self.cfg)
+        for tol in (0, -1, float("nan"), float("inf"), True):
+            with self.assertRaisesRegex(ValueError, "port_atol"):
+                self.solver.solve(*args, port_atol=tol)
+        field = self.solver.solve(*args)
+        mixed = self.solver.solve(*args, port_atol=1e-11)
+        self.assertIsNone(field.port_error)
+        self.assertEqual(field.field_residual, field.residual)
+        self.assertEqual(mixed.field_residual, field.residual)
+        np.testing.assert_allclose(mixed.x, field.x, atol=1e-13)
+        # Correct d, incorrect recovered x. Even a loose compatibility threshold
+        # cannot excuse a force-equilibrium violation.
+        stale = mixed.displacement, np.zeros_like(self.b)
+        with patch("nhp.fem.contact_harmonics.solve_receptance", return_value=stale):
+            with self.assertRaisesRegex(ArithmeticError, "Full harmonic residual"):
+                self.solver.solve(*args, port_atol=1.0)
 
     def test_reject_invalid_inputs_and_singular_block(self):
         for v in (self.v[0], self.v[:2], self.v[:, :0], self.v * np.nan, self.v + 1j):

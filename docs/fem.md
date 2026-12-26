@@ -125,6 +125,31 @@ $$
 
 多列稀疏回代和稠密矩阵乘法的单位列成本均会改变。`with_cache` 的估计针对单列作用，分批模式需要另测直接回代和预缓存的整次成本。
 
+## 高罚刚度与独立的相对位移 / Independent port coordinates
+
+同一对接触点可能有很大的共同运动和很小的相对运动。即使 $x$ 的每个分量都已精确舍入，先相减再乘 $k_n$ 仍可能完全丢失反力。默认的 `ContactHarmonics.solve` 从全场位移重建 $d_x=V^Tx$，按 $F(d_x)$ 验算。它适用于后续只能保留全场位移的流程。若可以同时保存端口位移，显式传入有**位移单位**的相容公差 `port_atol`，求解混合方程
+
+$$
+Z_h x_h + V F_h(d)=L b_h,\qquad d_h=V^T x_h .
+$$
+
+~~~python
+out = solver.solve(omega, b, law, cfg, port_atol=1e-12)
+x, d, f = out.x, out.displacement, out.reaction  # 后处理保留三者
+print(out.residual, out.port_error, out.mismatch)
+print(out.field_residual, out.reaction_gap)       # 若仅保留 x，会损失多少？
+~~~
+
+独立端口沿用原有的响应列与迭代。恢复 $x$ 后重新投影 $F(d)$，同时要求以下三项通过。
+
+- `residual` 为所有保留阶次的力平衡二范数除以外力二范数，阈值 `rtol`。外力全零时检查绝对值。
+- `port_error` 是 $d+GF(d)-g$ 在实部和虚部中的最大绝对分量，阈值 `max_err`。
+- `mismatch` 是 $\max_{h,j}|d_{hj}-(V^Tx_h)_j|$，阈值 `port_atol`。按问题的位移单位和需要分辨的尺度设置，过宽会掩盖几何失配。
+
+另用 $F(d_x)$ 报告 `field_residual`，以及 `reaction_gap` $=\max_{h,j}|F_{hj}(d_x)-F_{hj}(d)|$。若前者超限，单独的 $x$ 不能作为原位移方程的合格解。很大的共同载荷也可能掩盖局部误差，须单独看反力差。默认模式下 `field_residual` 等于 `residual`，`reaction_gap` 与 `port_error` 留空。这些检查只验证给定截断阶的离散方程，短接触窗、滑移功和高次谐波仍需单独验证。
+
+例如 $Z_1=I$，两点法向载荷为 2 和 1，预载足以保持贴合。法向相对位移 $d_1=1/(1+2k_n)$，动态反力为 $k_n d_1$。取 $k_n=2^{54}$，两点位移 $1.5\pm d_1/2$ 在双精度下均舍入为 1.5，反力增量仍接近 0.5。此处事件时刻没有变化，误差源是位移表示。
+
 ## 在已有接触轨道上检查新增谐波 / Port predictions
 
 已有低阶位移 $d_H$ 时，可先检验给定的目标阶 $K>H$。设 $V$ 映射端口力到全场，$L$ 映射外载荷，$Z_h=K_\mathrm{FE}-(h\omega)^2M+i h\omega C$。计算 $G_h=V^TZ_h^{-1}V$ 和 $g_h=V^TZ_h^{-1}L b_h$。把**位移**补零到目标阶，在该轨道上重新积分全部反力。直接把旧反力补零会丢掉希望检测的高次项。

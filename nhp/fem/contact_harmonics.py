@@ -17,7 +17,11 @@ from .matrices import _real_matrix
 
 @dataclass(frozen=True)
 class ContactResult:
-    """Full x, relative displacement Vᵀx and reaction F(Vᵀx) as a − i b."""
+    """Full x, port displacement and its reprojected force, all as a − i b.
+
+    With independent ports, keep displacement alongside x. field_residual uses
+    only x and reaction_gap measures max |F(Vᵀx) − F(d)| in force units.
+    """
 
     x: np.ndarray
     displacement: np.ndarray
@@ -25,6 +29,19 @@ class ContactResult:
     residual: float
     mismatch: float
     factorizations: int
+    field_residual: float | None = None
+    reaction_gap: float | None = None
+    port_error: float | None = None
+
+
+def _reaction(d, force, config):
+    """Rebuild the projection independently of the final LM state."""
+    nh, p = d.shape
+    pairs = np.stack((d.real, -d.imag), axis=1)
+    aft = projection_for(config.derivatives)(nh, config.samples, p, force)
+    aft.process(torch.from_numpy(pairs).reshape(1, -1))
+    coeff = aft.get_vector().detach().numpy().reshape(nh, 2, p)
+    return coeff[:, 0] - 1j * coeff[:, 1]
 
 
 class ContactHarmonics:
@@ -132,14 +149,18 @@ class ContactHarmonics:
         seed_order=None,
         max_err=1e-10,
         rtol=1e-8,
+        port_atol=None,
         reuse_state=False,
         timing_hook=None,
     ):
         """Solve one frequency. b = amplitudes has shape (H+1,m) with real DC.
 
         force.DOF indexes port coordinates. max_err controls the interface equation.
-        Recompute F from recovered x, then require ‖Zx + VF − Lb‖ / ‖Lb‖ ≤ rtol
+        By default recompute F from x, then require ‖Zx + VF − Lb‖ / ‖Lb‖ ≤ rtol
         over all retained harmonics (absolute residual for zero external forcing).
+        Set port_atol to keep d independently and require max |Vᵀx − d| ≤ port_atol
+        in displacement units. Recheck d + GF(d) − g and balance with F(d).
+        In this mode field_residual is diagnostic and can exceed rtol.
         seed_order optionally initializes from a lower-order port solution at the
         same frequency and preload. It reuses the current response columns.
         reuse_state applies only to identical port states inside this single
@@ -147,9 +168,11 @@ class ContactHarmonics:
         """
         if not all(0 < v < np.inf for v in (max_err, rtol)):
             raise ValueError("Tolerances must be finite and positive")
+        if port_atol is not None and (isinstance(port_atol, bool) or not 0 < port_atol < np.inf):
+            raise ValueError("port_atol must be finite and positive")
         before = self.factorizations
         frequencies, b, responses, G, g = self._project(omega, amplitudes, config, timing_hook)
-        nh, p = g.shape
+        nh = len(g)
         with measure(timing_hook, "contact.interface"):
             d, f = solve_receptance(
                 G,
@@ -168,24 +191,47 @@ class ContactHarmonics:
                 x[h] = w @ np.concatenate((-f[h], b[h]))
             actual = (self._v.T @ x.T).T
 
-        # 用重建位移重新求接触力，避免沿用失配的内力使平衡检查失效。
-        # The old force would cancel by construction, even at a wrong interface root.
+        # 大罚刚度会放大全场相减的舍入误差。Always check the x-only representation.
+        # Reusing f alone would cancel by construction, even at a wrong port root.
         with measure(timing_hook, "contact.recheck"):
-            pairs = np.stack((actual.real, -actual.imag), axis=1)
-            aft = projection_for(config.derivatives)(nh, config.samples, p, force)
-            aft.process(torch.from_numpy(pairs).reshape(1, -1))
-            coeff = aft.get_vector().detach().numpy().reshape(nh, 2, p)
-            reaction = coeff[:, 0] - 1j * coeff[:, 1]
+            mismatch = np.max(abs(actual - d))
+            field_force = _reaction(actual, force, config)
+            gap = port_error = None
+            if port_atol is None:
+                d, reaction = actual, field_force
+            else:
+                if not np.isfinite(mismatch) or mismatch > port_atol:
+                    raise ArithmeticError(f"Port mismatch {mismatch:.3e} exceeds {port_atol:.3e}")
+                reaction = _reaction(d, force, config)
+                gap = np.max(abs(field_force - reaction))
+                defect = d + (G @ reaction[..., None])[..., 0] - g
+                # LM measures individual real and imaginary coefficients.
+                port_error = np.max(np.maximum(abs(defect.real), abs(defect.imag)))
+                if not np.isfinite(port_error) or port_error > max_err:
+                    raise ArithmeticError(f"Port residual {port_error:.3e} exceeds {max_err:.3e}")
         with measure(timing_hook, "contact.balance"):
-            errors, norms = [], []
+            errors, field_errors, norms = [], [], []
             for h, nu in enumerate(frequencies):
                 u = x[h]
                 load = self._l @ b[h]
                 r = self._k @ u - nu**2 * (self._m @ u) + 1j * nu * (self._c @ u)
                 errors.append(np.linalg.norm(r + self._v @ reaction[h] - load))
+                if port_atol is not None:
+                    field_errors.append(np.linalg.norm(r + self._v @ field_force[h] - load))
                 norms.append(np.linalg.norm(load))
-            residual = np.linalg.norm(errors) / (np.linalg.norm(norms) or 1.0)
-            mismatch = np.max(abs(actual - d))
+            scale = np.linalg.norm(norms) or 1.0
+            residual = np.linalg.norm(errors) / scale
+            field_residual = np.linalg.norm(field_errors) / scale if field_errors else residual
         if not np.isfinite(residual) or residual > rtol:
             raise ArithmeticError(f"Full harmonic residual {residual:.3e} exceeds {rtol:.3e}")
-        return ContactResult(x, actual, reaction, residual, mismatch, self.factorizations - before)
+        return ContactResult(
+            x,
+            d,
+            reaction,
+            residual,
+            mismatch,
+            self.factorizations - before,
+            field_residual,
+            gap,
+            port_error,
+        )
