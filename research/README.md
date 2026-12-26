@@ -1,5 +1,7 @@
 # 探索中的算例 / Research
 
+[三条稀疏求解路线和双机测试](benchmarks/gpu_validation/README.md) · [工业算例](benchmarks/industrial/README.md) · [算法与命令](sparse_solvers/README.md)
+
 这里放暂时性的想法和试验。一个问题一个目录，先写清假设、最小运行命令和能推翻该假设的检查。保留未解决的问题和失败工况。已有实验与计时记录继续作为探索依据。
 
 ## 成熟后放在哪里

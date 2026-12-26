@@ -4,6 +4,8 @@
 
 **Nonlinear Harmonic Balance in PyTorch**　[English](README.en.md) · [更新日志](CHANGELOG.md) · [四本入门教程](demo/tutorials/README.md) · [14 本基础算例](demo/basics/README.md) · [叶冠摩擦与 CPU/GPU 实测](research/benchmarks/README.md) · [工业算例下载与测试](research/benchmarks/industrial/README.md) · [算例解析](docs/showcase.md) · [图解入门](docs/README.md) · [八个数值实验](docs/methods/README.md) · [论文逐图对照](papers/README.md) · [探索中的算例](research/README.md)
 
+**大型系统求解**　[RTX 3090 与 A40 单卡复测](research/benchmarks/gpu_validation/README.md)从三维弹性多重网格、分区 Schur 迭代和摩擦接触扫参出发，给出固定版本的复算命令、千万自由度测试和内存预算。
+
 **同一套方程，70 Hz 和 80 Hz 都有三个周期解。为什么沿主支扫频，在 70 Hz 只能找到一个？**
 
 `nhp` 从 $M,C,K$、激励和非线性力出发，用谐波平衡和伪弧长延拓追踪频响、共振峰与稳定边界。新力律可先用 **PyTorch 自动微分**，批量扫参可换成**手推解析微分**。两者共用平衡方程和求解器。[七组精度与速度对照](docs/derivatives.md) · [从零搭建一个模型](docs/README.md)

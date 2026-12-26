@@ -1,5 +1,7 @@
 # 工业线性系统 · 下载与测试方案
 
+[3090 与 A40 复测清单](../gpu_validation/README.md)包含钢轨对照、千万级内存检查和 guenda11m 三列与六列候选的可选试验。
+
 从仓库根目录运行。这里仅维护公开输入的获取方式、试验条件与判据。原始文件、参考解和计时表均留在本机。[求解器原理](../../sparse_solvers/README.md) · [矩阵下载清单](../../sparse_solvers/industrial_data.py) · [机床模型清单](../../sparse_solvers/max_stand.py)
 
 ## 01　获取数据
