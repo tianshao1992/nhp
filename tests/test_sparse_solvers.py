@@ -20,6 +20,23 @@ class SparseSolverTests(unittest.TestCase):
         self.assertLess(rows[0]["balance_error"], 1e-12)
         self.assertAlmostEqual(rows[-1]["reference"], 1.0, places=10)
 
+    @unittest.skipUnless(find_spec("skfem") and find_spec("pyamg"), "Optional H8 + AMG")
+    def test_constrained_beam_and_spring_reactions(self):
+        from research.sparse_solvers.verification import cantilever, iterative, springs
+
+        k, modes = cantilever(nx=8, width=2)
+        self.assertEqual(modes.shape, (8 * 3 * 3 * 3, 6))
+        weak, corrected, *solid = iterative(k, modes, side=20)
+        self.assertGreater(weak["forward"], 0.95)
+        self.assertLess(corrected["forward"], 1e-6)
+        for row in solid:
+            self.assertTrue(row["converged"])
+            self.assertLess(row["forward"], 1e-6)
+        for row in springs(k):
+            self.assertLess(row["displacement"], 1e-9)
+            self.assertLess(row["force_abs"], 1e-9)
+            self.assertLess(row["equilibrium"], 1e-9)
+
     def test_dirichlet_spectrum_and_rank_one_contact(self):
         for dim in (2, 3):
             for kind in ("shift", "poisson", "penalty", "near", "units"):

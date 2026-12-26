@@ -78,6 +78,22 @@ class GyroTests(unittest.TestCase):
         with self.assertRaisesRegex(ArithmeticError, "detector"):
             list(sweep(model))
 
+    def test_one_anchor_with_complex_load_scaling_and_exhausted_basis(self):
+        @contextmanager
+        def sequence(d, threads):
+            self.assertTrue(np.iscomplexobj(d))
+            yield lambda r: np.linalg.solve(d.toarray(), r)
+
+        with patch("research.sparse_solvers.gyro.pardiso_sequence", side_effect=sequence) as factor:
+            rows = list(sweep(oscillators(), ["Shifted-8"], hz=[1800, 2384, 2398.8]))
+            factor.assert_called_once()
+            self.assertEqual(sum(r["steps"] for r in rows[3:]), rows[-1]["basis_size"])
+            self.assertTrue(all(r["passed"] and r["output_error"] < 1e-10 for r in rows))
+            short = list(sweep(oscillators(), ["Shifted-8"], hz=[1800, 2384], maxiter=1))
+            self.assertTrue(short[-2]["passed"])
+            self.assertFalse(short[-1]["passed"])
+            self.assertEqual(short[-1]["info"], 1)
+
     def test_one_real_factor_per_sweep(self):
         blocks = []
 

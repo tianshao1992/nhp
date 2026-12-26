@@ -8,12 +8,15 @@ from .matrices import FEMatrices
 from .pcg import PCG, PCGResult, rigid_body_modes
 from .ports import PortUpdate
 from .reduction import craig_bampton
+from .shifted import ShiftedKrylov, ShiftedResult
 
 __all__ = [
     "FEMatrices",
     "PCG",
     "PCGResult",
     "PortUpdate",
+    "ShiftedKrylov",
+    "ShiftedResult",
     "assemble_h8",
     "assemble_t4",
     "craig_bampton",

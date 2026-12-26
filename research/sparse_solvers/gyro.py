@@ -13,7 +13,7 @@ import numpy as np
 from numpy.linalg import norm
 from scipy.sparse import linalg
 
-from nhp.fem import pardiso_sequence
+from nhp.fem import ShiftedKrylov, pardiso_sequence
 from nhp.tools.Results import write_csv
 from research.sparse_solvers.run import record
 from research.sparse_solvers.solvers import backend
@@ -22,7 +22,7 @@ HZ = (1800, 2300, 2384, 2398.8, 2600)
 FORCE_N = 0.055e-6
 BETA_S = 1e-6
 METHODS = ("SuperLU", "PARDISO-8", "cuDSS")
-DIRECT = ("Fresh-8", "Reuse-8")
+SEQUENCE = ("Fresh-8", "Reuse-8", "Shifted-8")
 
 
 def _gmres(d, b, solve, rtol, maxiter):
@@ -77,12 +77,12 @@ def _outputs(aux, x, ref):
 def sweep(problem, methods=("SuperLU",), hz=HZ, *, trial=0, rtol=1e-8, maxiter=60):
     """Sum total_ms by method and trial. 分解 K 计入首点，退出上下文计入末点。
 
-    Each direct solve factors its own complex D. Exclude assembly, data loading
-    and verification. Include host/device transfers for every cuDSS application.
+    Direct solves factor each D. Shifted-8 factors only the first normalized D.
+    Exclude assembly, loading and external verification. Include host/device transfers.
     """
     if not len(hz) or not methods or maxiter < 1 or not 0 < rtol < 1:
         raise ValueError("Choose frequencies, methods, positive steps and 0 < rtol < 1")
-    if not set(methods) <= set(METHODS + DIRECT) or not np.all(np.isfinite(hz)) or min(hz) <= 0:
+    if not set(methods) <= set(METHODS + SEQUENCE) or not np.all(np.isfinite(hz)) or min(hz) <= 0:
         raise ValueError("Expected a supported backend and positive finite frequencies")
     aux = problem["aux"]
     k, m = problem["A"].tocsr(), aux["M"].tocsr()
@@ -92,11 +92,25 @@ def sweep(problem, methods=("SuperLU",), hz=HZ, *, trial=0, rtol=1e-8, maxiter=6
 
     def run(method, solve=None, factors=None):
         rows = []
+        basis = None
         for f in hz:
             w = 2 * np.pi * f
             d = (1 + 1j * w * BETA_S) * k - w**2 * m
             start = perf_counter()
-            if factors is not None:
+            if method == "Shifted-8":
+                # D = scale (K − σ M). Only the scalar shift and load amplitude vary.
+                scale = 1 + 1j * w * BETA_S
+                shift = w**2 / scale
+                if basis is None:
+                    anchor = factors.enter_context(pardiso_sequence(k - shift * m, threads=8))
+                    basis = ShiftedKrylov(k, m, b, shift, anchor, max_basis=maxiter)
+                previous = basis.dimension
+                ready = perf_counter()
+                result = basis.solve(shift, rtol=rtol)
+                x = result.x / scale
+                steps, info = result.dimension - previous, int(not result.converged)
+                done = perf_counter()
+            elif factors is not None:
                 # 同一稀疏模式沿用排序，每频点都更新数值因子。
                 try:
                     if solve is None or method == "Fresh-8":
@@ -134,9 +148,10 @@ def sweep(problem, methods=("SuperLU",), hz=HZ, *, trial=0, rtol=1e-8, maxiter=6
                     rtol=rtol,
                     maxiter=maxiter,
                     steps=steps,
+                    basis_size=basis.dimension if basis is not None else None,
                     info=info,
                     residual=residual,
-                    passed=bool(residual <= rtol),
+                    passed=bool(residual <= rtol and (basis is None or info == 0)),
                     setup_ms=(ready - start) * 1e3,
                     solve_ms=(done - ready) * 1e3,
                     total_ms=total * 1e3,
@@ -148,11 +163,11 @@ def sweep(problem, methods=("SuperLU",), hz=HZ, *, trial=0, rtol=1e-8, maxiter=6
     yield from run("Complex-SuperLU")
     j = trial % len(methods)
     for method in methods[j:] + methods[:j]:
-        if method in DIRECT:
+        if method in SEQUENCE:
             with ExitStack() as factors:
                 rows = run(method, factors=factors)
                 end = perf_counter()
-            if method == "Reuse-8":
+            if method != "Fresh-8":
                 rows[-1]["total_ms"] += (perf_counter() - end) * 1e3
             yield from rows
             continue
@@ -170,7 +185,7 @@ def sweep(problem, methods=("SuperLU",), hz=HZ, *, trial=0, rtol=1e-8, maxiter=6
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--methods", nargs="+", choices=METHODS + DIRECT, default=["SuperLU"])
+    parser.add_argument("--methods", nargs="+", choices=METHODS + SEQUENCE, default=["SuperLU"])
     parser.add_argument("--hz", nargs="+", type=float, default=HZ)
     parser.add_argument("--repeat", type=int, default=3)
     parser.add_argument("--maxiter", type=int, default=60)
