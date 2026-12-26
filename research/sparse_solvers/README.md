@@ -188,6 +188,17 @@ $$
 
 `local.csv` 对照节点块 Jacobi、标量 V 循环、节点三列平移与六列归档候选。归档第一轴来自节点编号，六列仅作代数候选。排除预热轮，逐项核对原始子块的两种真实残差、前向误差和能量误差，保留未通过记录。全尺寸原方程另见 [M³E 入口](m3e.py)。
 
+### 最细层加法能否节省总耗时？
+
+对 H8 梁或相同外部约束的气藏邻域启用 `--additive`。保留四个原有方法，增加单点 Jacobi 对照 `Checked` 和[仅最细层加法校正](../../docs/fem.md)的 `Additive3`、`Additive6`。相同后缀的 `Elastic` 和 `Additive` 使用同一组候选与层级构造。两条命令均可将 `cpu` 改成 `cuda`，需本机支持 CuPy。全图符号计数不接受加法选项或 CUDA。
+
+~~~bash
+python -m research.sparse_solvers.elasticity --device cpu --nx 24 --width 4 --loads 3 --additive
+python -m research.sparse_solvers.reservoir --device cpu --seeds 0 1908733 3817465 --radius 16 --additive --repeat 3
+~~~
+
+排除第 0 轮。先检查 `passed`、双残差、位移和能量误差，梁还应检查末端输出。对于通过的记录，`solve_ms / steps` 衡量每步平均求解开销，包含外层更新、真实残差检查和必要传输。另比较建立层级的时间与整次时间。若加法优于乘法，再与单点和节点块 Jacobi 比较，才能判断粗层校正本身是否值得。不要把限步失效的短耗时作为加速。
+
 ### 同一气藏子块，界面越小越好吗？
 
 [分层分区实验](reservoir_schur.py)在上述固定边界邻域上比较两种出发点。`seed` 直接从选定节点分层，`peripheral` 先找到一个最远节点，再从那里重新分层。两种方法都选择最靠近累计节点数分位点的完整层，并给相邻内部区域各留至少一层。无权图中一条边只可能连接同层或相邻层，因而不会跳过完整界面。层宽不均时，内部节点数不一定均衡。

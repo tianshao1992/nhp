@@ -4,6 +4,30 @@
 
 [大型系统的三组验证](../research/benchmarks/gpu_validation/README.md)涵盖 `PCG(..., preconditioner="elastic", candidates=B)`、`SchurPCG` 与 `ContactHarmonics`。前两项限实正定问题，第三项对每个谐波的复动刚度做稀疏分解。
 
+## 节点 AMG 的最细层
+
+对消除刚体零模态后的实正定刚度阵，按完整 xyz 节点提供三列平移或六列刚体候选。两种选项复用相同的聚合规则。每个求解器对象可以服务多个载荷。
+
+~~~python
+from nhp.fem import PCG, rigid_body_modes
+
+B = rigid_body_modes(free_nodes)
+for method in ("elastic", "elastic-additive"):
+    solver = PCG(K, preconditioner=method, candidates=B)
+    result = solver.solve(b, rtol=1e-9)
+    print(method, result.converged, result.steps, result.residual, result.scaled_residual)
+~~~
+
+记 $P$ 为首层延拓，$M_c$ 为原对称粗层 V 循环，$W=\frac43\operatorname{diag}(|A|\mathbf 1)^{-1}$。原 `elastic` 的平滑和校正相乘，`elastic-additive` 只在最细层将对角逆与粗层校正相加。
+
+$$
+M_{\mathrm{V}}=2W-WAW+(I-WA)P M_c P^T(I-AW),
+\qquad
+M_{\mathrm{add}}=\operatorname{diag}(A)^{-1}+\tfrac12 P M_c P^T .
+$$
+
+对任意非零向量，正对角逆提供严格正的二次型。粗层校正的二次型非负，因此相加后仍可用于 PCG。固定的半权重用于限制两项在粗空间的叠加，不保证最优。加法每次预条件省去两次最细层矩阵乘法，外层 PCG 仍需乘刚度矩阵，迭代步数可能增加。只有一层时两种选项都直接解小矩阵。按[相同载荷的对照方案](../research/sparse_solvers/README.md)核验两种真实残差与关注的测点。
+
 ## 从节点连接图生成 Schur 界面
 
 对没有现成分区的连通结构，可从稀疏节点图构造 Schur 界面。图中必须包含所有非零耦合，任意两个节点之间只要有一个分量耦合就要连边。以下例子假设每个节点保留连续的三个位移分量。

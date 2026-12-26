@@ -98,6 +98,8 @@ class PCG:
     `coarse` gives independent physical directions for exact coarse solves.
     AMG uses candidates for interpolation. Elastic AMG requires three or six
     columns on complete xyz triples. Keep these dense bases narrow.
+    `elastic-additive` adds a diagonal and a half-weighted coarse correction
+    on the finest level, keeping the same aggregation as `elastic`.
     `nodal3` groups consecutive triples and requires node-major xyz numbering.
     A custom preconditioner must be a fixed linear SPD map on the chosen device.
     It must preserve the residual and return a new vector (or block for block PCG).
@@ -142,11 +144,16 @@ class PCG:
         self.weight = xp.asarray(self.scale)
         if callable(preconditioner) and candidates is None:
             self.apply = preconditioner
-        elif preconditioner in ("amg", "elastic"):
+        elif preconditioner in ("amg", "elastic", "elastic-additive"):
             from .multigrid import multigrid
 
             self.apply = multigrid(
-                a, candidates=candidates, cuda=cuda, nodal=preconditioner == "elastic", _fine=self.a
+                a,
+                candidates=candidates,
+                cuda=cuda,
+                nodal=preconditioner != "amg",
+                additive=preconditioner == "elastic-additive",
+                _fine=self.a,
             )
         elif preconditioner == "jacobi" and candidates is None:
             inverse = xp.asarray(1 / diagonal)
@@ -155,7 +162,8 @@ class PCG:
             self.apply = _nodal3(a, diagonal, xp)
         else:
             raise ValueError(
-                "Choose jacobi, nodal3, amg, elastic or a fixed SPD map. Only AMG accepts candidates"
+                "Choose jacobi, nodal3, amg, elastic, elastic-additive or a fixed SPD map. "
+                "Only AMG accepts candidates"
             )
         self.t = None
         if coarse is not None:

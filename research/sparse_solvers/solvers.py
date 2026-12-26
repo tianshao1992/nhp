@@ -14,7 +14,21 @@ from research.sparse_solvers.threaded import threaded
 PRECONDITIONER = {"Checked": "jacobi", "V": "amg", "Nodal": "nodal3"}
 CHECKED = {f"{device}-{name}" for name in PRECONDITIONER for device in ("CPU", "GPU")}
 BLOCK = {"CPU-Block", "GPU-Block"}
-ELASTIC = {f"{device}-Elastic{k}": k for device in ("CPU", "GPU") for k in (3, 6)}
+ELASTIC = {
+    f"{device}-{label}{k}": (name, k)
+    for device in ("CPU", "GPU")
+    for label, name in (("Elastic", "elastic"), ("Additive", "elastic-additive"))
+    for k in (3, 6)
+}
+
+
+def elasticity_methods(device, additive):
+    """Keep the original four controls. 可选增加相同候选的加法对照。"""
+    prefix = "GPU" if device == "cuda" else "CPU"
+    names = ["Nodal", "V", "Elastic3", "Elastic6"]
+    if additive:
+        names.extend(("Checked", "Additive3", "Additive6"))
+    return [f"{prefix}-{name}" for name in names]
 
 
 def _cg(a, method):
@@ -81,12 +95,15 @@ def backend(a, width, method, *, modes=None):
         with graph_solver(a) as solve:
             yield solve, False
     elif method in CHECKED or method in ELASTIC:
-        count = ELASTIC.get(method)
+        if method in ELASTIC:
+            name, count = ELASTIC[method]
+        else:
+            name, count = PRECONDITIONER[method.split("-")[1]], 0
         if count and (modes is None or modes.ndim != 2 or modes.shape[1] < count):
             raise ValueError(f"{method} requires {count} displacement candidates")
         solver = PCG(
             a,
-            preconditioner="elastic" if count else PRECONDITIONER[method.split("-")[1]],
+            preconditioner=name,
             candidates=modes[:, :count] if count else None,
             cuda=method.startswith("GPU-"),
         )

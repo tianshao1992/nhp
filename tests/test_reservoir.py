@@ -77,6 +77,16 @@ class ReservoirTests(unittest.TestCase):
             self.assertEqual(len(rows), 8)
             self.assertEqual({row["case"] for row in rows}, {"guenda11m-fixed-62-r24"})
             self.assertTrue(all(r["n"] == "147" and r["passed"] == "True" for r in rows))
+            args = ["reservoir", "--radius", "24", "--repeat", "1", "--additive", "--maxiter", "1"]
+            with patch("sys.argv", args):
+                reservoir.main()
+            rows = []
+            for path in Path(root).glob("*/local.csv"):
+                with path.open(encoding="utf8") as file:
+                    rows.extend(r for r in csv.DictReader(file) if "Additive" in r["method"])
+            self.assertEqual(len(rows), 4)
+            self.assertEqual({r["method"] for r in rows}, {"CPU-Additive3", "CPU-Additive6"})
+            self.assertTrue(all(r["passed"] == "False" for r in rows))
 
     @unittest.skipUnless(find_spec("pyamg"), "Optional PyAMG")
     def test_symbolic_memory_matches_actual_first_level(self):

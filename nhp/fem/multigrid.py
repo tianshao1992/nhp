@@ -73,7 +73,7 @@ def _coarse_factor(a):
     return solve_triangular(lower, np.eye(n), lower=True)
 
 
-def multigrid(a, *, candidates=None, cuda=False, nodal=False, _fine=None):
+def multigrid(a, *, candidates=None, cuda=False, nodal=False, additive=False, _fine=None):
     """Return M(r) for float64 NumPy or CuPy residual vectors and column blocks.
 
     调用方保证 A 实对称正定，先消除自由刚体模态。可提供近零空间列 B。
@@ -82,6 +82,8 @@ def multigrid(a, *, candidates=None, cuda=False, nodal=False, _fine=None):
     PyAMG builds P and PᵀAP once on CPU. All V-cycle operations stay on one
     device. For W = (4/3) diag(|A| 1)⁻¹, ρ(WA) ≤ ‖WA‖∞ ≤ 4/3 < 2.
     The paired smoothing contribution 2W − WAW is positive definite.
+    additive=True replaces only the finest pair by D⁻¹ + ½ P M_c Pᵀ.
+    省去两次最细层稀疏乘法，可能增加迭代步数。小型单层问题仍直接求解。
     """
     if cuda:
         import cupy as xp
@@ -93,19 +95,25 @@ def multigrid(a, *, candidates=None, cuda=False, nodal=False, _fine=None):
     n = a.shape[0]
     inverse = xp.asarray(_coarse_factor(hierarchy[-1].A))
     levels = []
+    fine = None
     for i, level in enumerate(hierarchy[:-1]):
+        p = sparse.csr_matrix(level.P)
+        p.eliminate_zeros()
+        p.sort_indices()
+        prolong, restrict = csr_matrix(p), csr_matrix(p.T.tocsr())
+        if i == 0 and additive:
+            # Positive diagonal covers even nodes without a coarse representative.
+            fine = prolong, restrict, xp.asarray(1.0 / a.diagonal())
+            continue
         matrix = sparse.csr_matrix(a if i == 0 and _fine is not None else level.A)
         if i:
             matrix = 0.5 * (matrix + matrix.T)  # Galerkin roundoff
         matrix.sort_indices()
-        p = sparse.csr_matrix(level.P)
-        p.eliminate_zeros()
-        p.sort_indices()
         row_sum = np.asarray(abs(matrix).sum(axis=1)).ravel()
         w = np.divide(4 / 3, row_sum, out=np.zeros_like(row_sum), where=row_sum > 0)
         # Reuse PCG's fine CSR, the largest matrix on the device.
         operator = _fine if i == 0 and _fine is not None else csr_matrix(matrix)
-        levels.append((operator, csr_matrix(p), csr_matrix(p.T.tocsr()), xp.asarray(w)))
+        levels.append((operator, prolong, restrict, xp.asarray(w)))
 
     def apply(r):
         if (
@@ -116,12 +124,18 @@ def multigrid(a, *, candidates=None, cuda=False, nodal=False, _fine=None):
             or r.dtype != np.float64
         ):
             raise TypeError("Expected a float64 vector or nonempty block on the configured backend")
+        if fine is not None:
+            prolong, restrict, diagonal = fine
+            original = r
+            r = restrict @ r
         saved = []
         for matrix, _, restrict, w in levels:
             if r.ndim == 2:
                 w = w[:, None]
             x = w * r
-            defect = r - matrix @ x
+            # Reuse private buffers only. 保留原残差，不跨调用共享工作数组。
+            defect = matrix @ x
+            xp.subtract(r, defect, out=defect)
             saved.append((x, defect))
             r = restrict @ defect
         correction = inverse.T @ (inverse @ r)
@@ -130,7 +144,17 @@ def multigrid(a, *, candidates=None, cuda=False, nodal=False, _fine=None):
                 w = w[:, None]
             x, defect = saved.pop()
             error = p @ correction
-            correction = x + error + w * (defect - matrix @ error)
+            defect -= matrix @ error
+            defect *= w
+            x += error
+            x += defect
+            correction = x
+        if fine is not None:
+            correction *= 0.5
+            correction = prolong @ correction
+            if original.ndim == 2:
+                diagonal = diagonal[:, None]
+            correction += diagonal * original
         return correction
 
     return apply

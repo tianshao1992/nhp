@@ -9,7 +9,7 @@ from numpy.testing import assert_allclose, assert_array_equal
 from scipy import sparse
 from scipy.sparse.linalg import LinearOperator, cg
 
-from nhp.fem.multigrid import multigrid
+from nhp.fem.multigrid import _hierarchy, multigrid
 
 
 def poisson(side):
@@ -23,6 +23,41 @@ class MultigridTests(unittest.TestCase):
         for n, k in ((99, 1), (100, 3), (99, 4)):
             with self.assertRaisesRegex(ValueError, "xyz"):
                 multigrid(sparse.eye(n, format="csr"), candidates=np.ones((n, k)), nodal=True)
+
+    def test_two_level_formulas_and_unrepresented_node(self):
+        from nhp.fem import PCG
+
+        k = sparse.block_diag((poisson(8), sparse.eye(1)))
+        a = sparse.kron(k, np.eye(3), format="csr")
+        modes = np.tile(np.eye(3), (65, 1))
+        fine, coarse = _hierarchy(a, modes, nodal=True)
+        p = fine.P.toarray()
+        assert_array_equal(p[-3:], 0)
+        projected = p @ np.linalg.solve(coarse.A.toarray(), p.T)
+        A = a.toarray()
+        w = np.diag((4 / 3) / np.sum(abs(A), axis=1))
+        left = np.eye(len(A)) - w @ A
+        expected = {
+            "elastic": 2 * w - w @ A @ w + left @ projected @ left.T,
+            "elastic-additive": np.diag(1 / a.diagonal()) + 0.5 * projected,
+        }
+        rhs = np.random.default_rng(7).normal(size=(len(A), 4))[:, ::2]
+        snapshot = rhs.copy()
+        for method, matrix in expected.items():
+            solver = PCG(a, preconditioner=method, candidates=modes)
+            op = solver.apply(np.eye(len(A)))
+            assert_allclose(op, matrix, atol=1e-13, rtol=1e-13)
+            assert_allclose(op, op.T, atol=1e-13, rtol=0)
+            self.assertGreater(np.linalg.eigvalsh(op)[0], 0)
+            block = solver.apply(rhs)
+            assert_allclose(block, matrix @ rhs, atol=1e-13)
+            for i in range(rhs.shape[1]):
+                assert_allclose(solver.apply(rhs[:, i]), block[:, i], atol=1e-13)
+            self.assertFalse(np.shares_memory(block, rhs))
+            assert_array_equal(rhs, snapshot)
+            self.assertTrue(solver.solve(rhs[:, 0]).converged)
+        with self.assertRaisesRegex(ValueError, "xyz"):
+            PCG(a, preconditioner="elastic-additive")
 
     @unittest.skipUnless(find_spec("skfem"), "Optional scikit-fem")
     def test_elastic_modes_and_independent_tip_displacement(self):
@@ -52,11 +87,17 @@ class MultigridTests(unittest.TestCase):
             self.skipTest("No CUDA device")
         system, modes = beam(8, 2, 1, True)
         b = system.b[:, 0]
-        for k in (3, 6):
-            options = dict(preconditioner="elastic", candidates=modes[:, :k])
+        for k, method in (
+            (3, "elastic"),
+            (6, "elastic"),
+            (3, "elastic-additive"),
+            (6, "elastic-additive"),
+        ):
+            options = dict(preconditioner=method, candidates=modes[:, :k])
             cpu = PCG(system.a, **options)
             gpu = PCG(system.a, cuda=True, **options)
             assert_allclose(gpu.apply(cp.asarray(b)).get(), cpu.apply(b), rtol=1e-10, atol=1e-10)
+            assert_allclose(gpu.apply(cp.asarray(modes)).get(), cpu.apply(modes), atol=1e-10)
             out = gpu.solve(b)
             self.assertTrue(out.converged)
             assert_allclose(out.x, cpu.solve(b).x, rtol=1e-5, atol=1e-5)
@@ -66,6 +107,7 @@ class MultigridTests(unittest.TestCase):
         m = multigrid(a)
         r = np.arange(16, dtype=float)
         assert_allclose(m(r), np.linalg.solve(a.toarray(), r), rtol=1e-12)
+        assert_allclose(multigrid(a, additive=True)(r), m(r), rtol=1e-12)
         assert_allclose(m(r[:, None]), m(r)[:, None], atol=1e-12)
         with self.assertRaises(TypeError):
             m(r[None, :])

@@ -9,6 +9,7 @@ from nhp.fem import rigid_body_modes
 from nhp.tools.Results import write_csv
 from research.sparse_solvers.m3e import guenda_coefficients, manufactured, matrix
 from research.sparse_solvers.run import bench, record
+from research.sparse_solvers.solvers import elasticity_methods
 
 
 def _dofs(nodes):
@@ -111,13 +112,15 @@ def main():
     mode.add_argument("--full-graph", action="store_true", help="Symbolic counts only. No solve")
     mode.add_argument("--radius", type=int, nargs="+", help="Whole graph shells, no shifts")
     parser.add_argument("--seeds", type=int, nargs="+", help="Zero-based node IDs")
+    parser.add_argument("--device", choices=("cpu", "cuda"), default="cpu")
+    parser.add_argument("--additive", action="store_true", help="Compare additive fine levels")
     parser.add_argument("--max-nodes", type=int, default=50000)
     parser.add_argument("--repeat", type=int, default=3)
     parser.add_argument("--maxiter", type=int, default=256)
     parser.add_argument("--rtol", type=float, default=1e-8)
     args = parser.parse_args()
-    if args.full_graph and args.seeds:
-        parser.error("--seeds selects local problems only")
+    if args.full_graph and (args.seeds or args.additive or args.device != "cpu"):
+        parser.error("--seeds, --additive and CUDA select local problems only")
     if (
         min(args.repeat, args.maxiter, args.max_nodes, *(args.radius or [])) < 1
         or not 0 < args.rtol < 1
@@ -133,7 +136,7 @@ def main():
             return
 
         coefficients = guenda_coefficients()
-        methods = ["CPU-Nodal", "CPU-V", "CPU-Elastic3", "CPU-Elastic6"]
+        methods = elasticity_methods(args.device, args.additive)
         rows = []
         for seed in args.seeds or [len(coefficients) // 2]:
             for radius in args.radius:
