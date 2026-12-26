@@ -81,6 +81,18 @@ class MaxStandTests(unittest.TestCase):
         self.assertGreater(short["sensor_error_k"], 0)
         self.assertGreater(short["flux_error_w_m2"], 0)
 
+    def test_checked_method_rejects_small_raw_but_large_scaled_residual(self):
+        parts = []
+        for n in (10, 30, 6, 23):
+            lhs = sparse.csr_matrix([[1e12, 1e3], [1e3, 1.0]])
+            c = sparse.csr_matrix(np.tile([1.0, 0.0], (n, 1)))
+            parts.append(stand._Part(lhs, sparse.eye(2), c.T.tocsr(), c))
+        with patch.object(stand, "_parts", return_value=parts):
+            row = next(stand.bench(["CPU-Checked"], steps=1, repeat=1, maxiter=1))
+        self.assertLess(row["residual"], row["rtol"])
+        self.assertGreater(row["scaled_residual"], row["rtol"])
+        self.assertFalse(row["passed"])
+
     @unittest.skipUnless(
         all((stand.FOLDER / name).is_file() for name in stand.FILES), "Optional MAX stand data"
     )

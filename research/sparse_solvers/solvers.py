@@ -6,9 +6,11 @@ from time import perf_counter
 import numpy as np
 from scipy.sparse import linalg
 
-from nhp.fem import _cudss, _pardiso
+from nhp.fem import PCG, _cudss, _pardiso
 from research.sparse_solvers.graph import graph_solver
 from research.sparse_solvers.threaded import threaded
+
+CHECKED = {"CPU-V", "GPU-V", "CPU-Checked", "GPU-Checked"}
 
 
 def _cg(a, method):
@@ -72,6 +74,18 @@ def backend(a, width, method):
     elif method == "GPU-Graph":
         with graph_solver(a) as solve:
             yield solve, False
+    elif method in CHECKED:
+        solver = PCG(
+            a,
+            preconditioner="amg" if method.endswith("-V") else "jacobi",
+            cuda=method.startswith("GPU-"),
+        )
+
+        def column(b, rtol, maxiter):
+            result = solver.solve(b, rtol=rtol, maxiter=maxiter)
+            return result.x, result.steps
+
+        yield column, False
     elif method.startswith("Torch-J-"):
         with threaded(a, threads=int(method.split("-")[2])) as solve:
             yield solve, False
@@ -143,5 +157,7 @@ def measure(system, method, trial, *, maxiter=1500, rtol=1e-8):
         solve_ms=(done - ready) * 1e3,
         total_ms=(stop - start) * 1e3,
         **err,
-        passed=bool(err["residual"] <= rtol),
+        passed=bool(
+            err["residual"] <= rtol and (method not in CHECKED or err["scaled_residual"] <= rtol)
+        ),
     )

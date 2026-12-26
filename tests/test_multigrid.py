@@ -1,0 +1,85 @@
+"""固定 V 循环 / Test the preconditioner separately from any custom PCG."""
+
+import unittest
+from importlib.util import find_spec
+from unittest.mock import patch
+
+import numpy as np
+from numpy.testing import assert_allclose, assert_array_equal
+from scipy import sparse
+from scipy.sparse.linalg import LinearOperator, cg
+
+from nhp.fem.multigrid import multigrid
+
+
+def poisson(side):
+    t = sparse.diags([-1.0, 2.0, -1.0], [-1, 0, 1], shape=(side, side))
+    return sparse.kronsum(t, t, format="csr")
+
+
+@unittest.skipUnless(find_spec("pyamg"), "Optional PyAMG")
+class MultigridTests(unittest.TestCase):
+    def test_exact_small_system_and_invalid_inputs(self):
+        a = poisson(4)
+        m = multigrid(a)
+        r = np.arange(16, dtype=float)
+        assert_allclose(m(r), np.linalg.solve(a.toarray(), r), rtol=1e-12)
+        with self.assertRaises(TypeError):
+            m(r[:, None])
+        with self.assertRaises(ValueError):
+            multigrid(a, candidates=np.ones((15, 2)))
+        with self.assertRaises(ValueError):
+            multigrid(sparse.triu(a, format="csr"))
+        with self.assertRaises(ValueError):
+            multigrid(-a)
+
+    def test_fixed_symmetric_positive_operator(self):
+        a = poisson(12)
+        n = a.shape[0]
+        b = np.column_stack((np.ones(n), np.linspace(-1, 1, n)))
+        r = np.random.default_rng(4).normal(size=n)
+        with patch("numpy.random.rand", side_effect=AssertionError("random spectral estimate")):
+            m = multigrid(a, candidates=b)
+            assert_array_equal(m(r), multigrid(a, candidates=b)(r))
+        # 逐列还原小算子的矩阵 / Check all directions, not just one quadratic form.
+        dense = np.column_stack([m(e) for e in np.eye(n)])
+        assert_allclose(dense, dense.T, atol=1e-13, rtol=0)
+        assert_allclose(dense @ r, m(r), atol=1e-13, rtol=0)
+        self.assertGreater(np.linalg.eigvalsh(dense)[0], 0)
+
+    def test_locally_absent_modes(self):
+        a = sparse.kron(poisson(12), np.eye(2), format="csr")
+        modes = np.tile(np.eye(2), (144, 1))
+        m = multigrid(a, candidates=modes)
+        x = m(modes[:, 0])
+        self.assertGreater(modes[:, 0] @ x, 0)
+        assert_array_equal(x[1::2], 0)
+
+    def test_multilevel_convergence(self):
+        a = poisson(32)
+        b = np.random.default_rng(43).normal(size=a.shape[0])
+
+        def steps(preconditioner):
+            history = []
+            x, status = cg(a, b, M=preconditioner, rtol=1e-10, callback=lambda _: history.append(1))
+            self.assertEqual(status, 0)
+            self.assertLess(np.linalg.norm(b - a @ x) / np.linalg.norm(b), 1.1e-10)
+            return len(history)
+
+        m = LinearOperator(a.shape, matvec=multigrid(a), dtype=float)
+        self.assertLess(steps(m), steps(None) // 2)
+
+    @unittest.skipUnless(find_spec("cupy"), "Optional CuPy")
+    def test_device_cycle_matches_cpu(self):
+        import cupy as cp
+
+        if not cp.is_available():
+            self.skipTest("No CUDA device")
+        a = poisson(32)
+        r = np.random.default_rng(9).normal(size=a.shape[0])
+        apply = multigrid(a, cuda=True)
+        with self.assertRaises(TypeError):
+            apply(r)
+        result = apply(cp.asarray(r))
+        self.assertIsInstance(result, cp.ndarray)
+        assert_allclose(result.get(), multigrid(a)(r), rtol=1e-11, atol=1e-12)

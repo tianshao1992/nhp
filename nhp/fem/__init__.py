@@ -5,11 +5,14 @@ from .abaqus import read_abaqus
 from .ansys import read_ansys
 from .assembly import assemble_h8, assemble_t4
 from .matrices import FEMatrices
+from .pcg import PCG, PCGResult, rigid_body_modes
 from .ports import PortUpdate
 from .reduction import craig_bampton
 
 __all__ = [
     "FEMatrices",
+    "PCG",
+    "PCGResult",
     "PortUpdate",
     "assemble_h8",
     "assemble_t4",
@@ -17,4 +20,5 @@ __all__ = [
     "pardiso_sequence",
     "read_abaqus",
     "read_ansys",
+    "rigid_body_modes",
 ]

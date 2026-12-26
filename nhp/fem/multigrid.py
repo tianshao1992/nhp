@@ -1,0 +1,109 @@
+"""平滑聚合预条件器 / Fixed symmetric V-cycle for real SPD systems."""
+
+import numpy as np
+from scipy import sparse
+from scipy.linalg import solve_triangular
+
+_COARSE = 96
+
+
+def _hierarchy(a, candidates):
+    from pyamg import smoothed_aggregation_solver
+
+    if not sparse.issparse(a) or a.format != "csr" or a.dtype.kind not in "fiu":
+        raise TypeError("Expected a real SciPy CSR matrix")
+    n = a.shape[0]
+    a = sparse.csr_array(a, dtype=float, copy=True)
+    a.sum_duplicates()
+    a.eliminate_zeros()
+    if not n or a.shape != (n, n) or not np.isfinite(a.data).all():
+        raise ValueError("Expected a finite nonempty square matrix")
+    if np.any(a.diagonal() <= 0) or (a - a.T).nnz:
+        raise ValueError("Expected symmetric stiffness with positive diagonal")
+
+    width = 1
+    if candidates is not None:
+        b = np.asarray(candidates)
+        if b.ndim == 1:
+            b = b[:, None]
+        if b.ndim != 2 or b.shape[0] != n or not 1 <= b.shape[1] <= min(n, _COARSE):
+            raise ValueError("Expected near-nullspace columns of shape (n, k)")
+        if b.dtype.kind not in "fiu" or not np.isfinite(b).all():
+            raise ValueError("Expected finite real near-nullspace candidates")
+        candidates, width = b.astype(float), b.shape[1]
+
+    # 局部行和避免随机谱估计 / PyAMG counts coarse blocks, not scalar unknowns.
+    return smoothed_aggregation_solver(
+        a,
+        B=candidates,
+        symmetry="symmetric",
+        smooth=("jacobi", {"weighting": "local"}),
+        presmoother=None,
+        postsmoother=None,
+        max_coarse=_COARSE // width,
+        max_levels=20,
+    ).levels
+
+
+def _coarse_factor(a):
+    """L⁻¹ for the small coarse solve A = L Lᵀ. 仅末层转稠密。"""
+    n = a.shape[0]
+    if n > _COARSE:
+        raise ValueError("Aggregation stalled before reaching a small coarse grid")
+    dense = a.toarray()
+    # Locally absent candidate columns have zero prolongation and zero RHS.
+    absent = dense.diagonal() == 0
+    dense[absent, absent] = 1
+    lower = np.linalg.cholesky(0.5 * (dense + dense.T))
+    return solve_triangular(lower, np.eye(n), lower=True)
+
+
+def multigrid(a, *, candidates=None, cuda=False, _fine=None):
+    """Return M(r) for 1-D float64 NumPy or CuPy residuals on the chosen device.
+
+    调用方保证 A 实对称正定，先消除自由刚体模态。可提供近零空间列 B。
+    PyAMG builds P and PᵀAP once on CPU. All V-cycle operations stay on one
+    device. For W = (4/3) diag(|A| 1)⁻¹, ρ(WA) ≤ ‖WA‖∞ ≤ 4/3 < 2.
+    The paired smoothing contribution 2W − WAW is positive definite.
+    """
+    if cuda:
+        import cupy as xp
+        from cupyx.scipy.sparse import csr_matrix
+    else:
+        xp, csr_matrix = np, sparse.csr_matrix
+
+    hierarchy = _hierarchy(a, candidates)
+    n = a.shape[0]
+    inverse = xp.asarray(_coarse_factor(hierarchy[-1].A))
+    levels = []
+    for i, level in enumerate(hierarchy[:-1]):
+        matrix = sparse.csr_matrix(level.A)
+        if i:
+            matrix = 0.5 * (matrix + matrix.T)  # Galerkin roundoff
+        matrix.sort_indices()
+        p = sparse.csr_matrix(level.P)
+        p.eliminate_zeros()
+        p.sort_indices()
+        row_sum = np.asarray(abs(matrix).sum(axis=1)).ravel()
+        w = np.divide(4 / 3, row_sum, out=np.zeros_like(row_sum), where=row_sum > 0)
+        # Reuse PCG's fine CSR, the largest matrix on the device.
+        operator = _fine if i == 0 and _fine is not None else csr_matrix(matrix)
+        levels.append((operator, csr_matrix(p), csr_matrix(p.T.tocsr()), xp.asarray(w)))
+
+    def apply(r):
+        if not isinstance(r, xp.ndarray) or r.shape != (n,) or r.dtype != np.float64:
+            raise TypeError("Expected a float64 residual vector on the configured backend")
+        saved = []
+        for matrix, _, restrict, w in levels:
+            x = w * r
+            defect = r - matrix @ x
+            saved.append((x, defect))
+            r = restrict @ defect
+        correction = inverse.T @ (inverse @ r)
+        for matrix, p, _, w in reversed(levels):
+            x, defect = saved.pop()
+            error = p @ correction
+            correction = x + error + w * (defect - matrix @ error)
+        return correction
+
+    return apply

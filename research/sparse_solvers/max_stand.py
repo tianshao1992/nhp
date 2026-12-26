@@ -3,7 +3,7 @@
 CRC/TR 96 (TU Dresden), Model of a machine tool stand, v1.0, CC BY 4.0.
 https://doi.org/10.5281/zenodo.10039696
 
-Run download() once. The unmodified matrices stay in ignored results/.
+Run download() once. The unmodified matrices stay in the local input cache.
 RUNME.m, MAX_stand_input.m and MAX_constants.m specify the equations below.
 The state is a temperature rise from 20 °C. These are simulated port averages.
 """
@@ -24,7 +24,7 @@ from scipy.sparse.linalg import splu
 from nhp.tools.Results import write_csv
 from research.sparse_solvers.industrial_data import FOLDER
 from research.sparse_solvers.run import record
-from research.sparse_solvers.solvers import backend
+from research.sparse_solvers.solvers import CHECKED, backend
 
 URL = "https://zenodo.org/api/records/10039696/files"
 FILES = {
@@ -133,6 +133,8 @@ def _advance(parts, steps, method, rtol, maxiter, stats):
                 solvers.append((lu.solve, True))
             else:
                 solvers.append(stack.enter_context(backend(p.lhs, 1, method)))
+        scales = [1 / np.sqrt(p.lhs.diagonal()) for p in parts] if method in CHECKED else []
+        stats["scaled_residual"] = 0.0 if scales else None
         stats["setup_ms"] = 1000 * (perf_counter() - start)
         elapsed = 0.0
         iterations = capped = 0
@@ -152,7 +154,14 @@ def _advance(parts, steps, method, rtol, maxiter, stats):
                     iterations += it
                     capped += int(it == maxiter)
                 elapsed += perf_counter() - before
-                r = np.linalg.norm(b - p.lhs @ x[i]) / np.linalg.norm(b)
+                defect = b - p.lhs @ x[i]
+                r = np.linalg.norm(defect) / np.linalg.norm(b)
+                if scales:
+                    s = scales[i]
+                    scaled = np.linalg.norm(s * defect) / np.linalg.norm(s * b)
+                    if not np.isfinite(scaled):
+                        raise ArithmeticError(f"Invalid scaled residual at step {step}, SA{i + 1}")
+                    stats["scaled_residual"] = max(stats["scaled_residual"], scaled)
                 if not np.isfinite(r):
                     raise ArithmeticError(f"Nonfinite residual at step {step}, SA{i + 1}")
                 residual.append(r)
@@ -221,7 +230,9 @@ def bench(methods, steps=360, repeat=3, *, rtol=1e-8, maxiter=1500, output=None)
             yield dict(
                 **stats,
                 residual=residual,
-                passed=bool(residual <= rtol),
+                passed=bool(
+                    residual <= rtol and (method not in CHECKED or stats["scaled_residual"] <= rtol)
+                ),
                 sensor_error_k=np.max(np.abs(outputs - ref_outputs)),
                 flux_error_w_m2=np.max(np.abs(inputs - ref_inputs)),
                 **_air(result[-1][2]),
