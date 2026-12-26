@@ -12,6 +12,34 @@ from nhp.local import solve_lm
 
 
 class DiscoveryTests(unittest.TestCase):
+    def test_lm_polish_compensates_a_lost_increment_with_a_smaller_coordinate(self):
+        def f(x):
+            return np.array([1e12 * ((x[0] - 1) + x[1] - 1e-17), x[1]])
+
+        def jac(x):
+            return np.array([[1e12, 1e12], [0.0, 1.0]])
+
+        # Adding 1e−17 to 1 rounds back to 1. The second coordinate can carry it.
+        with self.assertRaises(SolverError):
+            solve_lm(f, jac, [1.0, 0.0])
+        with self.assertRaises(SolverError):
+            solve_lm(f, jac, [1.0, 0.0], max_nfev=2, polish=True)
+        x = solve_lm(f, jac, [1.0, 0.0], polish=True)
+        self.assertLess(np.linalg.norm(f(x), np.inf), 1e-15)
+        self.assertEqual(x[0], 1.0)
+        self.assertGreater(x[1], 0.0)
+
+    def test_lm_polish_requires_actual_decrease_and_checks_the_original_tolerance(self):
+        def jac(x):
+            return np.array([[1e12, 1e12], [0.0, 1.0]])
+
+        # An inconsistent tangent predicts improvement, but the residual never decreases.
+        with self.assertRaises(SolverError) as caught:
+            solve_lm(lambda x: np.array([-1e-5, 0.0]), jac, [1.0, 0.0], polish=True)
+        self.assertEqual(caught.exception.info.residual_norm, 1e-5)
+        with self.assertRaises(SolverError):
+            solve_lm(lambda x: x**2 + 1, lambda x: np.diag(2 * x), [0.0], polish=True)
+
     def test_lm_rejects_stationary_nonroot(self):
         with self.assertRaises(SolverError) as caught:
             solve_lm(lambda x: x**2 + 1, lambda x: np.diag(2 * x), [0.0])

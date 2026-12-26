@@ -87,6 +87,7 @@ def solve_receptance(
     seed_order=None,
     max_err=1e-10,
     reuse_state=False,
+    polish=False,
     timing_hook=None,
 ):
     """Solve d + G F(d) = g. Return displacement and force in the same port order.
@@ -99,6 +100,7 @@ def solve_receptance(
     仅初值截断高阶激励。最终求解仍使用全部阶次，不能同时指定 initial。
     reuse_state requires a fixed deterministic force law during this call.
     仅在连续两次请求的系数完全一致时复用本轮的力投影和微分图。
+    polish optionally corrects a failed LM small-step exit without relaxing max_err.
     """
     from ..local import solve_lm
 
@@ -127,11 +129,12 @@ def solve_receptance(
             replace(config, harmonics=seed_order),
             max_err=max_err,
             reuse_state=reuse_state,
+            polish=polish,
             timing_hook=timing_hook,
         )
 
     eq = _PortEquation(G, g, force, config, reuse_state, timing_hook)
-    x = solve_lm(eq.residual, eq.jacobian, _pairs(seed), max_err=max_err)
+    x = solve_lm(eq.residual, eq.jacobian, _pairs(seed), max_err=max_err, polish=polish)
     x[eq.n : 2 * eq.n] = 0.0  # sin(0θ) is a dummy slot, even under LM roundoff.
     return eq.phasor(x), eq.phasor(eq.reaction(x))
 

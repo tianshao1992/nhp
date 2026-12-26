@@ -151,6 +151,7 @@ class ContactHarmonics:
         rtol=1e-8,
         port_atol=None,
         reuse_state=False,
+        polish=False,
         timing_hook=None,
     ):
         """Solve one frequency. b = amplitudes has shape (H+1,m) with real DC.
@@ -161,6 +162,7 @@ class ContactHarmonics:
         Set port_atol to keep d independently and require max |Vᵀx − d| ≤ port_atol
         in displacement units. Recheck d + GF(d) − g and balance with F(d).
         In this mode field_residual is diagnostic and can exceed rtol.
+        polish allows local correction if LM stops on a small step above max_err.
         seed_order optionally initializes from a lower-order port solution at the
         same frequency and preload. It reuses the current response columns.
         reuse_state applies only to identical port states inside this single
@@ -183,6 +185,7 @@ class ContactHarmonics:
                 seed_order=seed_order,
                 max_err=max_err,
                 reuse_state=reuse_state,
+                polish=polish,
                 timing_hook=timing_hook,
             )
         with measure(timing_hook, "contact.recover"):

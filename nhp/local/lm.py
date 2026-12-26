@@ -9,7 +9,29 @@ from ..timing import timed
 from .newton import SolveInfo, SolverError, _Solver
 
 
-def _correct(residual, jacobian, initial, max_err, max_nfev, scale):
+def _rounded_newton(x, f, jac):
+    """Compensate the rounded Newton update using columns of the same tangent."""
+    trial = x + np.linalg.solve(jac, -f)
+    # The computed increment may disappear when added to a large coefficient.
+    # 只用舍入后的实际增量估计缺陷。逐次选择使线性化残差平方降幅最大的单列。
+    defect = f + jac @ (trial - x)
+    square = np.sum(jac * jac, axis=0)
+    if not np.all((square > 0) & np.isfinite(square)):
+        return trial
+    for _ in range(min(len(x), 12)):
+        dot = defect @ jac
+        candidate = trial - dot / square
+        step = candidate - trial
+        change = step * (2 * dot + step * square)
+        j = change.argmin()
+        if not change[j] < 0:
+            break
+        trial[j] = candidate[j]
+        defect += step[j] * jac[:, j]
+    return trial
+
+
+def _correct(residual, jacobian, initial, max_err, max_nfev, scale, polish=False):
     if not isinstance(max_nfev, Integral) or isinstance(max_nfev, bool) or max_nfev < 1:
         raise ValueError("max_nfev must be a positive integer")
     if not 0 < max_err < np.inf:
@@ -22,20 +44,42 @@ def _correct(residual, jacobian, initial, max_err, max_nfev, scale):
         max_nfev=max_nfev,
     )
     # 驻点可以有非零残差。Check equilibrium even after a successful LM exit.
-    error = float(np.linalg.norm(result.fun, np.inf))
-    ok = error / scale <= max_err and np.isfinite(result.x).all()
+    x, f, calls = result.x, result.fun, result.nfev
+    error = float(np.linalg.norm(f, np.inf))
+    if polish and result.status in (3, 4) and f.size == x.size:
+        # Only retry a small-step exit. Re-evaluate the true nonlinear residual.
+        for _ in range(min(4, max_nfev - calls)):
+            if error / scale <= max_err:
+                break
+            try:
+                trial = _rounded_newton(x, f, jacobian(x))
+            except np.linalg.LinAlgError:
+                break
+            if not np.isfinite(trial).all() or np.array_equal(trial, x):
+                break
+            if np.linalg.norm(trial - x, np.inf) > 1e-6 * max(1.0, np.linalg.norm(x, np.inf)):
+                break
+            value = residual(trial)
+            calls += 1
+            norm = float(np.linalg.norm(value, np.inf))
+            if not norm < error:
+                break
+            x, f, error = trial, value, norm
+    ok = error / scale <= max_err and np.isfinite(x).all()
     message = "converged" if ok else f"LM residual {error / scale:.3g} exceeds {max_err:.3g}"
-    info = SolveInfo(bool(ok), result.nfev, error, error / scale, 0.0, None, 1, message)
-    return result.x, info
+    info = SolveInfo(bool(ok), calls, error, error / scale, 0.0, None, 1, message)
+    return x, info
 
 
-def solve_lm(residual, jacobian, initial, *, max_err=1e-8, max_nfev=150):
+def solve_lm(residual, jacobian, initial, *, max_err=1e-8, max_nfev=150, polish=False):
     """求解 NumPy 方程 / Accept only ‖R(x)‖∞ ≤ max_err (absolute units).
 
     The residual can have more equations than unknowns. A stationary least-squares
     point that fails the residual test raises SolverError.
+    For square equations, polish retries a rejected small-step exit with up to
+    four local corrections inside the remaining residual-evaluation budget.
     """
-    x, info = _correct(residual, jacobian, initial, max_err, max_nfev, 1.0)
+    x, info = _correct(residual, jacobian, initial, max_err, max_nfev, 1.0, polish)
     if not info.converged:
         raise SolverError(info)
     return x
