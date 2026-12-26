@@ -1,6 +1,7 @@
 """One enriched port step, independent identities and event-contact comparisons."""
 
 import unittest
+from unittest.mock import patch
 
 import numpy as np
 from numpy.testing import assert_allclose, assert_array_equal
@@ -12,6 +13,7 @@ from nhp.forces import Cubic, Friction
 from nhp.harmonic import predict_receptance
 from nhp.timing import Timings
 from research.sparse_solvers.contact_harmonics import chain
+from research.sparse_solvers.contact_prediction import study
 
 
 class PortPredictionTests(unittest.TestCase):
@@ -120,3 +122,38 @@ class PortPredictionTests(unittest.TestCase):
             self.assertLess(pred.initial_error, 1e-12)
             self.assertLess(pred.newton_error, 1e-12)
             self.assertLess(abs(contact_cycle(law, pred.newton).loss), 1e-12)
+
+    def test_highest_reference_failure_never_promotes_an_alternate_start(self):
+        args = dict(
+            nodes=4, orders=[3, 4, 7], frequencies=[0.7], preloads=[0.5], compare_starts=True
+        )
+        original = ContactHarmonics.solve
+
+        def reject_padded(solver, w, b, *a, **kwargs):
+            if len(b) == 8 and not kwargs["initial"][4:].any():
+                raise ArithmeticError("missed requested reference")
+            return original(solver, w, b, *a, **kwargs)
+
+        with patch.object(ContactHarmonics, "solve", reject_padded):
+            rows = list(study(**args))
+        self.assertEqual([r["probe_factors"] for r in rows], [1, 3])
+        self.assertEqual(rows[0]["solved_factors"], 0)
+        self.assertEqual(rows[1]["solved_error"], "missed requested reference")
+        self.assertTrue(rows[1]["warm_ok"])
+        self.assertNotIn("start_distance", rows[1])
+        self.assertTrue(all(not r["reference_ok"] and "reference_loss" not in r for r in rows))
+
+    def test_prediction_failure_does_not_prevent_independent_correction(self):
+        args = dict(nodes=4, orders=[3, 7], frequencies=[0.7], preloads=[0.5])
+        with patch.object(ContactHarmonics, "predict", side_effect=ArithmeticError("probe")):
+            (row,) = study(**args)
+        self.assertEqual(row["prediction_error"], "probe")
+        self.assertTrue(row["solved_ok"] and row["reference_ok"])
+        self.assertNotIn("newton_distance", row)
+        with patch.object(ContactHarmonics, "solve", side_effect=ArithmeticError("no root")):
+            (row,) = study(**args)
+        self.assertFalse(row["low_ok"] or row["reference_ok"])
+        self.assertNotIn("probe_ms", row)
+        for orders in ([3], [3, 3], [3, 1], [0, 2]):
+            with self.assertRaises(ValueError):
+                list(study(**(args | dict(orders=orders))))
