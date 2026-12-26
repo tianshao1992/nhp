@@ -66,6 +66,8 @@ $V$ 的物理行序与原矩阵相同，前几列按 `boundary` 的输入顺序�
 - 内部 $M_{ii},K_{ii}$ 应实对称正定。代码检查对称性、所求特征值和残差，无法据此证明整个矩阵正定。
 - 多求一阶来检查截断处的间隔。当相邻特征值的相对间隔不超过 $10^{-8}$ 时会报错，应调整 `modes` 以保留整组模态。完整重根内的振型可以旋转，复核时比较物理测点响应。
 - 默认使用 CPU SuperLU。CUDA 13 环境可安装 `python -m pip install -e ".[cuda]"` 并传入 `cuda=True`，将稀疏逆作用交给 cuDSS。ARPACK 迭代、矩阵投影仍用 CPU。GPU 装配与 GPU 求解可独立选择。
+- 已安装 Intel oneMKL 时，将环境变量 `MKL_RT` 设为 LP64 运行库的绝对路径，调用 `craig_bampton(fe, boundary, modes, enrich=True, pardiso_threads=8)` 可在 CPU 上使用 [PARDISO](../nhp/fem/_pardiso.py)。线程数为局部请求，不能与 `cuda=True` 同用。Windows 下应确保 PyTorch 与 oneMKL 共享同一 Intel OpenMP 运行库。检测到重复运行库时应检查安装目录，避免强行放宽加载限制。
+- 此接口处理双精度实对称正定的内部刚度块，使用 32 位索引。它不能用来分解跨越共振后的不定动刚度、一般复数行波块或非对称摩擦切线。检查计算模式时见[叶盘与矩阵类型](rotor_fem.md)。
 - 每次调用仅分解一次 $K_{ii}$。静力与惯性修正批量回代，ARPACK 每次只取一列。[cuDSS 后端](../nhp/fem/_cudss.py)在同一 CUDA 流上复用这块显存，返回独立的主机数组。分解和求解均检查 cuDSS 状态，退出时释放句柄。改变刚度、约束或界面后须重新分解。
 
 ## 从已有矩阵开始

@@ -8,8 +8,14 @@ import numpy as np
 from scipy.sparse.linalg import LinearOperator, eigsh, splu
 
 
-def _factor(k, width, cuda):
-    """分解一次，两个后端共用下游算法。Same solve(b) for blocks and ARPACK vectors."""
+def _factor(k, width, cuda, pardiso_threads):
+    """复用一次分解 / Same solve(b) for blocks and ARPACK vectors."""
+    if pardiso_threads is not None:
+        if cuda:
+            raise ValueError("Choose either cuda or pardiso_threads")
+        from ._pardiso import factor
+
+        return factor(k, pardiso_threads)
     if cuda:
         from ._cudss import factor
 
@@ -54,13 +60,14 @@ def _fixed_modes(k, m, solve, count):
     return lam[:count], phi[:, :count]
 
 
-def craig_bampton(fe, boundary, modes, *, cuda=False, enrich=False):
+def craig_bampton(fe, boundary, modes, *, cuda=False, enrich=False, pardiso_threads=None):
     """x = V [u_b, eta]. First columns follow the supplied boundary order.
 
     Kii Ψ = −Kib, Kii Φ = Mii Φ Λ. With enrich=True append the independent
     part of R solving Kii R = Mib + Mii Ψ. Return V, fixed-interface Hz and diagnostics.
     假设已消除约束和刚体模态。Kii, Mii must be real symmetric positive definite.
-    cuda=True uses cuDSS inverse actions with ARPACK still iterating on the CPU.
+    默认 SuperLU。Select cuDSS with cuda=True or oneMKL PARDISO with a positive
+    pardiso_threads count and MKL_RT pointing to the LP64 runtime. ARPACK stays on CPU.
     """
     b = np.asarray(boundary)
     n = fe.K.shape[0]
@@ -89,7 +96,7 @@ def craig_bampton(fe, boundary, modes, *, cuda=False, enrich=False):
         return np.asfortranarray(fe.M[i][:, b].toarray() + m @ psi)
 
     start = perf_counter()
-    with _factor(k, len(b), cuda) as solve:
+    with _factor(k, len(b), cuda, pardiso_threads) as solve:
         psi = solve(rhs)
         if enrich:
             correction_rhs = inertia(psi)
