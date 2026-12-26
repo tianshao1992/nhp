@@ -7,6 +7,8 @@ import numpy as np
 from scipy.linalg import norm, solve_triangular
 from scipy.sparse import csr_matrix, issparse
 
+from .residual import _checked_residual
+
 
 @dataclass(frozen=True)
 class PCGResult:
@@ -215,7 +217,7 @@ class PCG:
             x += delta if xp is np else delta.get()
         steps = restarts = 0
         while True:
-            residual = b - self.host @ x
+            residual = _checked_residual(self.host, x, b, self.scale, rtol * nb, scaled_rtol * ns)
             raw, scaled = norm(residual) / nb, norm(self.scale * residual) / ns
             if not np.isfinite([raw, scaled]).all():
                 raise ArithmeticError("Non-finite true residual")
@@ -223,7 +225,15 @@ class PCG:
             if passed or steps == maxiter:
                 return PCGResult(x, steps, float(raw), float(scaled), restarts, bool(passed))
             restarts += int(steps > 0)
-            r, u = xp.asarray(residual), xp.asarray(x)
+            # Accumulate a correction from zero. Adding tiny Krylov increments
+            # directly to a large old iterate can round each increment away.
+            r = xp.asarray(residual)
+            from_zero = steps == 0 and x0 is None and self.t is None
+            u = xp.asarray(x) if from_zero else xp.zeros_like(r)
+            target, scaled_target = rtol * nb, scaled_rtol * ns
+            if restarts:
+                target = min(target, 0.1 * norm(residual))
+                scaled_target = min(scaled_target, 0.1 * norm(self.scale * residual))
             p = self._precondition(r)
             rho = r @ p
             while steps < maxiter:
@@ -238,7 +248,7 @@ class PCG:
                 size = float(xp.linalg.norm(r))
                 if callback is not None:
                     callback(steps, size / nb)
-                if size <= rtol * nb and float(xp.linalg.norm(self.weight * r)) <= scaled_rtol * ns:
+                if size <= target and float(xp.linalg.norm(self.weight * r)) <= scaled_target:
                     break
                 if steps == maxiter:
                     break
@@ -246,4 +256,11 @@ class PCG:
                 new = r @ z
                 p = z + (new / rho) * p
                 rho = new
-            x = u if xp is np else u.get()
+            update = u if xp is np else u.get()
+            if from_zero:
+                x = update
+                continue
+            updated = x + update
+            if restarts and np.array_equal(x, updated):
+                return PCGResult(x, steps, float(raw), float(scaled), restarts, False)
+            x = updated

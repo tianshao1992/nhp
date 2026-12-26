@@ -10,6 +10,7 @@ from scipy.sparse.csgraph import dijkstra
 from scipy.sparse.linalg import LinearOperator, SuperLU, cg, splu
 
 from .pcg import _coarse
+from .residual import _checked_residual
 
 _BATCH = 24
 
@@ -349,6 +350,7 @@ class SchurPCG:
         op = self.operator
         pre = LinearOperator(op.shape, matvec=self._precondition, dtype=float)
         residual = b
+        raw = scaled = 1.0
         while True:
             # Condense the true residual, solve S du = f, then recover all interiors.
             f = residual[g]
@@ -357,16 +359,25 @@ class SchurPCG:
                     f[part.trace] -= part.coupling.T @ part.factor.solve(residual[part.interior])
             start = None if self._t is None else self._t @ self._coefficients(self._t.T @ f)
             previous = steps
+            target = min(atol, 0.1 * norm(f)) if restarts else atol
             du, info = cg(
-                op, f, x0=start, M=pre, atol=atol, rtol=0, maxiter=maxiter - steps, callback=count
+                op, f, x0=start, M=pre, atol=target, rtol=0, maxiter=maxiter - steps, callback=count
             )
             if info < 0:
                 raise ArithmeticError(f"Schur PCG breakdown {info}")
-            x[g] += du
+            updated = x[g] + du
+            unchanged = restarts > 0 and np.array_equal(updated, x[g])
+            x[g] = updated
             for part in self.domains:
                 i = part.interior
-                x[i] += part.factor.solve(residual[i] - part.coupling @ du[part.trace])
-            residual = b - self.host @ x
+                updated = x[i] + part.factor.solve(residual[i] - part.coupling @ du[part.trace])
+                unchanged = unchanged and np.array_equal(updated, x[i])
+                x[i] = updated
+            del updated
+            if unchanged:
+                # Same stored displacement, same failed equilibrium check.
+                return x, steps, raw, scaled, restarts
+            residual = _checked_residual(self.host, x, b, self.scale, rtol * nb, rtol * ns)
             raw, scaled = norm(residual) / nb, norm(self.scale * residual) / ns
             if not np.isfinite([raw, scaled]).all():
                 raise ArithmeticError("Non-finite true residual")

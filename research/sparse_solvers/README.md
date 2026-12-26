@@ -36,6 +36,19 @@ python -m research.sparse_solvers.reservoir_schur --seeds 0 --radius 8 --parts 2
 
 `cache_kib` 为请求的 KiB，`cached_bytes` 为已选块的常驻字节数，`cached_domains` 为已选子域数。`trace_columns` 和 `cached_columns` 按子域分别累加，相邻子域共用的界面会重复计数。单次界面作用时间见 `action_us`。用 `total_ms` 或含图分区的 `cold_ms` 评估实际收益，并核对原方程残差及独立观测量。只比较算子时间会漏掉建立成本。全域对照方法不会随预算重复。
 
+## 大刚度时，位移很准为何内力还会错？
+
+[弹簧链](spring_balance.py)有 129 个自由度、8 个内部子域和 7 个界面点。每个节点用单位弹簧接地，相邻节点用刚度 $k$ 相连。设 $(Dx)_i=x_{i+1}-x_i$，$A=I+kD^TD$。均匀力取 $q=0$，混合力取固定种子 42 的正态向量。用 $x_*=\mathbf1+q/k$ 和 $b=x_*+D^TDq$ 制造载荷，避免先从舍入后的位移重建伸长。
+
+~~~bash
+python -m research.sparse_solvers.spring_balance --maxiter 512
+python -m research.sparse_solvers.spring_balance --powers 14 --maxiter 1500
+~~~
+
+对比对称模式 SuperLU、复用因子至多五次的补偿精化、Jacobi PCG、两种 Schur 和独立内力解。`balance.csv` 的 `csr`、`compensated`、`element` 分别用普通稀疏乘法、[补偿复核](../../docs/fem.md)和 $b-(x+D^T(kDx))$，各取原始与对角缩放两种相对残差的较大值。`passed` 要求后两项均达标。`displacement` 为相对参考位移差。保留所有未通过行，位移接近参考值时也要检查平衡。
+
+另令 $y=kDx$，左乘 $D$ 得 $(DD^T+I/k)y=Db$。开链的 $D$ 行满秩，可以累加 $y$ 得到零均值的 $z$，使 $Dz=y$。取 $x=\mathrm{mean}(b)\mathbf1+z/k$。单独存储 $y,z$ 后，`split_passed` 检验 $\|b-x-D^Ty\|/\|b\|$ 与 $\|Dz-y\|/\|y\|$，零内力时后者用绝对误差。这一判据只描述独立变量。把 $x$ 舍入后重新相减仍可能丢失内力。该对照依赖开链拓扑，含环、约束或非线性接触的结构需另建相容条件。
+
 ## 分区越来越多，界面粗空间要存多大？
 
 [H8 分区对照](schur.py)在每个截面取六个独立刚体方向，固定分区与三列端点力后，比较同一个子空间的两种表示。`Schur-RBM` 用稠密正交化基，`Schur-Sparse` 向 `SchurPCG` 传入稀疏矩阵。需显式选择后者，默认基准沿用原来的方法列表。

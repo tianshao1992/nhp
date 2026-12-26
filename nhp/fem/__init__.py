@@ -12,6 +12,7 @@ from .matrices import FEMatrices
 from .pcg import PCG, PCGResult, rigid_body_modes
 from .ports import PortUpdate
 from .reduction import craig_bampton
+from .residual import accurate_residual
 from .schur import SchurPCG, SchurResult, layer_partition
 from .separable import box_solve
 from .shifted import ShiftedKrylov, ShiftedResult
@@ -29,6 +30,7 @@ __all__ = [
     "SchurResult",
     "ShiftedKrylov",
     "ShiftedResult",
+    "accurate_residual",
     "assemble_h8",
     "assemble_t4",
     "block_pcg",

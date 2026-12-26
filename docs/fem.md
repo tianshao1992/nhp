@@ -176,6 +176,26 @@ $$
 
 每次准备退出都用原始矩阵重算 $r=b-Ax$，同时检查 $\|r\|/\|b\|$ 和 $\|D^{-1/2}r\|/\|D^{-1/2}b\|$，其中 $D=\mathrm{diag}(A)$。若递推值过早达标则从真实残差重启，`out.restarts` 记录次数。达到上限时须检查 `out.converged`。当 $e_i=(v_i^Tr)/\lambda_i$ 且 $\lambda_i$ 极小时，两项残差都可能掩盖显著位移误差。另核验传感器、接触相对位移和反力。
 
+### 大刚度下的平衡复核 / Cancellation in the equilibrium check
+
+当多个大内力抵消时，即使已经从原矩阵重算，普通浮点乘加也可能给出零残差。令 $\epsilon$ 为双精度机器精度，$D=\mathrm{diag}(A)$。`PCG`、`block_pcg` 和 `SchurPCG` 在主机验收时逐列检查
+
+$$
+\epsilon\|Dx\|_2\ge \tau\|b\|_2
+\quad\text{或}\quad
+\epsilon\|D^{1/2}x\|_2\ge \tau_s\|D^{-1/2}b\|_2.
+$$
+
+这里 $\tau,\tau_s$ 为原始和缩放残差的相对容差。触发任一条件时，用 [Dekker 乘积分拆](../nhp/fem/residual.py) 计算 $a_{ij}x_j=p_{ij}+\ell_{ij}$，逐行将 $-b_i$、乘积及低位一起交给 `math.fsum` 求和再取反。此指标基于对角项，不能给出严格的舍入误差上界。可显式复核任意实 CSR 矩阵和单列或多列解。
+
+~~~python
+from nhp.fem import accurate_residual
+
+r = accurate_residual(Kff.tocsr(), out.x, b)
+~~~
+
+补偿只作用于主机复核和缺陷校正。迭代内仍用普通稀疏乘法。重启时先独立求位移增量再加回，收紧内层目标。若重启后存储的位移完全不变且残差超限，返回未收敛。逐行补偿比 CSR 乘法慢，临时乘积按约 65,536 个非零元分批，单条宽行单独处理。适用双精度正常指数范围，须避免中间拆分溢出或低位下溢。已经在组装时丢失的系数、绝对位移中无法表示的微小伸长都不能靠重算恢复。参见[弹簧链的独立内力验收](../research/sparse_solvers/README.md)。
+
 ### 多右端与实体位移 / Two kinds of blocks
 
 一个节点按 $x,y,z$ 连续编号、每个节点保留三个方向时，`PCG(A, preconditioner="nodal3")` 使用节点块 Jacobi。取 $D_i=A[3i:3i+3,3i:3i+3]$，每步对三个分量一起施加 $D_i^{-1}$。它保留局部方向耦合，不能处理跨节点的长波软模态。删除部分方向约束后须重新检查编号。

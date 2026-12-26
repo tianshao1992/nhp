@@ -6,6 +6,7 @@ from numbers import Integral
 import numpy as np
 
 from .pcg import PCG
+from .residual import _checked_residual
 
 
 @dataclass(frozen=True)
@@ -75,18 +76,25 @@ def block_pcg(solver: PCG, b, *, rtol=1e-8, maxiter=1500):
     u = xp.zeros(b.shape) if t is None else t @ (t.T @ xp.asarray(rhs))
     del rhs
     steps = restarts = 0
+    unchanged = False
     while True:
         x = _host(u) * amp
-        true = (b - solver.host @ x) / amp
+        true = _checked_residual(solver.host, x, b, solver.scale, rtol * nb * amp, rtol * ns * amp)
+        true /= amp
         raw = np.linalg.norm(true, axis=0) / nb
         scaled = np.linalg.norm(weight * true, axis=0) / ns
         if not np.isfinite([raw, scaled]).all():
             raise ArithmeticError("Non-finite true residual")
         active = (raw > rtol) | (scaled > rtol)
-        if not active.any() or steps == maxiter:
+        if not active.any() or steps == maxiter or unchanged:
             return BlockPCGResult(x, steps, raw, scaled, restarts, not active.any())
 
         restarts += int(steps > 0)
+        if restarts:
+            # Accumulate the block correction before adding it to the previous iterate.
+            base, u = u, xp.zeros_like(u)
+            target = xp.asarray(np.minimum(rtol, 0.1 * raw) * nb)
+            scaled_target = xp.asarray(np.minimum(rtol, 0.1 * scaled) * ns)
         true *= active
         r = xp.asarray(true)
         p = solver._precondition(r)
@@ -106,3 +114,7 @@ def block_pcg(solver: PCG, b, *, rtol=1e-8, maxiter=1500):
             r *= moving
             z = solver._precondition(r)
             p = z - p @ (q.T @ z)
+        if restarts:
+            u += base
+            unchanged = bool(xp.array_equal(u, base))
+            del base
