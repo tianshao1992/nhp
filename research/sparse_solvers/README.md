@@ -305,6 +305,24 @@ $$
 
 该复核复用已算的残差和位移，不求额外伴随解。它在求解计时之外执行，使用普通双精度稀疏乘法，强相消时仍受舍入影响。测点与载荷不匹配时该列留空。校正不改变全场解、`output` 或 `passed`。任一列 PCG 复核拒绝时保留失败，普通重算与求解器的两种残差各取较大值。另行核对测点，不能用校正后的柔度替代位移验收。
 
+### 需要位移场时，如何挑选载荷列再求解？
+
+[同位端口试验](adjoint.py)用补偿残差 $R=F-AX$ 计算 $\eta_j=\|(X^TR)_{:j}\|_2/\|\widehat G_{:j}\|_2$。若所有列都达到双残差要求且估计有限，只对 $\eta_j$ 超过目标一半的列解 $A\Delta x_j=r_j$。增量相对容差为 $\min(0.01,0.1\,\mathrm{goal}/\eta_j)$。初值和校正共用一个预条件器及每列的总步数上限。默认最多校正两轮，每轮返回独立位移快照。适用于少数实静力端口。
+
+~~~python
+from nhp.fem import PCG
+from research.sparse_solvers.adjoint import collocated
+from research.sparse_solvers.elasticity import beam, rotate
+from research.sparse_solvers.solvers import errors
+
+case, B = rotate(*beam(16, 4, 3, False, foundation=1e5), 45)
+solver = PCG(case.a, preconditioner="elastic-block", candidates=B)
+for x, check in collocated(solver, case.b, goal=1e-6, maxiter=550):
+    print(check["steps"], check["balanced"], check["estimate"], errors(case, x)["output"])
+~~~
+
+这里的 `balanced` 只说明原方程的两种残差和各次内层迭代均通过。$\eta_j$ 看不到二次项，可能漏掉弱模态。若只有一列载荷，Galerkin 正交性甚至可能令 $X^TR$ 为零。详见[两自由度反例](../../tests/test_adjoint.py)。校正次数和分流阈值只供试验，必须另查参考解、测点或独立伴随。
+
 ### 同一气藏子块，界面越小越好吗？
 
 [分层分区实验](reservoir_schur.py)在上述固定边界邻域上比较两种出发点。`seed` 直接从选定节点分层，`peripheral` 先找到一个最远节点，再从那里重新分层。两种方法都选择最靠近累计节点数分位点的完整层，并给相邻内部区域各留至少一层。无权图中一条边只可能连接同层或相邻层，因而不会跳过完整界面。层宽不均时，内部节点数不一定均衡。

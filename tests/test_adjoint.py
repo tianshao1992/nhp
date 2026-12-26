@@ -8,11 +8,38 @@ from numpy.testing import assert_allclose, assert_array_equal
 from scipy import sparse
 
 from nhp.fem import PCG
-from research.sparse_solvers.adjoint import corrected, measure, solve_columns
+from research.sparse_solvers.adjoint import collocated, corrected, measure, solve_columns
 from research.sparse_solvers.schur import beam
 
 
 class AdjointTests(unittest.TestCase):
+    def test_refine_only_columns_with_visible_cross_responses(self):
+        a = sparse.csr_matrix([[1, 1e-7, 0], [1e-7, 1, 0], [0, 0, 1]])
+        solver, f = PCG(a), np.eye(3)
+        opts = dict(rtol=1e-6, goal=1e-9)
+        first, last = collocated(solver, f, **opts)
+        assert_array_equal(first[1]["steps"], [1, 1, 1])
+        assert_array_equal(last[1]["steps"], [2, 2, 1])
+        self.assertTrue(first[1]["balanced"] and last[1]["balanced"])
+        self.assertGreater(first[1]["estimate"][0], 1e-8)
+        self.assertLess(last[1]["estimate"].max(), 1e-9)
+        assert_allclose(first[0], f)
+        assert_allclose(last[0], np.linalg.inv(a.toarray()), atol=1e-13)
+        self.assertEqual(len(list(collocated(solver, f, maxiter=1, **opts))), 1)
+        (failed,) = collocated(solver, f, maxiter=1)
+        self.assertFalse(failed[1]["balanced"])
+        with self.assertRaises(ValueError):
+            list(collocated(solver, np.zeros_like(f)))
+
+    def test_small_estimate_cannot_exclude_an_unresolved_soft_mode(self):
+        a = sparse.csr_matrix([[1, 1 - 1e-12], [1 - 1e-12, 1]])
+        f = np.array([[1 + 1e-7], [1 - 1e-7]])
+        ((x, info),) = collocated(PCG(a), f, rtol=1e-6)
+        self.assertTrue(info["balanced"])
+        self.assertLess(info["estimate"][0], 1e-10)
+        truth = f.T @ np.linalg.solve(a.toarray(), f)
+        self.assertGreater(abs((f.T @ x / truth - 1).item()), 0.01)
+
     def test_both_residual_identities_with_inexact_columns(self):
         # Deliberately nonsymmetric solely to catch a missing transpose in the identity.
         a = sparse.csr_matrix([[3.0, -1, 0], [0, 1, 1], [1, 0, 4]])

@@ -6,7 +6,7 @@ from time import perf_counter
 import numpy as np
 from scipy.sparse import issparse
 
-from nhp.fem import PCG
+from nhp.fem import PCG, accurate_residual
 from nhp.tools.Results import write_csv
 from research.sparse_solvers.run import record
 from research.sparse_solvers.schur import beam
@@ -17,6 +17,61 @@ METHODS = {"V": "amg", "Elastic6": "elastic"}
 def corrected(a, b, c, x, z):
     """C x + Zᵀ(b − A x). 仅修正测点，原始位移场 x 保持不变。"""
     return c @ x + z.T @ (b - a @ x)
+
+
+def collocated(solver, loads, *, rtol=1e-8, goal=1e-6, maxiter=1500, corrections=2):
+    """Yield primal fields before and after selected corrections for C = Fᵀ.
+
+    Only for a few collocated real ports. XᵀR estimates the linear error term,
+    not the quadratic remainder. 必须独立核验测点，特别是遗漏弱模态时。
+    """
+    f = np.asarray(loads)
+    if f.ndim != 2 or not f.size or f.dtype.kind not in "fiu" or not np.all(f.any(axis=0)):
+        raise ValueError("Expected a dense panel of nonzero loads")
+    f = f.astype(float, copy=False)
+    if not 0 < goal < 1 or not isinstance(corrections, int) or corrections < 0:
+        raise ValueError("Expected 0 < goal < 1 and a nonnegative correction limit")
+    x = np.empty(f.shape)
+    steps = np.zeros(f.shape[1], dtype=int)
+    solved = True
+    for j, force in enumerate(f.T):
+        out = solver.solve(force, rtol=rtol, maxiter=maxiter)
+        x[:, j], steps[j] = out.x, out.steps
+        solved &= out.converged
+
+    def norm(y):
+        return np.linalg.norm(y, axis=0)
+
+    scale = solver.scale[:, None]
+    for sweep in range(corrections + 1):
+        r = accurate_residual(solver.host, x, f)
+        raw, scaled = norm(r) / norm(f), norm(scale * r) / norm(scale * f)
+        update = x.T @ r
+        size = norm(f.T @ x + update)
+        eta = np.divide(norm(update), size, out=np.full_like(size, np.inf), where=size > 0)
+        balanced = bool(solved and raw.max() <= rtol and scaled.max() <= rtol)
+        yield (
+            x.copy(),
+            dict(
+                steps=steps.copy(),
+                estimate=eta.copy(),
+                residual=raw,
+                scaled=scaled,
+                balanced=balanced,
+            ),
+        )
+        if not balanced or sweep == corrections or not np.isfinite(eta).all():
+            return
+        # Heuristic safety margin. 每列共享原迭代预算，复用同一预条件器。
+        selected = np.flatnonzero((eta > goal / 2) & (steps < maxiter))
+        if not len(selected):
+            return
+        for j in selected:
+            tol = min(0.01, 0.1 * goal / eta[j])
+            delta = solver.solve(r[:, j], rtol=tol, maxiter=maxiter - int(steps[j]))
+            x[:, j] += delta.x
+            steps[j] += delta.steps
+            solved &= delta.converged
 
 
 def solve_columns(solver, rhs, rtol, maxiter, *, dual=False):
