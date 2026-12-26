@@ -69,6 +69,38 @@ print(result.converged, result.residual, result.scaled_residual)
 
 每个 $m_i$ 阶局部界面需要 $8m_i^2$ 字节。按 $m_i$ 从小到大选择完整块，相同时优先选因子存储计数较大的子域。未选中的子域保留回代路径。每批最多计算 24 列，检查对称性并对称化，允许局部修正秩亏。预算不含局部因子、界面基和临时工作区。改变刚度、约束或分区后必须重建求解器。
 
+## 在已有接触轨道上检查新增谐波 / Port predictions
+
+已有低阶位移 $d_H$ 时，可先检验给定的目标阶 $K>H$。设 $V$ 映射端口力到全场，$L$ 映射外载荷，$Z_h=K_\mathrm{FE}-(h\omega)^2M+i h\omega C$。计算 $G_h=V^TZ_h^{-1}V$ 和 $g_h=V^TZ_h^{-1}L b_h$。把**位移**补零到目标阶，在该轨道上重新积分全部反力。直接把旧反力补零会丢掉希望检测的高次项。
+
+$$
+r=\bar d+GF(\bar d)-g,\qquad
+d_f=\bar d-r,\qquad
+(I+GJ)\Delta=-r,\qquad d_N=\bar d+\Delta .
+$$
+
+$d_f$ 固定接触力，$d_N$ 额外考虑一次切线反馈。$J$ 是反力对全部实余弦和正弦系数的导数，可选解析或自动微分。$G$ 逐阶相乘，$J$ 包含不同阶次之间的耦合。两次试探都重新计算接触力、事件和端口残差。
+
+~~~python
+import numpy as np
+from nhp import HBConfig
+from nhp.fem import ContactHarmonics
+
+solver = ContactHarmonics(fe, ports, loads)
+# b 存储 0 到 7 次的完整载荷，包括可能存在的高阶激励。
+low = solver.solve(omega, b[:4], law, HBConfig(3, 128, "analytic"))
+cfg = HBConfig(7, 128, "analytic")
+probe = solver.predict(omega, b, law, cfg, low.displacement)
+print(probe.retained_error, probe.initial_error, probe.frozen_error, probe.newton_error)
+# 仍从相同的低阶解启动正式校正，避免将预测结果当成验收依据。
+seed = np.pad(low.displacement, ((0, 4), (0, 0)))
+out = solver.solve(omega, b, law, cfg, initial=seed)
+~~~
+
+已经有 $G,g$ 时，可直接用 `nhp.harmonic.predict_receptance(G, g, law, cfg, d)`。输入低阶位移形状为 $(H+1,p)$，输出 `reaction` 是原轨道投影到目标阶的反力。两组试探位移 `frozen` 和 `newton` 均为 $(K+1,p)$。若切线求解失败，保留冻结结果，`newton` 与 `newton_error` 为 `None`，原因见 `tangent_error`。
+
+四个误差均取端口实系数残差的最大绝对分量，量纲为位移。`retained_error` 只看输入轨道在原有阶次的残差，`initial_error` 同时计入新增阶次。若前者较大，应先检查输入根、参数、激励和采样设置。其余两个误差检查对应试探轨道。局部预报不恢复全场，不能证明高阶收敛、分支唯一或稳定。新增频率仍需计算响应列，同频正式求解可以复用未被逐出的列。[定量对照方法](../research/sparse_solvers/README.md)还检查每周期耗散和完整谐波平衡。
+
 ## 四面体与六面体的统一装配
 
 `assemble_t4` 和 `assemble_h8` 均接受从零开始的节点编号。H8 采用 Abaqus C3D8 的局部节点顺序和八点 Gauss 积分，代码检查每个积分点的 Jacobian 行列式。输入保持原网格，调用时可以切换装配后端。

@@ -10,7 +10,7 @@ from scipy.sparse import hstack
 from scipy.sparse.linalg import splu
 
 from ..forces.projection import projection_for
-from ..harmonic import solve_receptance
+from ..harmonic import predict_receptance, solve_receptance
 from ..timing import measure
 from .matrices import _real_matrix
 
@@ -91,6 +91,32 @@ class ContactHarmonics:
             self.factorizations += 1
         return [self._cache[nu] for nu in frequencies]
 
+    def _project(self, omega, amplitudes, config, timing_hook):
+        nh, p = config.harmonics + 1, self._v.shape[1]
+        b = np.asarray(amplitudes, complex)
+        if b.shape != (nh, self._l.shape[1]) or not np.isfinite(b).all() or b[0].imag.any():
+            raise ValueError("Expected finite (H+1,m) amplitudes with real DC")
+        if not 0 < omega < np.inf:
+            raise ValueError("Frequency must be finite and positive")
+        frequencies = float(omega) * np.arange(nh)
+        with measure(timing_hook, "contact.responses"):
+            responses = self._responses(frequencies, timing_hook)
+        # d + G F(d) = g, G = Vᵀ Z⁻¹ V, g = Vᵀ Z⁻¹ L b.
+        with measure(timing_hook, "contact.project"):
+            projected = np.stack([self._v.T @ w for w in responses])
+            g = np.einsum("hij,hj->hi", projected[:, :, p:], b)
+        return frequencies, b, responses, projected[:, :, :p], g
+
+    def predict(self, omega, amplitudes, force, config, displacement, *, timing_hook=None):
+        """Check a lower-order displacement against the target amplitudes and config.
+
+        Both trial states are local. Only missing frequency blocks require a new
+        factorization. 只预测端口，不恢复全场。仍需 solve 独立校正与验收。
+        """
+        _, _, _, G, g = self._project(omega, amplitudes, config, timing_hook)
+        with measure(timing_hook, "contact.predict"):
+            return predict_receptance(G, g, force, config, displacement, timing_hook=timing_hook)
+
     def solve(
         self,
         omega,
@@ -115,23 +141,14 @@ class ContactHarmonics:
         reuse_state applies only to identical port states inside this single
         solve with a fixed law. Full verification always reprojects the force.
         """
-        nh, p = config.harmonics + 1, self._v.shape[1]
-        b = np.asarray(amplitudes, complex)
-        if b.shape != (nh, self._l.shape[1]) or not np.isfinite(b).all() or b[0].imag.any():
-            raise ValueError("Expected finite (H+1,m) amplitudes with real DC")
-        if not all(0 < v < np.inf for v in (omega, max_err, rtol)):
-            raise ValueError("Frequency and tolerances must be finite and positive")
-        frequencies = float(omega) * np.arange(nh)
+        if not all(0 < v < np.inf for v in (max_err, rtol)):
+            raise ValueError("Tolerances must be finite and positive")
         before = self.factorizations
-        with measure(timing_hook, "contact.responses"):
-            responses = self._responses(frequencies, timing_hook)
-        # d + G F(d) = g, G = Vᵀ Z⁻¹ V, g = Vᵀ Z⁻¹ L b.
-        with measure(timing_hook, "contact.project"):
-            projected = np.stack([self._v.T @ w for w in responses])
-            g = np.einsum("hij,hj->hi", projected[:, :, p:], b)
+        frequencies, b, responses, G, g = self._project(omega, amplitudes, config, timing_hook)
+        nh, p = g.shape
         with measure(timing_hook, "contact.interface"):
             d, f = solve_receptance(
-                projected[:, :, :p],
+                G,
                 g,
                 force,
                 config,

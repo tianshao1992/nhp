@@ -1,12 +1,78 @@
 """定频界面方程 / Harmonic balance using precomputed linear receptances."""
 
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from numbers import Integral
 
 import numpy as np
 import torch
 
 from ..timing import measure
+
+
+def _inputs(G, g, force, config):
+    nh = config.harmonics + 1
+    G, g = np.asarray(G, complex), np.asarray(g, complex)
+    if g.ndim != 2 or len(g) != nh or not g.shape[1] or G.shape != (*g.shape, g.shape[1]):
+        raise ValueError("Expected (H+1,n,n) receptances and an (H+1,n) linear response")
+    n = g.shape[1]
+    dofs = np.asarray(force.DOF).reshape(-1)
+    if (
+        not dofs.size
+        or dofs.dtype.kind not in "iu"
+        or dofs.min() < 0
+        or dofs.max() >= n
+        or np.unique(dofs).size != dofs.size
+    ):
+        raise ValueError("Expected distinct force DOFs within the port coordinates")
+    if any(not np.isfinite(z).all() or z[0].imag.any() for z in (G, g)):
+        raise ValueError("Coefficients must be finite with real DC terms")
+    return G, g
+
+
+def _pairs(z):
+    return np.stack((z.real, -z.imag), axis=1).ravel()
+
+
+class _PortEquation:
+    """One force state for the residual and its real, cross-harmonic tangent."""
+
+    def __init__(self, G, g, force, config, reuse_state, timing_hook):
+        from ..forces.projection import projection_for
+
+        self.nh, self.n = g.shape
+        self.aft = projection_for(config.derivatives)(
+            self.nh, config.samples, self.n, force, timing_hook=timing_hook
+        )
+        self.timing_hook = timing_hook
+        self.reuse_state = reuse_state
+        self.last = None
+        self.free = _pairs(g)
+        # 每阶独立左乘，避免显式构造大块对角矩阵。Phasors use a − i b.
+        self.blocks = np.block([[G.real, G.imag], [-G.imag, G.real]])
+
+    def phasor(self, x):
+        a, b = x.reshape(self.nh, 2, self.n).transpose(1, 0, 2)
+        return a - 1j * b
+
+    def reaction(self, x):
+        hit = self.last is not None and np.array_equal(x, self.last)
+        with measure(self.timing_hook, "port.hit" if hit else "port.force"):
+            if not hit:
+                self.aft.process(torch.tensor(x, dtype=torch.float64).reshape(1, -1))
+                if self.reuse_state:
+                    # LM can overwrite its input buffer between callbacks.
+                    self.last = x.copy()
+            return self.aft.get_vector().detach().numpy().ravel()
+
+    def residual(self, x):
+        f = self.reaction(x).reshape(self.nh, 2 * self.n, 1)
+        return x + (self.blocks @ f).ravel() - self.free
+
+    def jacobian(self, x):
+        self.reaction(x)
+        with measure(self.timing_hook, "port.tangent"):
+            tangent = self.aft.get_jacobian().detach().numpy().reshape(self.nh, 2 * self.n, x.size)
+        return np.eye(x.size) + (self.blocks @ tangent).reshape(x.size, x.size)
 
 
 def solve_receptance(
@@ -32,27 +98,13 @@ def solve_receptance(
     reuse_state requires a fixed deterministic force law during this call.
     仅在连续两次请求的系数完全一致时复用本轮的力投影和微分图。
     """
-    from ..forces.projection import projection_for
     from ..local import solve_lm
 
-    nh = config.harmonics + 1
-    G, g = np.asarray(G, complex), np.asarray(g, complex)
-    if g.ndim != 2 or len(g) != nh or not g.shape[1] or G.shape != (*g.shape, g.shape[1]):
-        raise ValueError("Expected (H+1,n,n) receptances and an (H+1,n) linear response")
-    n = g.shape[1]
-    dofs = np.asarray(force.DOF).reshape(-1)
-    if (
-        not dofs.size
-        or dofs.dtype.kind not in "iu"
-        or dofs.min() < 0
-        or dofs.max() >= n
-        or np.unique(dofs).size != dofs.size
-    ):
-        raise ValueError("Expected distinct force DOFs within the port coordinates")
+    G, g = _inputs(G, g, force, config)
     seed = g if initial is None else np.asarray(initial, complex)
     if seed.shape != g.shape:
         raise ValueError("Initial coefficients must have the same shape as g")
-    if any(not np.isfinite(z).all() or z[0].imag.any() for z in (G, g, seed)):
+    if not np.isfinite(seed).all() or seed[0].imag.any():
         raise ValueError("Coefficients must be finite with real DC terms")
     if seed_order is not None:
         if initial is not None:
@@ -76,40 +128,82 @@ def solve_receptance(
             timing_hook=timing_hook,
         )
 
-    def pairs(z):
-        return np.stack((z.real, -z.imag), axis=1).ravel()
+    eq = _PortEquation(G, g, force, config, reuse_state, timing_hook)
+    x = solve_lm(eq.residual, eq.jacobian, _pairs(seed), max_err=max_err)
+    x[eq.n : 2 * eq.n] = 0.0  # sin(0θ) is a dummy slot, even under LM roundoff.
+    return eq.phasor(x), eq.phasor(eq.reaction(x))
 
-    def phasor(x):
-        a, b = x.reshape(nh, 2, n).transpose(1, 0, 2)
-        return a - 1j * b
 
-    aft = projection_for(config.derivatives)(nh, config.samples, n, force, timing_hook=timing_hook)
-    last = None
-    free = pairs(g)
-    # 每阶独立左乘，避免显式构造大块对角矩阵。Apply each harmonic block separately.
-    blocks = np.block([[G.real, G.imag], [-G.imag, G.real]])
+@dataclass(frozen=True)
+class PortPrediction:
+    """Enriched force at the input, two trial displacements and port residual norms."""
 
-    def reaction(x):
-        nonlocal last
-        hit = last is not None and np.array_equal(x, last)
-        with measure(timing_hook, "port.hit" if hit else "port.force"):
-            if not hit:
-                aft.process(torch.tensor(x, dtype=torch.float64).reshape(1, -1))
-                if reuse_state:
-                    # LM can overwrite its input buffer between callbacks.
-                    last = x.copy()
-            return aft.get_vector().detach().numpy().ravel()
+    reaction: np.ndarray
+    frozen: np.ndarray
+    newton: np.ndarray | None
+    retained_error: float
+    initial_error: float
+    frozen_error: float
+    newton_error: float | None
+    tangent_error: str | None
 
-    def residual(x):
-        f = reaction(x).reshape(nh, 2 * n, 1)
-        return x + (blocks @ f).ravel() - free
 
-    def jacobian(x):
-        reaction(x)
-        with measure(timing_hook, "port.tangent"):
-            tangent = aft.get_jacobian().detach().numpy().reshape(nh, 2 * n, x.size)
-        return np.eye(x.size) + (blocks @ tangent).reshape(x.size, x.size)
+def predict_receptance(G, g, force, config, displacement, *, timing_hook=None):
+    """Probe omitted harmonics without iterating to a new root.
 
-    x = solve_lm(residual, jacobian, pairs(seed), max_err=max_err)
-    x[n : 2 * n] = 0.0  # sin(0θ) is a dummy slot, even under LM roundoff.
-    return phasor(x), phasor(reaction(x))
+    Zero-pad a shorter (H+1,n) displacement. Reproject at the target order K.
+    R = d + GF(d) − g. Compare d − R and d − (I + G F')⁻¹ R in real coordinates.
+    Errors are maximum absolute residual components, in displacement units.
+    低阶残差单列。两种试探都重新投影验算，不代表高阶平衡解或误差界。
+    """
+    G, g = _inputs(G, g, force, config)
+    d = np.asarray(displacement, complex)
+    if (
+        d.ndim != 2
+        or d.shape[1] != g.shape[1]
+        or not 0 < len(d) < len(g)
+        or not np.isfinite(d).all()
+        or d[0].imag.any()
+    ):
+        raise ValueError("Expected a shorter finite port displacement with real DC")
+
+    eq = _PortEquation(G, g, force, config, True, timing_hook)
+    x = _pairs(np.pad(d, ((0, len(g) - len(d)), (0, 0))))
+    r = eq.residual(x)
+    reaction = eq.phasor(eq.reaction(x))
+    dummy = slice(eq.n, 2 * eq.n)
+    frozen = x - r
+    frozen[dummy] = 0.0
+
+    def error(v):
+        if not np.isfinite(v).all():
+            raise ArithmeticError("Non-finite port residual")
+        return float(np.max(abs(v)))
+
+    # F' mixes retained and new harmonics. A singular tangent need not erase
+    # the independent frozen-force prediction. 不对奇异切线做隐式正则化。
+    initial_error = error(r)
+    retained_error = error(r[: 2 * eq.n * len(d)])
+    newton = newton_error = failure = None
+    try:
+        tangent = eq.jacobian(x)
+        if not np.isfinite(tangent).all():
+            raise ArithmeticError("Non-finite port tangent")
+        trial = x - np.linalg.solve(tangent, r)
+        trial[dummy] = 0.0
+        if not np.isfinite(trial).all():
+            raise ArithmeticError("Non-finite port correction")
+        newton_error = error(eq.residual(trial))
+        newton = eq.phasor(trial)
+    except (np.linalg.LinAlgError, ArithmeticError) as exc:
+        failure = str(exc)
+    return PortPrediction(
+        reaction,
+        eq.phasor(frozen),
+        newton,
+        retained_error,
+        initial_error,
+        error(eq.residual(frozen)),
+        newton_error,
+        failure,
+    )
