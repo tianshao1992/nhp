@@ -34,6 +34,15 @@ python -m docs.build_pages
 
 </details>
 
+## 2026-12-27 · 摩擦接触的阶次检验与低阶初值
+
+**影响** `nhp.analysis.contact_cycle` 由二维事件摩擦的局部复位移计算峰力、开离和滑移时间占比、周期功及截断力的均方根。法向峰力含预载。极窄接触下在事件区间内直接积分平方误差。`solve_receptance` 和 `ContactHarmonics.solve` 新增可选的 `seed_order`，复用已有柔度块求低阶解，补零后用全部激励校正目标阶。默认关闭，与 `initial` 互斥。
+
+**复核** 已运行 `python -m unittest discover -s tests -p test_contact_cycle.py -v`、`test_receptance.py` 和 `test_contact_harmonics.py`。在[接触阶次实验](research/sparse_solvers/README.md)中用 `--compare-starts` 对照线性初值，用 `--seed-order 3` 独立初始化各目标阶。保留方程残差、周期能量平衡和物理量随阶次的变化应分别核对。合成链的最高阶仅作有限参照，低阶初值不能证明解的唯一性或动力稳定性。
+
+- [dd97327](https://github.com/tianshao1992/nhp/commit/dd97327ba8806bcdc88dd1074a9aec2c1134c7a2) Seed high harmonic corrections from lower order port equations using existing response columns
+- [76a4072](https://github.com/tianshao1992/nhp/commit/76a4072ca1f85da23dbef2b44155cc3e4d7ad821) Measure event traction peaks work and omitted force harmonics across independently solved orders
+
 ## 2026-12-27 · Schur 图分层、子域负载和整块分解对照
 
 **影响** `nhp.fem.layer_partition` 从连通稀疏图选择完整的距离层，按原顶点顺序返回 `SchurPCG` 使用的标签。可选从首轮最远点重新分层。分区只近似均衡内部顶点数，不保证因子填充均衡。[气藏分区实验](research/sparse_solvers/README.md)新增界面主块预条件、节点块 PCG、内部与界面因子统计，以及采用同一对称策略的整块 SuperLU。原 H8 默认方法不变。
