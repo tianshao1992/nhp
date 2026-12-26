@@ -34,6 +34,14 @@ python -m docs.build_pages
 
 </details>
 
+## 2026-12-26 · 工业算例下载与测试方案
+
+**影响** [测试方案](research/benchmarks/industrial/README.md)列出公开来源、静态分组和动态核验方法。`industrial all --download` 只下载和校验，`all --verify` 离线读取，不启动求解。新缓存为 `research/benchmarks/industrial/inputs/`，可用 `NHP_INDUSTRIAL_DATA` 指定已有目录。旧缓存沿用原文件名复制即可。三个工业命令将每次运行写入 `research/sparse_solvers/results/runs/` 的独立子目录，静态表改为 `static.csv`。输入、输出与机器记录均留在本地。
+
+**复核** 已按 SHA-256 核验全部输入，离线读取 15 个系统。按方案解析静态命令并核对配置与预热轮次。临时 MAT 和 ZIP 文件覆盖三类输入及复数响应与独立实块解的一致性。按方案运行工业、机床、陀螺的 19 项测试均通过。本轮未重跑大型硬件计时。
+
+- [d897ba3](https://github.com/tianshao1992/nhp/commit/d897ba31f2a6e94b9a242aea65c24cff76440e2b) Preserve industrial input retrieval and reproducible test protocols without datasets
+
 ## 2026-12-26 · 公开工业线性系统与频响、传热验证
 
 **影响** [工业算例](research/sparse_solvers/README.md#公开工业模型)增加可校验的 SuiteSparse、FEniCS Rail 和 MAX 机床输入。实正定系统区分原始载荷与制造解，另检查对角缩放残差和观测误差。陀螺复动刚度用逐频复分解对照静刚度预条件 GMRES。机床首小时的四个子结构分开保留因子或预条件器。未改变 NHP 库的默认求解流程。外部数据和试验表保留在本地。
