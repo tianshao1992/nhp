@@ -1,4 +1,4 @@
-"""oneMKL PARDISO / 用一次实对称正定分解求解多个右端。"""
+"""oneMKL PARDISO / 复用矩阵分解或同一稀疏模式的符号分析。"""
 
 import ctypes as ct
 import os
@@ -45,13 +45,102 @@ def _int(value):
     return ct.byref(ct.c_int(value))
 
 
-@contextmanager
 def factor(k, threads=None):
     """Yield solve(b) for real (n,) vectors or (n,w) blocks on the calling thread.
 
     输入完整 CSR，内部只存储上三角。Phase 12 analyzes and factors once,
     phase 33 reuses the factors, and phase −1 releases them on every exit.
     """
+    return _factor(k, threads, varying=False)
+
+
+def sequence(first, threads=None):
+    """Yield solve(b) and solve.refactor(next_matrix) on the calling thread.
+
+    Full CSR, either float64 SPD or complex128 general. Phase 11 analyzes once.
+    Phase 22 factors the first matrix and each update. Keep explicit zeros at
+    cancellations so the pattern stays fixed. Verify each frequency's residual.
+    Perturbed complex pivots raise ArithmeticError. Rescale or factor separately.
+    更新失败后须重新进入上下文，不允许用旧因子继续回代。
+    """
+    return _factor(first, threads, varying=True)
+
+
+def _matrix(k, dtype):
+    if not issparse(k) or k.format != "csr" or k.dtype != dtype:
+        raise TypeError(f"Expected a full {dtype.__name__} CSR matrix")
+    n = k.shape[0]
+    if k.shape != (n, n) or not 0 < n <= _MAX_INT or k.nnz > _MAX_INT:
+        raise ValueError("Expected a nonempty square matrix within LP64 limits")
+    k.check_format(full_check=True)
+    if not np.isfinite(k.data).all():
+        raise ValueError("Expected finite matrix values")
+    if dtype == np.float64:
+        if np.any(k.diagonal() <= 0):
+            raise ValueError("Expected a positive diagonal")
+        if np.linalg.norm((k - k.T).data) > 1e-12 * np.linalg.norm(k.data):
+            raise ValueError("Expected symmetric stiffness")
+        a = triu(k, format="csr")
+    else:
+        # General Z(ω), including nonsymmetric damping. Never assume Hermitian symmetry.
+        a = k.copy()
+    a.sum_duplicates()
+    a.sort_indices()
+    if not np.isfinite(a.data).all():
+        raise ValueError("Expected finite matrix values")
+    if np.any(np.diff(a.indptr) == 0):
+        raise ValueError("Empty matrix row")
+    return a
+
+
+class _Solve:
+    def __init__(self, a, call):
+        self._a = a
+        self._call = call
+        self._owner = get_ident()
+        self._valid = True
+
+    def _check(self):
+        if self._owner is None:
+            raise RuntimeError("The PARDISO factorization has been released")
+        if self._owner != get_ident():
+            raise RuntimeError("Use the PARDISO factor on its owning thread")
+        if not self._valid:
+            raise RuntimeError("PARDISO refactor failed, open a new sequence")
+
+    def refactor(self, matrix):
+        self._check()
+        self._valid = False
+        a = self._a
+        other = _matrix(matrix, a.dtype.type)
+        if not np.array_equal(other.indptr, a.indptr) or not np.array_equal(
+            other.indices, a.indices
+        ):
+            raise ValueError("PARDISO requires the same CSR sparsity pattern")
+        # Preserve the addresses used by phase 11 and by iterative refinement.
+        a.data[:] = other.data
+        self._call(22)
+        self._valid = True
+
+    def __call__(self, b):
+        self._check()
+        n, dtype = self._a.shape[0], self._a.dtype
+        b = np.asarray(b)
+        if b.ndim not in (1, 2) or len(b) != n or not 1 <= b.size // n <= _MAX_INT:
+            raise ValueError("Expected a vector or a nonempty block of right-hand sides")
+        if b.dtype.kind not in ("iufc" if dtype == np.complex128 else "iuf"):
+            raise ValueError("Incompatible right-hand side dtype")
+        b = np.asfortranarray(b, dtype=dtype)
+        if not np.isfinite(b).all():
+            raise ValueError("Expected finite right-hand sides")
+        x = self._call(33, b)
+        if not np.isfinite(x).all():
+            raise ArithmeticError("Non-finite PARDISO solution")
+        return x
+
+
+@contextmanager
+def _factor(k, threads, *, varying):
     if threads is not None and (
         isinstance(threads, bool)
         or not isinstance(threads, Integral)
@@ -60,19 +149,10 @@ def factor(k, threads=None):
         raise ValueError("threads must be a positive LP64 integer")
     if "ILP64" in os.getenv("MKL_INTERFACE_LAYER", "").upper():
         raise ValueError("PARDISO requires oneMKL LP64")
-    if not issparse(k) or k.format != "csr" or k.dtype != np.float64:
-        raise TypeError("Expected a full real float64 CSR matrix")
-    n = k.shape[0]
-    if k.shape != (n, n) or not 0 < n <= _MAX_INT or k.nnz > _MAX_INT:
-        raise ValueError("Expected a nonempty square matrix within LP64 limits")
-    k.check_format(full_check=True)
-    if not np.isfinite(k.data).all() or np.any(k.diagonal() <= 0):
-        raise ValueError("Expected finite stiffness and a positive diagonal")
-    if np.linalg.norm((k - k.T).data) > 1e-12 * np.linalg.norm(k.data):
-        raise ValueError("Expected symmetric stiffness")
-    a = triu(k, format="csr")
-    a.sum_duplicates()
-    a.sort_indices()
+    general = varying and np.iscomplexobj(k)
+    kind = 13 if general else 2
+    a = _matrix(k, np.complex128 if general else np.float64)
+    n = a.shape[0]
     rows, cols = (np.ascontiguousarray(v, dtype=np.int32) for v in (a.indptr, a.indices))
     perm = np.zeros(n, np.int32)
     lib = _runtime(Path(os.getenv("MKL_RT", "")))
@@ -82,13 +162,17 @@ def factor(k, threads=None):
     pt = (ct.c_void_p * 64)()
     ip = (ct.c_int * 128)()
     ip[64] = -999
-    lib.pardisoinit(pt, ct.byref(ct.c_int64(2)), ip)
+    lib.pardisoinit(pt, ct.byref(ct.c_int64(kind)), ip)
     if ip[64] != -999:
         raise RuntimeError("Loaded oneMKL runtime is not LP64")
     ip[34] = 1  # zero-based CSR
-    owner = get_ident()
+    if general:
+        # Scaling and weighted matching can use the first frequency's values
+        # in phase 11. Keep analysis structural when reusing it across Z(ω).
+        ip[10] = ip[12] = 0
+    dummy = np.zeros(n, dtype=a.dtype)
 
-    def call(phase, b):
+    def call(phase, b=dummy):
         x = np.empty_like(b)
         error = ct.c_int()
         if threads is not None:
@@ -98,7 +182,7 @@ def factor(k, threads=None):
                 pt,
                 _int(1),
                 _int(1),
-                _int(2),
+                _int(kind),
                 _int(phase),
                 _int(n),
                 a.data.ctypes.data,
@@ -117,27 +201,21 @@ def factor(k, threads=None):
                 lib.MKL_Set_Num_Threads_Local(previous)
         if error.value:
             raise ArithmeticError(f"PARDISO phase {phase} failed (error={error.value})")
+        # A finite x and error=0 are possible even for singular complex systems.
+        if general and phase == 22 and ip[13]:
+            raise ArithmeticError(f"PARDISO phase 22 perturbed {ip[13]} complex pivots")
         return x
 
-    def solve(b):
-        if owner is None:
-            raise RuntimeError("The PARDISO factorization has been released")
-        if owner != get_ident():
-            raise RuntimeError("Use the PARDISO factor on its owning thread")
-        b = np.asarray(b)
-        if b.ndim not in (1, 2) or len(b) != n or not 1 <= b.size // n <= _MAX_INT:
-            raise ValueError("Expected a vector or a nonempty block of right-hand sides")
-        if b.dtype.kind not in "iuf" or not np.isfinite(b).all():
-            raise ValueError("Expected finite real right-hand sides")
-        x = call(33, np.asfortranarray(b, dtype=np.float64))
-        if not np.isfinite(x).all():
-            raise ArithmeticError("Non-finite PARDISO solution")
-        return x
-
-    dummy = np.zeros(n)
+    solve = _Solve(a, call)
     try:
-        call(12, dummy)
-        yield solve
+        if varying:
+            call(11)
+            call(22)
+            yield solve
+        else:
+            call(12)
+            yield solve.__call__
     finally:
-        owner = None
-        call(-1, dummy)
+        solve._owner = None
+        solve._a = solve._call = None
+        call(-1)

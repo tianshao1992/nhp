@@ -6,12 +6,14 @@ The ANSYS benchmark models structural forcing only. With exp(iωt),
 """
 
 import argparse
+from contextlib import ExitStack
 from time import perf_counter
 
 import numpy as np
 from numpy.linalg import norm
 from scipy.sparse import linalg
 
+from nhp.fem import pardiso_sequence
 from nhp.tools.Results import write_csv
 from research.sparse_solvers.run import record
 from research.sparse_solvers.solvers import backend
@@ -20,6 +22,7 @@ HZ = (1800, 2300, 2384, 2398.8, 2600)
 FORCE_N = 0.055e-6
 BETA_S = 1e-6
 METHODS = ("SuperLU", "PARDISO-8", "cuDSS")
+DIRECT = ("Fresh-8", "Reuse-8")
 
 
 def _gmres(d, b, solve, rtol, maxiter):
@@ -53,6 +56,8 @@ def _gmres(d, b, solve, rtol, maxiter):
 def _outputs(aux, x, ref):
     """Use MAT channel names. 表 2 的 m/p 顺序与原文件 gyro.C.names 不同。"""
     y, y0 = aux["C"] @ x, aux["C"] @ ref
+    if not (0 < norm(ref) < np.inf and 0 < norm(y0) < np.inf):
+        raise ArithmeticError("Check nonzero gyro reference and detector responses")
     j = np.argmax(abs(y0))
     names = aux["cname"]
     fields = dict(
@@ -75,23 +80,38 @@ def sweep(problem, methods=("SuperLU",), hz=HZ, *, trial=0, rtol=1e-8, maxiter=6
     Each direct solve factors its own complex D. Exclude assembly, data loading
     and verification. Include host/device transfers for every cuDSS application.
     """
-    if not hz or not methods or maxiter < 1 or not 0 < rtol < 1:
+    if not len(hz) or not methods or maxiter < 1 or not 0 < rtol < 1:
         raise ValueError("Choose frequencies, methods, positive steps and 0 < rtol < 1")
-    if not set(methods) <= set(METHODS) or not np.all(np.isfinite(hz)) or min(hz) <= 0:
-        raise ValueError("Expected a real factor backend and positive finite frequencies")
+    if not set(methods) <= set(METHODS + DIRECT) or not np.all(np.isfinite(hz)) or min(hz) <= 0:
+        raise ValueError("Expected a supported backend and positive finite frequencies")
     aux = problem["aux"]
     k, m = problem["A"].tocsr(), aux["M"].tocsr()
     k.sort_indices()
     b = FORCE_N * aux["B"].toarray().ravel()
     refs = {}
 
-    def run(method, solve=None):
+    def run(method, solve=None, factors=None):
         rows = []
         for f in hz:
             w = 2 * np.pi * f
             d = (1 + 1j * w * BETA_S) * k - w**2 * m
             start = perf_counter()
-            if solve is None:
+            if factors is not None:
+                # 同一稀疏模式沿用排序，每频点都更新数值因子。
+                try:
+                    if solve is None or method == "Fresh-8":
+                        solve = factors.enter_context(pardiso_sequence(d, threads=8))
+                    else:
+                        solve.refactor(d)
+                    ready = perf_counter()
+                    x, steps, info = solve(b), 0, 0
+                    done = perf_counter()
+                    if method == "Fresh-8":
+                        factors.close()
+                except Exception as error:
+                    error.add_note(f"{method} at {f} Hz")
+                    raise
+            elif solve is None:
                 lu = linalg.splu(d.tocsc(), permc_spec="MMD_AT_PLUS_A")
                 ready = perf_counter()
                 x, steps, info = lu.solve(b), 0, 0
@@ -104,6 +124,8 @@ def sweep(problem, methods=("SuperLU",), hz=HZ, *, trial=0, rtol=1e-8, maxiter=6
                 done = perf_counter()
             total = perf_counter() - start
             residual = norm(d @ x - b) / norm(b)
+            if method == "Complex-SuperLU" and not residual <= 1e-7:
+                raise ArithmeticError(f"Check gyro reference residual at {f} Hz")
             rows.append(
                 dict(
                     method=method,
@@ -126,6 +148,14 @@ def sweep(problem, methods=("SuperLU",), hz=HZ, *, trial=0, rtol=1e-8, maxiter=6
     yield from run("Complex-SuperLU")
     j = trial % len(methods)
     for method in methods[j:] + methods[:j]:
+        if method in DIRECT:
+            with ExitStack() as factors:
+                rows = run(method, factors=factors)
+                end = perf_counter()
+            if method == "Reuse-8":
+                rows[-1]["total_ms"] += (perf_counter() - end) * 1e3
+            yield from rows
+            continue
         start = perf_counter()
         with backend(k, 2, method) as (solve, _):
             setup = (perf_counter() - start) * 1e3
@@ -140,7 +170,7 @@ def sweep(problem, methods=("SuperLU",), hz=HZ, *, trial=0, rtol=1e-8, maxiter=6
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--methods", nargs="+", choices=METHODS, default=["SuperLU"])
+    parser.add_argument("--methods", nargs="+", choices=METHODS + DIRECT, default=["SuperLU"])
     parser.add_argument("--hz", nargs="+", type=float, default=HZ)
     parser.add_argument("--repeat", type=int, default=3)
     parser.add_argument("--maxiter", type=int, default=60)
@@ -166,7 +196,8 @@ def benchmark(problem, output, methods, hz=HZ, repeat=3, rtol=1e-8, maxiter=60):
                 f"{'OK' if row['passed'] else 'MISS'}",
                 flush=True,
             )
-        write_csv(output / "gyro.csv", rows)
+            if row["hz"] == hz[-1]:
+                write_csv(output / "gyro.csv", rows)
 
 
 if __name__ == "__main__":

@@ -1,12 +1,14 @@
-"""Optional oneMKL SPD factorization, including validation without a runtime."""
+"""Optional oneMKL SPD and frequency-dependent solves, including runtime-free checks."""
 
 import ctypes as ct
 import os
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from unittest.mock import call, patch
 
 import numpy as np
+from scipy.linalg import eigvalsh
 from scipy.sparse import csr_matrix, diags
 
 from nhp.fem import FEMatrices, _pardiso, craig_bampton
@@ -14,6 +16,10 @@ from nhp.fem import FEMatrices, _pardiso, craig_bampton
 
 def stiffness():
     return diags([-1.0, 3.0, -1.0], [-1, 0, 1], shape=(7, 7), format="csr")
+
+
+def phases(run):
+    return [ct.cast(c.args[4], ct.POINTER(ct.c_int))[0] for c in run.call_args_list]
 
 
 class PardisoChecks(unittest.TestCase):
@@ -32,6 +38,13 @@ class PardisoChecks(unittest.TestCase):
             for a in (k[:, :4], k * np.nan, -k, k + diags([1.0] * 6, 1)):
                 with self.assertRaises(ValueError), _pardiso.factor(a):
                     pass
+            for a in (k.astype(np.complex64), k.tocsc(), k.astype(np.float32)):
+                with self.assertRaises(TypeError), _pardiso.sequence(a):
+                    pass
+            bad = k.astype(complex)
+            bad.data[0] = complex(0, np.inf)
+            with self.assertRaises(ValueError), _pardiso.sequence(bad):
+                pass
             load.assert_not_called()
 
     def test_wrong_integer_abi_stops_before_passing_csr_pointers(self):
@@ -59,8 +72,54 @@ class PardisoChecks(unittest.TestCase):
             ):
                 pass
             self.assertEqual(lib.MKL_Set_Num_Threads_Local.call_args_list, [call(1), call(0)] * 2)
-            release = lib.pardiso.call_args_list[-1].args[4]
-            self.assertEqual(ct.cast(release, ct.POINTER(ct.c_int))[0], -1)
+            self.assertEqual(phases(lib.pardiso), [12, -1])
+
+    def test_pattern_dtype_and_owner_checked_before_native_update(self):
+        k = stiffness()
+        for bad, error in ((k @ k, ValueError), (k.astype(complex), TypeError)):
+            with patch.object(_pardiso, "_runtime") as load:
+                with _pardiso.sequence(k) as solve:
+                    with ThreadPoolExecutor(1) as pool:
+                        for fn, arg in ((solve, np.ones(7)), (solve.refactor, k)):
+                            with self.assertRaisesRegex(RuntimeError, "owning thread"):
+                                pool.submit(fn, arg).result()
+                    with self.assertRaises(error):
+                        solve.refactor(bad)
+                    with self.assertRaisesRegex(RuntimeError, "refactor failed"):
+                        solve(np.ones(7))
+                self.assertEqual(phases(load.return_value.pardiso), [11, 22, -1])
+                with self.assertRaisesRegex(RuntimeError, "released"):
+                    solve.refactor(k)
+
+    def test_analysis_and_update_failures_release_once_and_restore_threads(self):
+        k = stiffness()
+        for expected in ([11, -1], [11, 22, -1]):
+            with patch.object(_pardiso, "_runtime") as load:
+                lib = load.return_value
+                lib.MKL_Set_Num_Threads_Local.return_value = 4
+                lib.pardiso.side_effect = [None] * (len(expected) - 2) + [
+                    RuntimeError("failed"),
+                    None,
+                ]
+                with self.assertRaisesRegex(RuntimeError, "failed"), _pardiso.sequence(k, 1):
+                    pass
+                self.assertEqual(phases(lib.pardiso), expected)
+                self.assertEqual(
+                    lib.MKL_Set_Num_Threads_Local.call_args_list, [call(1), call(4)] * len(expected)
+                )
+
+    def test_complex_pivot_perturbation_prevents_silent_invalid_solution(self):
+        k = stiffness().astype(complex)
+        with patch.object(_pardiso, "_runtime") as load:
+            lib = load.return_value
+            with _pardiso.sequence(k) as solve:
+                ip = lib.pardiso.call_args.args[11]
+                ip[13] = 1  # mtype=13 may report success with perturbed pivots.
+                with self.assertRaisesRegex(ArithmeticError, "perturbed"):
+                    solve.refactor(k)
+                with self.assertRaisesRegex(RuntimeError, "refactor failed"):
+                    solve(np.ones(7))
+            self.assertEqual(phases(lib.pardiso), [11, 22, 22, -1])
 
 
 @unittest.skipUnless(os.getenv("MKL_RT"), "Set MKL_RT to test oneMKL PARDISO")
@@ -81,10 +140,57 @@ class PardisoNativeTests(unittest.TestCase):
                 for bad in (b[1:], b[:, :0], b[..., None], 1j * b, np.nan * b):
                     with self.assertRaises(ValueError):
                         solve(bad)
-        phases = [ct.cast(c.args[4], ct.POINTER(ct.c_int))[0] for c in run.call_args_list]
-        self.assertEqual(phases, [12, 33, 33, 33, 33, 33, -1])
+        self.assertEqual(phases(run), [12, 33, 33, 33, 33, 33, -1])
         with self.assertRaisesRegex(RuntimeError, "released"):
             solve(b)
+
+    def test_complex_dynamic_stiffness_same_pattern_different_values(self):
+        k = stiffness()
+        c = (k + diags(np.ones(6), 1)) * 0.02  # General, not complex symmetric.
+        mass = diags(np.arange(1.0, 8.0))
+        z = [(k - w**2 * mass + 1j * w * c).tocsr() for w in (0.3, 1.0, 4.0)]
+        b = np.arange(21.0).reshape(7, 3)[:, ::2] * (1 + 2j)
+        lib = _pardiso._runtime(Path(os.environ["MKL_RT"]))
+        with patch.object(lib, "pardiso", wraps=lib.pardiso) as run:
+            with _pardiso.sequence(z[0], threads=1) as solve:
+                for i, matrix in enumerate(z):
+                    if i:
+                        solve.refactor(matrix)
+                    for rhs in (b, b[:, 0].real):
+                        x = solve(rhs)
+                        self.assertEqual(x.dtype, np.complex128)
+                        np.testing.assert_allclose(
+                            x, np.linalg.solve(matrix.toarray(), rhs), atol=1e-11
+                        )
+            self.assertEqual(phases(run), [11] + [22, 33, 33] * 3 + [-1])
+            ip = run.call_args_list[0].args[11]
+            self.assertEqual((ip[10], ip[12]), (0, 0))
+
+    def test_rescaled_damped_system_at_first_mode(self):
+        k = stiffness()
+        m = diags(np.arange(1.0, 8.0))
+        omega = np.sqrt(eigvalsh(k.toarray(), m.toarray())[0])
+        z = (1 + 1j * omega * 1e-6) * k - omega**2 * m
+        b = np.arange(1.0, 22.0).reshape(7, 3) * (1 - 2j)
+        ref = np.linalg.solve(z.toarray(), b)
+        with _pardiso.sequence(z, threads=1) as solve:
+            for scale in (1e-6, 1e6, 1.0):
+                solve.refactor(scale * z)
+                x = solve(scale * b)
+                self.assertLess(np.linalg.norm(z @ x - b) / np.linalg.norm(b), 1e-8)
+                self.assertLess(np.linalg.norm(x - ref) / np.linalg.norm(ref), 1e-8)
+
+    def test_spd_update_and_nonpositive_pivot_invalidate_old_factor(self):
+        k = stiffness()
+        b = np.arange(14.0).reshape(7, 2)
+        with _pardiso.sequence(k, threads=1) as solve:
+            np.testing.assert_allclose(k @ solve(b), b, atol=1e-12)
+            solve.refactor(1e-6 * k)
+            np.testing.assert_allclose((1e-6 * k) @ solve(b), b, atol=1e-12)
+            with self.assertRaisesRegex(ArithmeticError, "phase 22"):
+                solve.refactor(k - 2.5 * diags(np.ones(7)))
+            with self.assertRaisesRegex(RuntimeError, "refactor failed"):
+                solve(b)
 
     def test_nonpositive_pivot(self):
         for off in (1.0, 2.0):

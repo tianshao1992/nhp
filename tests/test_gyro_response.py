@@ -42,6 +42,42 @@ class GyroTests(unittest.TestCase):
         self.assertEqual(iterative["info"], 1)
         self.assertGreater(iterative["residual"], 0.1)
 
+    def test_symbolic_analysis_and_release_counts(self):
+        events = []
+
+        @contextmanager
+        def sequence(d, threads):
+            self.assertEqual(threads, 8)
+            events.append("analyze")
+
+            def solve(b):
+                events.append("solve")
+                return np.linalg.solve(d.toarray(), b)
+
+            def refactor(matrix):
+                nonlocal d
+                d = matrix
+                events.append("update")
+
+            solve.refactor = refactor
+            try:
+                yield solve
+            finally:
+                events.append("release")
+
+        with patch("research.sparse_solvers.gyro.pardiso_sequence", sequence):
+            rows = list(sweep(oscillators(), ("Fresh-8", "Reuse-8"), hz=[2200, 2384]))
+        expected = ["analyze", "solve", "release"] * 2
+        self.assertEqual(events, expected + ["analyze", "solve", "update", "solve", "release"])
+        self.assertEqual(len(rows), 6)
+        self.assertTrue(all(r["passed"] and r["output_error"] < 1e-12 for r in rows))
+
+    def test_reject_zero_reference_channels(self):
+        model = oscillators()
+        model["aux"]["C"] *= 0
+        with self.assertRaisesRegex(ArithmeticError, "detector"):
+            list(sweep(model))
+
     def test_one_real_factor_per_sweep(self):
         blocks = []
 
