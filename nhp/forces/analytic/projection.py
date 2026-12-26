@@ -22,6 +22,8 @@ class DeriveAFT(HarmonicProjection):
     def __init__(self, Nh, Nt, Nf, force, device=torch.device("cpu"), *, timing_hook=None):
         super().__init__(Nh, Nt, Nf, force, device=device, timing_hook=timing_hook)
         self._uses_fft_samples = False
+        self._event_friction = False
+        self._local_projection = None
         prepare = getattr(force, "prepare_analytic", None)
         if callable(prepare):
             self._prepare = prepare
@@ -29,6 +31,7 @@ class DeriveAFT(HarmonicProjection):
             return
         if isinstance(force, Friction):
             self._uses_fft_samples = force.integration == "aft"
+            self._event_friction = type(force) is Friction and force.integration == "event"
             prepare = sampled_friction.prepare if self._uses_fft_samples else friction.prepare
             self._prepare = partial(prepare, force)
             return
@@ -50,12 +53,36 @@ class DeriveAFT(HarmonicProjection):
         self.dFdX = None
         self.x_freq = X.detach()
         pairs = self._harmonic_pairs(self.x_freq)
-        self.x_time, self.f_time = self._sampled_history(pairs)
-        with measure(self.timing_hook, "aft.project_force"):
-            # Sampled kernels share the FFT values with the displayed force history.
-            kwargs = {"displacement": self.x_time} if self._uses_fft_samples else {}
-            self._local_projection = self._prepare(pairs.cpu().numpy(), self.Nt, **kwargs)
+        # 事件摩擦从谐波直接投影。Only reconstruct diagnostic samples when requested.
+        self._history = None if self._event_friction else self._sampled_history(pairs)
+        local = pairs.cpu().numpy()
+        reuse = (
+            self._event_friction
+            and self._local_projection is not None
+            and self._local_projection.matches(self.force, local)
+        )
+        with measure(self.timing_hook, "aft.reuse_force" if reuse else "aft.project_force"):
+            if not reuse:
+                kwargs = {"displacement": self.x_time} if self._uses_fft_samples else {}
+                self._local_projection = self._prepare(local, self.Nt, **kwargs)
+            # 残差与切线共用一次事件定位。Reassemble even on a hit: DOFs can move.
             self._store_force(pairs, pairs.new_tensor(self._local_projection.force))
+
+    @torch.no_grad()
+    def _time_history(self):
+        if self._history is None:
+            state = self._local_projection
+            pairs = self.f_freq.new_tensor(state.pairs)
+            self._history = self._sampled_history(pairs, law=state.saved_law(self.force))
+        return self._history
+
+    @property
+    def x_time(self):
+        return self._time_history()[0]
+
+    @property
+    def f_time(self):
+        return self._time_history()[1]
 
     def _parameter_column(self, parameter):
         for index, name in enumerate(self._local_projection.parameters):

@@ -61,17 +61,18 @@ class HarmonicProjection:
         return phase_history(pairs, self.Nt)
 
     @timed("aft.sampled_force")
-    def _sample_force(self, displacement, velocity, acceleration):
-        force = self.force.get_f(displacement, velocity, acceleration)
+    def _sample_force(self, displacement, velocity, acceleration, *, law=None):
+        law = self.force if law is None else law
+        force = law.get_f(displacement, velocity, acceleration)
         if force.shape != displacement.shape:
             raise ValueError(
                 "force.get_f must return one time history per active degree of freedom"
             )
         return force
 
-    def _sampled_history(self, pairs):
+    def _sampled_history(self, pairs, *, law=None):
         histories = self._reconstruct(pairs)
-        return histories[0], self._sample_force(*histories)
+        return histories[0], self._sample_force(*histories, law=law)
 
     @torch.no_grad()
     def force_history(self, X):

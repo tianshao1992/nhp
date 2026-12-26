@@ -1,5 +1,6 @@
 """Analytic first and second directional tangents of periodic Jenkins contact."""
 
+from copy import copy
 from dataclasses import dataclass
 from math import tau
 
@@ -259,16 +260,20 @@ class _FrictionDerivatives:
         return self.offsets[offset]
 
 
+def _scalar(value):
+    return float(value.detach()) if hasattr(value, "detach") else float(value)
+
+
 class _FrictionProjection:
     def __init__(self, force, pairs):
         prescribed = force.a0 is not None
         self.shape = pairs.shape
         self.nh = max(len(pairs), 2) if prescribed else len(pairs)
         self.parameters = ("kx", "ky", "n0", "mu", "a0") if prescribed else ("kx", "ky", "n0", "mu")
-        values = [getattr(force, name) for name in self.parameters]
-        self.parameter_values = tuple(
-            float(value.detach()) if hasattr(value, "detach") else float(value) for value in values
-        )
+        self.parameter_values = tuple(_scalar(getattr(force, p)) for p in self.parameters)
+        # 输入可被原位改写。Keep a value snapshot, never a view of mutable Torch storage.
+        self.pairs = pairs.copy()
+        self.phase = _scalar(force.phase)
         self.orders = np.repeat(np.arange(self.nh, dtype=float), 2)
         kt, kn, preload, mu = self.parameter_values[:4]
         if not np.isfinite(self.parameter_values).all() or kt < 0 or mu < 0:
@@ -336,6 +341,24 @@ class _FrictionProjection:
         )
         self._weights = weights(self.nh)
         self.force, self.jacobian = self._project()
+
+    def matches(self, force, pairs):
+        """Only reuse the same event problem. No tolerance near a switch."""
+        return (
+            force.integration == "event"
+            and (force.a0 is None) == (self.shape[-1] == 2)
+            and _scalar(force.phase) == self.phase
+            and self.parameter_values == tuple(_scalar(getattr(force, p)) for p in self.parameters)
+            and np.array_equal(self.pairs, pairs)
+        )
+
+    def saved_law(self, force):
+        """恢复投影时的参数。Reconstruct diagnostics even after in-place parameter changes."""
+        law = copy(force)
+        law.phase, law.a0 = self.phase, None
+        for name, value in zip(self.parameters, self.parameter_values, strict=True):
+            setattr(law, name, value)
+        return law
 
     def _coefficient_changes(self, direction):
         kt, _, _, mu = self.parameter_values[:4]

@@ -67,6 +67,14 @@ def closed_spans(closed):
 
 def closed_windows(normal_pairs):
     """Return closed windows and whether contact lasts the entire period."""
+    # |N(θ) − N₀| ≤ Σ hypot(aₕ, bₕ). 擦边与不确定情形仍逐根定位。
+    # Only skip the root search when the entire cycle has a definite sign.
+    dc = float(normal_pairs[0, 0])
+    radius = float(np.hypot(*normal_pairs[1:].T, dtype=np.float64).sum())
+    margin = 16 * len(normal_pairs) * math.ulp(max(abs(dc), radius))
+    if abs(dc) > radius + margin:
+        return ([(0.0, math.tau)], True) if dc > 0 else ([], False)
+
     phases, _, closed = find_crossings(normal_pairs)
     if np.all(closed):
         return [(0.0, math.tau)], True
