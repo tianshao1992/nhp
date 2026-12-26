@@ -45,6 +45,26 @@ class CampaignTests(unittest.TestCase):
                     with self.assertRaisesRegex(RuntimeError, "VRAM"):
                         campaign.execute("scalar", "a" * 40)
 
+    def test_output_warning_is_independent_of_force_balance(self):
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            child = root / "case"
+            child.mkdir()
+            (child / "run.json").write_text(json.dumps({"git": "abc", "finished": "done"}))
+            (child / "elasticity.csv").write_text(
+                "trial,passed,residual,scaled_residual,output\n"
+                + "1,True,1e-9,1e-9,9e-4\n" * 6
+                + "2,True,1e-13,1e-13,1e-7\n" * 6
+            )
+            info = campaign.check_results(root, "abc", "cpu-medium")
+            self.assertEqual((info["misses"], info["outputs_checked"]), (0, 12))
+            self.assertEqual((info["output_warnings"], info["worst_output"]), (6, 9e-4))
+            self.assertEqual(campaign.check_results(root, "abc", "cpu-tight")["misses"], 6)
+            path = child / "elasticity.csv"
+            path.write_text(path.read_text().replace("9e-4", ""))
+            with self.assertRaisesRegex(RuntimeError, "Missing sensor"):
+                campaign.check_results(root, "abc", "cpu-medium")
+
     def test_completion_and_two_residuals_checked_after_warmup(self):
         with TemporaryDirectory() as tmp:
             root = Path(tmp)

@@ -3,6 +3,7 @@
 import argparse
 import csv
 import json
+import math
 import os
 import subprocess
 import sys
@@ -21,6 +22,8 @@ PLAN = {
     "gpu": "elasticity --device cuda --repeat 3",
     "cpu-medium": "elasticity --device cpu --nx 64 --width 10 --manufactured --repeat 3",
     "gpu-medium": "elasticity --device cuda --nx 64 --width 10 --manufactured --repeat 3",
+    "cpu-tight": "elasticity --device cpu --nx 64 --width 10 --manufactured --repeat 3 --rtol 1e-12",
+    "gpu-tight": "elasticity --device cuda --nx 64 --width 10 --manufactured --repeat 3 --rtol 1e-12",
     "rail": "industrial rail-79841 --methods SuperLU CPU-V GPU-V --width 1 --repeat 3",
     "direct": "industrial rail-79841 --methods SuperLU cuDSS --width 7 --repeat 3",
     "ten": "run ten --methods CPU-DST GPU-DST CPU-Checked GPU-Checked --maxiter 100 --repeat 3",
@@ -39,6 +42,8 @@ EXPECTED = {
     "gpu": 12,
     "cpu-medium": 12,
     "gpu-medium": 12,
+    "cpu-tight": 12,
+    "gpu-tight": 12,
     "rail": 9,
     "direct": 6,
     "ten": 12,
@@ -111,13 +116,34 @@ def check_results(folder, sha, stage):
         rows = [row for row in csv.DictReader(f) if row.get("trial") != "0"]
     if len(rows) != EXPECTED[stage]:
         raise RuntimeError(f"Expected {EXPECTED[stage]} measured rows, found {len(rows)}")
-    passed = sum(
-        r["passed"] == "True"
-        and float(r["residual"]) <= 1e-8
-        and float(r.get("scaled_residual", r.get("mismatch", "nan"))) <= 1e-8
-        for r in rows
+    tolerance = 1e-12 if stage.endswith("-tight") else 1e-8
+    misses, outputs = 0, []
+    for row in rows:
+        second = row.get("scaled_residual", row.get("mismatch", "nan"))
+        if not (
+            row["passed"] == "True"
+            and 0 <= float(row["residual"]) <= tolerance
+            and 0 <= float(second) <= tolerance
+        ):
+            misses += 1
+        # A small force residual can hide a large displacement error in a soft mode.
+        # 保留输出复核的独立结论。没有测点的算例不计为已核验。
+        if row.get("output"):
+            error = float(row["output"])
+            if not math.isfinite(error) or error < 0:
+                raise RuntimeError("Invalid sensor error")
+            outputs.append(error)
+    if PLAN[stage].split()[0] in ("elasticity", "schur", "industrial") and len(outputs) != len(
+        rows
+    ):
+        raise RuntimeError("Missing sensor errors")
+    return dict(
+        rows=len(rows),
+        misses=misses,
+        outputs_checked=len(outputs),
+        output_warnings=sum(e > 1e-6 for e in outputs),
+        worst_output=max(outputs, default=None),
     )
-    return {"rows": len(rows), "misses": len(rows) - passed}
 
 
 def execute(stage, sha):

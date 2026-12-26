@@ -71,6 +71,7 @@ python -m research.sparse_solvers.campaign contact --execute "$SHA"
 |---|---|---|
 | `cpu`、`gpu` | H8 悬臂梁，1,800 自由度，三列自由端角点力 | 同一全阶稀疏参考解。比较节点块 Jacobi、单候选 AMG、三平移和六个几何刚体候选。核对三向端点位移 |
 | `cpu-medium`、`gpu-medium` | H8 梁，23,232 自由度，三列制造解 | 相同候选，跳过全局 LU。勿把载荷变化解释成纯网格效应 |
+| `cpu-tight`、`gpu-tight` | 同一网格、载荷、预条件器与步数上限 | 只将双残差目标从 $10^{-8}$ 收紧到 $10^{-12}$，检查弱模态引起的端点误差能否降至 $10^{-6}$ 以内 |
 | `schur` | CPU，H8 梁，2、4、8 子域 | 全局 SuperLU、全局 Jacobi PCG、界面 PCG，另加每个切面六个刚体方向。比较填充、步数和全成本 |
 | `contact` | CPU，二维链，8 自由度，3 阶谐波 | 三频率、两幅值、三预压。每轮对照两种缓存设置及全阶 Newton，核对开离、滑移时间占比和分解数 |
 | `ad` | CPU，固定频率 1.4、幅值 1、三预压 | 自动微分与全阶解对照，再与 `contact` 的相同工况比。它只跑两次正式轮，供核对导数路径 |
@@ -128,6 +129,13 @@ python -m research.sparse_solvers.m3e guenda11m --trace --methods GPU-V --basis 
 M³E 的载荷是由原矩阵和固定种子 42 的参考位移生成的 $b=Ax_*$。对原矩阵保持 `--shift 0`。非零移位改变问题。多列复用另按 [T04](../industrial/README.md) 逐列记录，种子顺次递增。
 
 ## 4　读数与交接
+
+**先看测点，再排速度。** 沿低刚度方向，$e=A^{-1}r$ 会放大很小的残差。`acceptance.json` 中的 `misses` 只检查各阶段的求解准则。`outputs_checked` 表示有输出误差列的正式行数，`output_warnings` 单列超过 $10^{-6}$ 的行数，`worst_output` 为最差相对输出误差。无测点时为零行和空值。警告保留正常退出码，供追查尚未达标的测点。若 `medium` 出现警告，在两端分别运行下列严格对照。比较同一批算法时只用同一容差下输出也达标的记录。
+
+~~~bash
+python -m research.sparse_solvers.campaign cpu-tight --execute "$SHA"
+python -m research.sparse_solvers.campaign gpu-tight --execute "$SHA"
+~~~
 
 - 每个 `campaign` 目录位于 `research/sparse_solvers/results/runs/`。根层 `run.json` 记录版本、线程、软件包和探针，子目录保留求解器配置、CSV 和结束时间。`acceptance.json` 核对正式行数和残差，`misses` 非零时进程返回 1。中断、版本不符、缺行或缺少 `finished` 都要查日志。仅凭返回码不能判断数值收敛。
 - 对线性解独立计算 $r=b-Ax$ 和 $D=\mathrm{diag}(A)$，要求 $\|r\|/\|b\|$ 与 $\|D^{-1/2}r\|/\|D^{-1/2}b\|$ 均不超过 $10^{-8}$，跨载荷取最差值。另查 `forward`、`energy` 和 `output`。若输出误差超过 $10^{-6}$，单独说明并复核参考解和弱模态，不纳入同精度物理量排名。SuperLU 与自己的参考解比较只检验一致性。
