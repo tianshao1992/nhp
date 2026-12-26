@@ -34,6 +34,14 @@ python -m docs.build_pages
 
 </details>
 
+## 2026-12-27 · 接触端口校正的同点复用与分阶段计时
+
+**影响** `ContactHarmonics.solve` 和 `solve_receptance` 新增可选的 `timing_hook` 和 `reuse_state`。同点复用默认关闭，仅用于一次固定力律的 LM 求解。独立的全阶力平衡复核始终重新投影。原有响应列缓存可单独控制。
+
+**复核** `test_receptance.py` 和 `test_contact_harmonics.py` 覆盖系数缓冲区原地更新、相邻浮点值、两种微分后端和重新计算接触反力。按[接触扫频对照](research/sparse_solvers/README.md)使用 `--compare-states --repeat 4` 轮换四种配置，加 `--profile` 单独定位耗时。嵌套计时不可重复相加。
+
+- [628ca80](https://github.com/tianshao1992/nhp/commit/628ca808a717461afacab1dcec946939622d62e1) Profile full contact sweeps and reuse exact LM states within a single port solve
+
 ## 2026-12-27 · 分区界面的稀疏粗空间
 
 **影响** `SchurPCG` 接受稀疏界面基，按子域选取实际支撑列，分批回代并复用缩放后的粗方程分解。稠密输入与默认对照方法保持原有路径。新增常驻基字节数、粗分解存储计数和可选的独立算子计时。局部支撑决定压缩效果。
