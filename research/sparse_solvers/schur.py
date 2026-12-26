@@ -17,7 +17,7 @@ from research.sparse_solvers.systems import System
 from research.sparse_solvers.verification import cantilever
 
 DEFAULT_METHODS = ("SuperLU", "Jacobi", "Schur", "Schur-RBM")
-METHODS = (*DEFAULT_METHODS, "Schur-Sparse")
+METHODS = (*DEFAULT_METHODS, "Schur-Sparse", "Schur-Principal", "Nodal")
 
 
 def partition(nx, width, parts):
@@ -67,12 +67,13 @@ def measure(system, labels, modes, parts, method, trial, rtol, maxiter, *, probe
         raise ValueError(f"Unknown method {method}")
     a, b = system.a, system.b
     factor_nnz = rank = trace_bytes = coarse_nnz = 0
+    interior_nnz = largest_nnz = 0
     start = perf_counter()
     if method == "SuperLU":
         solver = splu(a.tocsc(), permc_spec="MMD_AT_PLUS_A")
         factor_nnz = solver.nnz
-    elif method == "Jacobi":
-        solver = PCG(a)
+    elif method in ("Jacobi", "Nodal"):
+        solver = PCG(a, preconditioner="nodal3" if method == "Nodal" else "jacobi")
     else:
         basis = None
         if method in ("Schur-RBM", "Schur-Sparse"):
@@ -83,9 +84,12 @@ def measure(system, labels, modes, parts, method, trial, rtol, maxiter, *, probe
             else:
                 basis = block_diag(*traces)
             rank = basis.shape[1]
-        solver = SchurPCG(a, labels, coarse=basis)
+        preconditioner = "principal" if method == "Schur-Principal" else "jacobi"
+        solver = SchurPCG(a, labels, preconditioner=preconditioner, coarse=basis)
         del basis
         factor_nnz = solver.factor_nnz
+        sizes = [domain.factor.nnz for domain in solver.domains]
+        interior_nnz, largest_nnz = sum(sizes), max(sizes)
         trace_bytes, coarse_nnz = solver.trace_bytes, solver.coarse_factor_nnz
     ready = perf_counter()
 
@@ -93,7 +97,7 @@ def measure(system, labels, modes, parts, method, trial, rtol, maxiter, *, probe
     accepted = True
     if method == "SuperLU":
         x = solver.solve(b)
-    elif method == "Jacobi":
+    elif method in ("Jacobi", "Nodal"):
         x = np.empty_like(b)
         for j, load in enumerate(b.T):
             out = solver.solve(load, rtol=rtol, maxiter=maxiter)
@@ -122,6 +126,8 @@ def measure(system, labels, modes, parts, method, trial, rtol, maxiter, *, probe
         method=method,
         coarse_rank=rank,
         factor_nnz=factor_nnz,
+        interior_nnz=interior_nnz,
+        largest_nnz=largest_nnz,
         coarse_factor_nnz=coarse_nnz,
         trace_bytes=trace_bytes,
         action_us=action,

@@ -9,7 +9,9 @@ from numpy.testing import assert_allclose, assert_array_equal
 from scipy import sparse
 from scipy.sparse.linalg import splu
 
-from nhp.fem.schur import SchurPCG
+from nhp.fem import SchurPCG, layer_partition
+from research.sparse_solvers.reservoir import node_graph
+from research.sparse_solvers.reservoir_schur import study
 from research.sparse_solvers.schur import METHODS, beam, measure, partition
 
 
@@ -18,6 +20,83 @@ def chain(n=8):
 
 
 class SchurTests(unittest.TestCase):
+    def test_layer_cuts_preserve_xyz_and_match_explicit_interface(self):
+        # One long y-to-z edge only. Permute whole nodes, not the xyz components.
+        k = sparse.kron(chain(17), np.eye(3), format="lil")
+        k[1, 20] = k[20, 1] = -0.05
+        order = np.random.default_rng(5).permutation(17)
+        dofs = (3 * order[:, None] + np.arange(3)).ravel()
+        a = k.tocsr()[dofs][:, dofs]
+        graph = node_graph(a, chunk=3)
+        before = graph.copy()
+        tags = layer_partition(graph, 3, seed=int(np.argmin(order)))
+        assert_array_equal(np.unique(tags), [-1, 0, 1, 2])
+        self.assertEqual((graph != before).nnz, 0)
+        labels = np.repeat(tags, 3)
+        g, i = np.flatnonzero(labels < 0), np.flatnonzero(labels >= 0)
+        rows, cols = a.nonzero()
+        coupled = (labels[rows] >= 0) & (labels[cols] >= 0)
+        assert_array_equal(labels[rows[coupled]], labels[cols[coupled]])
+        dense = a.toarray()
+        c = dense[np.ix_(g, g)]
+        b = dense[np.ix_(i, g)]
+        schur = c - b.T @ np.linalg.solve(dense[np.ix_(i, i)], b)
+        rhs = np.column_stack([labels >= 0, labels < 0]).astype(float)
+        reference = splu(a.tocsc()).solve(rhs)
+        for method in ("jacobi", "principal"):
+            solver = SchurPCG(a, labels, preconditioner=method)
+            eye = np.eye(len(g))
+            assert_allclose(solver.operator @ eye, schur, atol=1e-13)
+            v = np.arange(len(g), dtype=float)
+            expected = np.linalg.solve(c, v) if method == "principal" else v / np.diag(c)
+            assert_allclose(solver._precondition(v), expected)
+            out = solver.solve(rhs, rtol=1e-11)
+            self.assertTrue(out.converged)
+            assert_allclose(out.x, reference, atol=1e-9, rtol=1e-10)
+
+    def test_undirected_layers_and_impossible_cuts(self):
+        upper = sparse.triu(chain(9), k=1)
+        labels = layer_partition(upper, 5, seed=4)
+        assert_array_equal(labels[1::2], -np.ones(4))
+        assert_array_equal(np.sort(labels[::2]), np.arange(5))
+        with self.assertRaisesRegex(ValueError, "layers"):
+            layer_partition(upper, 5, seed=4, peripheral=False)
+        with self.assertRaisesRegex(ValueError, "connected"):
+            layer_partition(sparse.eye(6), 2)
+        with self.assertRaisesRegex(ValueError, "layers"):
+            layer_partition(sparse.csr_matrix(np.ones((6, 6))), 2)
+        for parts, seed in ((2, 9), (2, -1), (1, 0), (3.2, 1), (True, 0), (6, 0)):
+            with self.assertRaises(ValueError):
+                layer_partition(upper, parts, seed=seed)
+
+    def test_graph_study_has_common_loads_and_unrepeated_controls(self):
+        a = sparse.kron(chain(31), np.eye(3), format="csr")
+        options = dict(
+            parts=[2, 3],
+            methods=["Nodal", "SuperLU", "Schur", "Schur-Principal"],
+            max_nodes=20,
+            loads=2,
+            repeat=1,
+            rtol=1e-10,
+            maxiter=100,
+        )
+        rows = list(study(a, 15, 6, **options))
+        self.assertEqual(len(rows), 20)
+        for r in rows:
+            self.assertEqual((r["n"], r["columns"]), (39, 2))
+            self.assertTrue(r["passed"])
+            self.assertLess(r["forward"], 1e-8)
+            self.assertAlmostEqual(r["cold_ms"], r["partition_ms"] + r["total_ms"])
+            if r["parts"]:
+                self.assertGreaterEqual(r["imbalance"], 1)
+                self.assertGreater(r["largest_nnz"], 0)
+                self.assertGreaterEqual(r["interior_nnz"], r["largest_nnz"])
+                self.assertEqual(
+                    r["factor_nnz"] > r["interior_nnz"], r["method"] == "Schur-Principal"
+                )
+            else:
+                self.assertEqual((r["partition_ms"], r["interface"]), (0, 0))
+
     def test_overlapping_sparse_traces_match_explicit_schur_and_dense_projection(self):
         # Six interface nodes, permuted numbering and overlapping coarse supports.
         order = np.random.default_rng(41).permutation(13)

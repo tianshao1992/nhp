@@ -6,9 +6,52 @@ from numbers import Integral
 import numpy as np
 from scipy.linalg import norm
 from scipy.sparse import coo_matrix, csr_matrix, issparse
+from scipy.sparse.csgraph import dijkstra
 from scipy.sparse.linalg import LinearOperator, SuperLU, cg, splu
 
 from .pcg import _coarse
+
+
+def layer_partition(graph, parts, *, seed=0, peripheral=True):
+    """Cut whole distance layers of a connected, undirected sparse graph.
+
+    Each vertex gets one label. Repeat node labels for all their DOFs before
+    passing them to SchurPCG. Include every coupling, even across components.
+    从远端重新分层，按累计顶点数近似等分。层宽不均时不保证均衡。
+    """
+    if not issparse(graph) or graph.ndim != 2 or graph.shape[0] != graph.shape[1]:
+        raise ValueError("Expected a square sparse graph")
+    n = graph.shape[0]
+    if any(isinstance(v, bool) or not isinstance(v, Integral) for v in (parts, seed)):
+        raise ValueError("Expected integer parts and seed")
+    if not 0 <= seed < n or not 2 <= parts <= (n + 1) // 2:
+        raise ValueError("Expected a valid seed and enough vertices for distinct interiors")
+    # Treat either orientation as an edge, regardless of sign or units.
+    edges = csr_matrix(graph, dtype=bool, copy=True)
+    edges.eliminate_zeros()
+    distance = dijkstra(edges, directed=False, indices=seed, unweighted=True)
+    if not np.isfinite(distance).all():
+        raise ValueError("Expected a connected graph")
+    if peripheral:
+        distance = dijkstra(edges, directed=False, indices=distance.argmax(), unweighted=True)
+    layer = distance.astype(np.intp)
+    counts = np.bincount(layer)
+    if len(counts) < 2 * parts - 1:
+        raise ValueError("Too few layers for nonempty interiors. Use fewer parts or another seed")
+
+    # Pick the layer whose population midpoint is nearest each quantile.
+    # Reserve one layer per remaining cut and one per remaining interior.
+    mid = np.cumsum(counts) - 0.5 * counts
+    cuts = np.searchsorted((mid[:-1] + mid[1:]) / 2, np.arange(1, parts) * (n / parts))
+    lower = 1
+    for i, cut in enumerate(cuts):
+        upper = len(counts) - 2 * (parts - i - 1)
+        cuts[i] = min(max(cut, lower), upper)
+        lower = cuts[i] + 2
+    # Every edge spans at most one layer. No edge jumps over a separator.
+    labels = np.searchsorted(cuts, np.arange(len(counts)))
+    labels[cuts] = -1
+    return labels[layer]
 
 
 @dataclass(frozen=True)

@@ -12,7 +12,7 @@ from .matrices import FEMatrices
 from .pcg import PCG, PCGResult, rigid_body_modes
 from .ports import PortUpdate
 from .reduction import craig_bampton
-from .schur import SchurPCG, SchurResult
+from .schur import SchurPCG, SchurResult, layer_partition
 from .separable import box_solve
 from .shifted import ShiftedKrylov, ShiftedResult
 
@@ -34,6 +34,7 @@ __all__ = [
     "block_pcg",
     "box_solve",
     "craig_bampton",
+    "layer_partition",
     "pardiso64",
     "pardiso_memory",
     "pardiso_sequence",

@@ -147,6 +147,19 @@ $$
 
 `local.csv` 对照节点块 Jacobi、标量 V 循环、节点三列平移与六列归档候选。归档第一轴来自节点编号，六列仅作代数候选。排除预热轮，逐项核对原始子块的两种真实残差、前向误差和能量误差，保留未通过记录。全尺寸原方程另见 [M³E 入口](m3e.py)。
 
+### 同一气藏子块，界面越小越好吗？
+
+[分层分区实验](reservoir_schur.py)在上述固定边界邻域上比较两种出发点。`seed` 直接从选定节点分层，`peripheral` 先找到一个最远节点，再从那里重新分层。两种方法都选择最靠近累计节点数分位点的完整层，并给相邻内部区域各留至少一层。无权图中一条边只可能连接同层或相邻层，因而不会跳过完整界面。层宽不均时，内部节点数不一定均衡。
+
+~~~bash
+python -m research.sparse_solvers.reservoir_schur --seeds 0 1908733 3817465 --radius 8 --parts 2 4 --repeat 3
+python -m research.sparse_solvers.reservoir_schur --seeds 1908733 --radius 8 --parts 2 4 --loads 3 --repeat 3
+~~~
+
+`Nodal` 在全域做三分量块 Jacobi PCG，`SuperLU` 在整个子块直接分解。两者每轮各执行一次。另两种方法对每个分区分别测试，`Schur` 用 $\mathrm{diag}(A_{\Gamma\Gamma})$，`Schur-Principal` 额外分解 $A_{\Gamma\Gamma}$ 作为预条件器。两者均通过局部回代应用 Schur 算子。仅比较子域数和界面大小会漏掉内部填充与每步回代成本。可用 `--methods Nodal Schur Schur-Principal` 跳过整块分解。扩大半径前需先核算容量。
+
+`schur.csv` 的 `imbalance` 是最大内部节点数与平均值之比。`interior_nnz` 与 `largest_nnz` 是内部 SuperLU 存储计数之和及最大值，`factor_nnz` 还包含可选的界面主块分解。这些计数不等于进程峰值。`cold_ms` 包含从局部矩阵构图、分区与求解器整次计时，不含抽取、生成制造解和外部复核。每批共用一次分解，`steps` 累加各列步数，误差取最坏列。不同载荷数保留相同的第一列。
+
 ## 怎样读数
 
 实对称正定系统 $Ax=b$ 使用正定的 $M$ 近似 $A$。PCG 对应的谱为 $S=M^{-1/2}AM^{-1/2}$。令 $\kappa=\lambda_{\max}(S)/\lambda_{\min}(S)$，有经典上界

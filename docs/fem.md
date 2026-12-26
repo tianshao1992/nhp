@@ -1,8 +1,29 @@
 # 有限元矩阵如何接入谐波平衡
 
+[主页](../README.md) · [设计](architecture.md) · [输入文件](../nhp/models/fem/) · [回归测试](../tests/test_fem.py)
+
 [大型系统的三组验证](../research/benchmarks/gpu_validation/README.md)涵盖 `PCG(..., preconditioner="elastic", candidates=B)`、`SchurPCG` 与 `ContactHarmonics`。前两项限实正定问题，第三项对每个谐波的复动刚度做稀疏分解。
 
-[主页](../README.md) · [设计](architecture.md) · [输入文件](../nhp/models/fem/) · [回归测试](../tests/test_fem.py)
+## 从节点连接图生成 Schur 界面
+
+对没有现成分区的连通结构，可从稀疏节点图构造 Schur 界面。图中必须包含所有非零耦合，任意两个节点之间只要有一个分量耦合就要连边。以下例子假设每个节点保留连续的三个位移分量。
+
+~~~python
+import numpy as np
+from scipy.sparse import csr_matrix
+from nhp.fem import SchurPCG, layer_partition
+
+blocks = K.tobsr(blocksize=(3, 3))
+n = K.shape[0] // 3
+graph = csr_matrix((np.ones(len(blocks.indices), bool), blocks.indices, blocks.indptr), shape=(n, n))
+tags = layer_partition(graph, parts=4, seed=0)
+solver = SchurPCG(K, np.repeat(tags, 3), preconditioner="principal")
+result = solver.solve(B, rtol=1e-8)
+if not result.converged:
+    raise ArithmeticError((result.residual, result.scaled_residual))
+~~~
+
+`layer_partition` 按无向图距离选整层为界面，返回原顶点顺序的标签，界面为 −1。默认从首轮最远点重新分层，`peripheral=False` 可直接使用指定起点。不连通或层数不足时会报错。若约束已消去部分分量，应按真实自由度映射标签。参见[气藏主子块的分区对照](../research/sparse_solvers/README.md)。
 
 ## 四面体与六面体的统一装配
 
