@@ -19,6 +19,48 @@ def poisson(side):
 
 @unittest.skipUnless(find_spec("pyamg"), "Optional PyAMG")
 class MultigridTests(unittest.TestCase):
+    def test_block_spectrum_and_coordinate_rotation(self):
+        from nhp.fem import PCG
+        from nhp.fem._nodal import _damping
+
+        # The same physical anisotropy in two frames. 同步变换候选和残差。
+        k = poisson(8)
+        d = np.diag([1.0, 10.0, 100.0])
+        q = 2 * np.ones((3, 3)) / 3 - np.eye(3)
+        t = np.kron(np.eye(64), q)
+        b = np.tile(np.eye(3), (64, 1))
+        a = sparse.kron(k, d, format="csr")
+        rotated = sparse.kron(k, q @ d @ q.T, format="csr")
+        rotated = (rotated + rotated.T) / 2
+        # One identity block plus degree copies of -I/4. Split rows across batches.
+        graph = a.tobsr(blocksize=(3, 3))
+        degree = np.diff(graph.indptr) - 1
+        linv = np.tile(np.linalg.inv(np.linalg.cholesky(4 * d)), (64, 1, 1))
+        scale = (4 / 3) / (1 + degree * np.sqrt(3) / 4)
+        assert_allclose(_damping(graph, linv, batch=3), scale, atol=1e-14)
+        w = np.kron(np.diag(scale), np.linalg.inv(4 * d))
+        a0 = a.toarray()
+        root = np.sqrt(w)
+        self.assertLessEqual(np.linalg.eigvalsh(root @ a0 @ root)[-1], 4 / 3)
+        fine, coarse = _hierarchy(a, b, nodal=True)
+        p = fine.P.toarray()
+        transfer = (np.eye(len(b)) - w @ a0) @ p
+        expected = 2 * w - w @ a0 @ w + transfer @ np.linalg.solve(coarse.A.toarray(), transfer.T)
+        pcg = PCG(a, preconditioner="elastic-block", candidates=b)
+        op = pcg.apply(np.eye(len(b)))
+        assert_allclose(op, expected, atol=1e-13)
+        self.assertGreater(np.linalg.eigvalsh(op)[0], 0)
+        other = PCG(rotated, preconditioner="elastic-block", candidates=t @ b)
+        r = np.random.default_rng(22).normal(size=(len(b), 4))[:, ::2]
+        original = r.copy()
+        assert_allclose(other.apply(t @ r), t @ pcg.apply(r), atol=1e-12)
+        assert_allclose(other.apply(t @ r[:, 0]), t @ op @ r[:, 0], atol=1e-12)
+        assert_array_equal(r, original)
+        self.assertTrue(other.solve(t @ r[:, 0]).converged)
+        for options in ({}, dict(nodal=True, additive=True)):
+            with self.assertRaisesRegex(ValueError, "multiplicative"):
+                multigrid(a, block=True, candidates=b, **options)
+
     def test_nodal_requires_complete_xyz_and_three_or_six_columns(self):
         for n, k in ((99, 1), (100, 3), (99, 4)):
             with self.assertRaisesRegex(ValueError, "xyz"):
@@ -112,6 +154,8 @@ class MultigridTests(unittest.TestCase):
             (6, "elastic"),
             (3, "elastic-additive"),
             (6, "elastic-additive"),
+            (3, "elastic-block"),
+            (6, "elastic-block"),
         ):
             options = dict(preconditioner=method, candidates=modes[:, :k])
             cpu = PCG(system.a, **options)

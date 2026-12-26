@@ -6,13 +6,13 @@
 
 ## 节点 AMG 的最细层
 
-对消除刚体零模态后的实正定刚度阵，按完整 xyz 节点提供三列平移或六列刚体候选。两种选项复用相同的聚合规则。每个求解器对象可以服务多个载荷。
+对消除刚体零模态后的实正定刚度阵，按完整 xyz 节点提供三列平移或六列刚体候选。三种选项复用相同的聚合规则。每个求解器对象可以服务多个载荷。
 
 ~~~python
 from nhp.fem import PCG, rigid_body_modes
 
 B = rigid_body_modes(free_nodes)
-for method in ("elastic", "elastic-additive"):
+for method in ("elastic", "elastic-additive", "elastic-block"):
     solver = PCG(K, preconditioner=method, candidates=B)
     result = solver.solve(b, rtol=1e-9)
     print(method, result.converged, result.steps, result.residual, result.scaled_residual)
@@ -26,7 +26,21 @@ M_{\mathrm{V}}=2W-WAW+(I-WA)P M_c P^T(I-AW),
 M_{\mathrm{add}}=\operatorname{diag}(A)^{-1}+\tfrac12 P M_c P^T .
 $$
 
-对任意非零向量，正对角逆提供严格正的二次型。粗层校正的二次型非负，因此相加后仍可用于 PCG。固定的半权重用于限制两项在粗空间的叠加，不保证最优。加法每次预条件省去两次最细层矩阵乘法，外层 PCG 仍需乘刚度矩阵，迭代步数可能增加。只有一层时两种选项都直接解小矩阵。按[相同载荷的对照方案](../research/sparse_solvers/README.md)核验两种真实残差与关注的测点。
+对任意非零向量，正对角逆提供严格正的二次型。粗层校正的二次型非负，因此相加后仍可用于 PCG。固定的半权重用于限制两项在粗空间的叠加，不保证最优。加法每次预条件省去两次最细层矩阵乘法，外层 PCG 仍需乘刚度矩阵，迭代步数可能增加。只有一层时三种选项都直接解小矩阵。
+
+### 节点三个方向耦合很强时
+
+`elastic-block` 保留 $M_{\mathrm{V}}$，只将首层的 $W$ 换成[带阻尼的节点块逆](../nhp/fem/_nodal.py)。例如斜向支承同时约束三个分量，单独缩放各个分量会丢失节点内的软方向。对 $D_i=A_{ii}=L_i L_i^T$ 做三阶 Cholesky 分解，定义
+
+$$
+H_{ij}=L_i^{-1}A_{ij}L_j^{-T},\quad
+\beta_i=1+\sum_{j\ne i}\|H_{ij}\|_F,\quad
+W_i=\frac{4}{3\beta_i}D_i^{-1}.
+$$
+
+对角块 $H_{ii}=I$ 的谱范数为 1，其余块的谱范数用 Frobenius 范数从上方估计。用块对角矩阵 $L^T$ 做相似变换，$WA$ 变为按块行乘 $4/(3\beta_i)$ 的 $H$。在 $\max_i \|x_i\|_2$ 范数下算子范数至多为 $4/3$，所以 $2W-WAW$ 正定。独立使用的 `nodal3` 没有这个阻尼，也没有粗层。
+
+正交改变节点分量基时，归一化块左右只差正交变换，$\beta_i$ 保持不变。这个性质只针对平滑器。完整迭代还受粗空间、舍入和逐分量缩放残差影响。分批计算权重需要额外建立时间，按[相同载荷的对照方案](../research/sparse_solvers/README.md)比较整次耗时、两种真实残差和测点误差。
 
 ## 从节点连接图生成 Schur 界面
 

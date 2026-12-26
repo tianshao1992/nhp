@@ -7,6 +7,7 @@ import numpy as np
 from scipy.linalg import norm, solve_triangular
 from scipy.sparse import csr_matrix, issparse
 
+from ._nodal import nodal_jacobi
 from .residual import _checked_residual
 
 
@@ -71,29 +72,6 @@ def rigid_body_modes(nodes):
     return basis.reshape(-1, 6)
 
 
-def _nodal3(a, diagonal, xp):
-    """Block Jacobi for consecutive xyz triples. 不将整张稀疏矩阵转成块格式。"""
-    if len(diagonal) % 3:
-        raise ValueError("nodal3 requires complete xyz triples")
-    blocks = np.empty((len(diagonal) // 3, 3, 3))
-    blocks[:, range(3), range(3)] = diagonal.reshape(-1, 3)
-    adjacent = a.diagonal(1)
-    blocks[:, 0, 1] = blocks[:, 1, 0] = adjacent[::3]
-    blocks[:, 1, 2] = blocks[:, 2, 1] = adjacent[1::3]
-    blocks[:, 0, 2] = blocks[:, 2, 0] = a.diagonal(2)[::3]
-    # Factor in batches. Keep exactly one 3×3 inverse per node on the device.
-    for start in range(0, len(blocks), 1 << 16):
-        local = blocks[start : start + (1 << 16)]
-        linv = np.linalg.inv(np.linalg.cholesky(local))
-        local[:] = linv.transpose(0, 2, 1) @ linv
-    inverse = xp.asarray(blocks)
-
-    def apply(r):
-        return (inverse @ r.reshape(len(inverse), 3, -1)).reshape(r.shape)
-
-    return apply
-
-
 class PCG:
     """Build once per real SPD matrix. Each solve accepts a real host vector.
 
@@ -102,6 +80,7 @@ class PCG:
     columns on complete xyz triples. Keep these dense bases narrow.
     `elastic-additive` adds a diagonal and a half-weighted coarse correction
     on the finest level, keeping the same aggregation as `elastic`.
+    `elastic-block` uses paired damped xyz blocks on the finest level.
     `nodal3` groups consecutive triples and requires node-major xyz numbering.
     A custom preconditioner must be a fixed linear SPD map on the chosen device.
     It must preserve the residual and return a new vector (or block for block PCG).
@@ -146,7 +125,7 @@ class PCG:
         self.weight = xp.asarray(self.scale)
         if callable(preconditioner) and candidates is None:
             self.apply = preconditioner
-        elif preconditioner in ("amg", "elastic", "elastic-additive"):
+        elif preconditioner in ("amg", "elastic", "elastic-additive", "elastic-block"):
             from .multigrid import multigrid
 
             self.apply = multigrid(
@@ -155,16 +134,18 @@ class PCG:
                 cuda=cuda,
                 nodal=preconditioner != "amg",
                 additive=preconditioner == "elastic-additive",
+                block=preconditioner == "elastic-block",
                 _fine=self.a,
             )
         elif preconditioner == "jacobi" and candidates is None:
             inverse = xp.asarray(1 / diagonal)
             self.apply = lambda r: (inverse if r.ndim == 1 else inverse[:, None]) * r
         elif preconditioner == "nodal3" and candidates is None:
-            self.apply = _nodal3(a, diagonal, xp)
+            self.apply = nodal_jacobi(a, diagonal, xp)
         else:
             raise ValueError(
-                "Choose jacobi, nodal3, amg, elastic, elastic-additive or a fixed SPD map. "
+                "Choose jacobi, nodal3, amg, elastic, elastic-additive, elastic-block "
+                "or a fixed SPD map. "
                 "Only AMG accepts candidates"
             )
         self.t = None

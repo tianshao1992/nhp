@@ -4,6 +4,8 @@ import numpy as np
 from scipy import sparse
 from scipy.linalg import solve_triangular
 
+from ._nodal import nodal_jacobi
+
 _COARSE = 96
 
 
@@ -73,7 +75,9 @@ def _coarse_factor(a):
     return solve_triangular(lower, np.eye(n), lower=True)
 
 
-def multigrid(a, *, candidates=None, cuda=False, nodal=False, additive=False, _fine=None):
+def multigrid(
+    a, *, candidates=None, cuda=False, nodal=False, additive=False, block=False, _fine=None
+):
     """Return M(r) for float64 NumPy or CuPy residual vectors and column blocks.
 
     调用方保证 A 实对称正定，先消除自由刚体模态。可提供近零空间列 B。
@@ -84,7 +88,10 @@ def multigrid(a, *, candidates=None, cuda=False, nodal=False, additive=False, _f
     The paired smoothing contribution 2W − WAW is positive definite.
     additive=True replaces only the finest pair by D⁻¹ + ½ P M_c Pᵀ.
     省去两次最细层稀疏乘法，可能增加迭代步数。小型单层问题仍直接求解。
+    block=True keeps the V-cycle but uses damped 3×3 inverses on the fine grid.
     """
+    if block and (not nodal or additive):
+        raise ValueError("Block smoothing requires a nodal multiplicative cycle")
     if cuda:
         import cupy as xp
         from cupyx.scipy.sparse import csr_matrix
@@ -109,11 +116,20 @@ def multigrid(a, *, candidates=None, cuda=False, nodal=False, additive=False, _f
         if i:
             matrix = 0.5 * (matrix + matrix.T)  # Galerkin roundoff
         matrix.sort_indices()
-        row_sum = np.asarray(abs(matrix).sum(axis=1)).ravel()
-        w = np.divide(4 / 3, row_sum, out=np.zeros_like(row_sum), where=row_sum > 0)
+        if i == 0 and block:
+            w = nodal_jacobi(matrix, matrix.diagonal(), xp, graph=level.A)
+        else:
+            row_sum = np.asarray(abs(matrix).sum(axis=1)).ravel()
+            w = np.divide(4 / 3, row_sum, out=np.zeros_like(row_sum), where=row_sum > 0)
+            w = xp.asarray(w)
         # Reuse PCG's fine CSR, the largest matrix on the device.
         operator = _fine if i == 0 and _fine is not None else csr_matrix(matrix)
-        levels.append((operator, prolong, restrict, xp.asarray(w)))
+        levels.append((operator, prolong, restrict, w))
+
+    def smooth(w, r, *, out=None):
+        if callable(w):
+            return w(r)
+        return xp.multiply(w if r.ndim == 1 else w[:, None], r, out=out)
 
     def apply(r):
         if (
@@ -130,9 +146,7 @@ def multigrid(a, *, candidates=None, cuda=False, nodal=False, additive=False, _f
             r = restrict @ r
         saved = []
         for matrix, _, restrict, w in levels:
-            if r.ndim == 2:
-                w = w[:, None]
-            x = w * r
+            x = smooth(w, r)
             # Reuse private buffers only. 保留原残差，不跨调用共享工作数组。
             defect = matrix @ x
             xp.subtract(r, defect, out=defect)
@@ -140,14 +154,11 @@ def multigrid(a, *, candidates=None, cuda=False, nodal=False, additive=False, _f
             r = restrict @ defect
         correction = inverse.T @ (inverse @ r)
         for matrix, p, _, w in reversed(levels):
-            if r.ndim == 2:
-                w = w[:, None]
             x, defect = saved.pop()
             error = p @ correction
             defect -= matrix @ error
-            defect *= w
             x += error
-            x += defect
+            x += smooth(w, defect, out=defect)
             correction = x
         if fine is not None:
             correction *= 0.5
