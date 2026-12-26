@@ -1,5 +1,6 @@
 """稀疏有限元 / Matrix exchange and optional CPU or GPU assembly."""
 
+from ._pardiso import PardisoMemory, pardiso64, pardiso_memory
 from ._pardiso import sequence as pardiso_sequence
 from .abaqus import read_abaqus
 from .ansys import read_ansys
@@ -18,6 +19,7 @@ __all__ = [
     "FEMatrices",
     "PCG",
     "PCGResult",
+    "PardisoMemory",
     "PortUpdate",
     "ShiftedKrylov",
     "ShiftedResult",
@@ -26,6 +28,8 @@ __all__ = [
     "block_pcg",
     "box_solve",
     "craig_bampton",
+    "pardiso64",
+    "pardiso_memory",
     "pardiso_sequence",
     "read_abaqus",
     "read_ansys",

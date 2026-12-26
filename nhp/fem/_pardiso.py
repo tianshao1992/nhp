@@ -3,6 +3,7 @@
 import ctypes as ct
 import os
 from contextlib import contextmanager
+from dataclasses import dataclass
 from functools import cache
 from numbers import Integral
 from pathlib import Path
@@ -41,8 +42,49 @@ def _runtime(path):
     return lib
 
 
-def _int(value):
-    return ct.byref(ct.c_int(value))
+@dataclass(frozen=True)
+class PardisoMemory:
+    """Internal in-core estimates in oneMKL KB. 不包含调用者的矩阵和工作数组。"""
+
+    analysis_kb: int
+    retained_kb: int
+    numerical_kb: int
+    factor_nnz: int
+
+    @property
+    def peak_kb(self):
+        return max(self.analysis_kb, self.retained_kb + self.numerical_kb)
+
+
+def _check_threads(threads):
+    if threads is not None and (
+        isinstance(threads, bool)
+        or not isinstance(threads, Integral)
+        or not 1 <= threads <= _MAX_INT
+    ):
+        raise ValueError("threads must be a positive LP64 integer")
+
+
+def pardiso_memory(k, threads=None):
+    """Estimate SPD factor storage using only phase 11. No test of definiteness.
+
+    Even with int32 input CSR, fill may exceed 2³¹ entries. Use the dedicated
+    64-bit entry point with all its defaults (one-based CSR, no pardisoinit).
+    符号分析自身也需要内存。估算不承诺后续分解可行。
+    """
+    with _factor(k, threads, varying=False, budget=0) as estimate:
+        return estimate
+
+
+def pardiso64(k, *, max_peak_kb, threads=None):
+    """Yield solve(b) after checking in-core estimates, without repeating analysis.
+
+    限额只约束 phase 11 返回的估计值，不能限制进程实际占用。矩阵为实对称正定。
+    Use the wide integer ABI for factor fill. Input CSR still has int32 limits.
+    """
+    if isinstance(max_peak_kb, bool) or not isinstance(max_peak_kb, Integral) or max_peak_kb <= 0:
+        raise ValueError("max_peak_kb must be a positive integer")
+    return _factor(k, threads, varying=False, budget=max_peak_kb)
 
 
 def factor(k, threads=None):
@@ -140,58 +182,63 @@ class _Solve:
 
 
 @contextmanager
-def _factor(k, threads, *, varying):
-    if threads is not None and (
-        isinstance(threads, bool)
-        or not isinstance(threads, Integral)
-        or not 1 <= threads <= _MAX_INT
-    ):
-        raise ValueError("threads must be a positive LP64 integer")
+def _factor(k, threads, *, varying, budget=None):
+    _check_threads(threads)
     if "ILP64" in os.getenv("MKL_INTERFACE_LAYER", "").upper():
         raise ValueError("PARDISO requires oneMKL LP64")
     general = varying and np.iscomplexobj(k)
     kind = 13 if general else 2
     a = _matrix(k, np.complex128 if general else np.float64)
     n = a.shape[0]
-    rows, cols = (np.ascontiguousarray(v, dtype=np.int32) for v in (a.indptr, a.indices))
-    perm = np.zeros(n, np.int32)
     lib = _runtime(Path(os.getenv("MKL_RT", "")))
-
-    # 已加载的运行库可能忽略环境设置。Allow room for 64-bit initialization
-    # and reject that ABI before exposing any int32 CSR buffers to PARDISO.
     pt = (ct.c_void_p * 64)()
-    ip = (ct.c_int * 128)()
-    ip[64] = -999
-    lib.pardisoinit(pt, ct.byref(ct.c_int64(kind)), ip)
-    if ip[64] != -999:
-        raise RuntimeError("Loaded oneMKL runtime is not LP64")
-    ip[34] = 1  # zero-based CSR
-    if general:
-        # Scaling and weighted matching can use the first frequency's values
-        # in phase 11. Keep analysis structural when reusing it across Z(ω).
-        ip[10] = ip[12] = 0
+    if budget is not None:
+        # pardiso_64 has no matching pardisoinit. Use defaults and one-based indices.
+        run, integer = lib.pardiso_64, ct.c_int64
+        run.argtypes, run.restype = [ct.c_void_p] * 16, None
+        ip = (integer * 64)()
+        ip[17] = -1
+        rows, cols = (np.add(v, 1, dtype=np.int64) for v in (a.indptr, a.indices))
+    else:
+        run, integer = lib.pardiso, ct.c_int
+        # 已加载的运行库可能忽略环境设置。Allow room for 64-bit initialization
+        # and reject that ABI before exposing any int32 CSR buffers to PARDISO.
+        ip = (integer * 128)()
+        ip[64] = -999
+        lib.pardisoinit(pt, ct.byref(ct.c_int64(kind)), ip)
+        if ip[64] != -999:
+            raise RuntimeError("Loaded oneMKL runtime is not LP64")
+        ip[34] = 1
+        if general:
+            # Avoid value-dependent matching when reusing analysis across Z(ω).
+            ip[10] = ip[12] = 0
+        rows, cols = (np.ascontiguousarray(v, dtype=np.int32) for v in (a.indptr, a.indices))
+    perm = np.zeros(n, dtype=cols.dtype)
     dummy = np.zeros(n, dtype=a.dtype)
+
+    def number(value):
+        return ct.byref(integer(value))
 
     def call(phase, b=dummy):
         x = np.empty_like(b)
-        error = ct.c_int()
+        error = integer()
         if threads is not None:
             previous = lib.MKL_Set_Num_Threads_Local(threads)
         try:
-            lib.pardiso(
+            run(
                 pt,
-                _int(1),
-                _int(1),
-                _int(kind),
-                _int(phase),
-                _int(n),
+                number(1),
+                number(1),
+                number(kind),
+                number(phase),
+                number(n),
                 a.data.ctypes.data,
                 rows.ctypes.data,
                 cols.ctypes.data,
                 perm.ctypes.data,
-                _int(b.size // n),
+                number(b.size // n),
                 ip,
-                _int(0),
+                number(0),
                 b.ctypes.data,
                 x.ctypes.data,
                 ct.byref(error),
@@ -208,10 +255,19 @@ def _factor(k, threads, *, varying):
 
     solve = _Solve(a, call)
     try:
-        if varying:
+        if varying or budget is not None:
             call(11)
+            if budget is not None:
+                if min(ip[14:17]) < 0 or ip[17] < n:
+                    raise ArithmeticError("Invalid PARDISO_64 memory statistics")
+                estimate = PardisoMemory(*ip[14:18])
+                if budget == 0:
+                    yield estimate
+                    return
+                if estimate.peak_kb > budget:
+                    raise MemoryError(f"PARDISO estimate {estimate.peak_kb} KB exceeds {budget} KB")
             call(22)
-            yield solve
+            yield solve if varying else solve.__call__
         else:
             call(12)
             yield solve.__call__

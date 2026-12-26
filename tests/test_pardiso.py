@@ -11,7 +11,7 @@ import numpy as np
 from scipy.linalg import eigvalsh
 from scipy.sparse import csr_matrix, diags
 
-from nhp.fem import FEMatrices, _pardiso, craig_bampton
+from nhp.fem import FEMatrices, _pardiso, craig_bampton, pardiso64, pardiso_memory
 
 
 def stiffness():
@@ -23,6 +23,52 @@ def phases(run):
 
 
 class PardisoChecks(unittest.TestCase):
+    def test_symbolic_only_wide_counts_and_one_based_csr(self):
+        k = stiffness()
+        seen = []
+
+        def analyze(*args):
+            phase = ct.cast(args[4], ct.POINTER(ct.c_int64))[0]
+            seen.append(phase)
+            if phase == 11:
+                p = ct.cast(args[7], ct.POINTER(ct.c_int64))
+                self.assertEqual((p[0], p[7]), (1, 14))
+                self.assertEqual(args[11][0], 0)
+                args[11][14:18] = (100, 30, 110, 2**35)
+
+        with patch.object(_pardiso, "_runtime") as load:
+            lib = load.return_value
+            lib.pardiso_64.side_effect = analyze
+            lib.MKL_Set_Num_Threads_Local.return_value = 2
+            estimate = pardiso_memory(k, 4)
+            self.assertEqual(estimate.peak_kb, 140)
+            self.assertEqual(estimate.factor_nnz, 2**35)
+            self.assertEqual(seen, [11, -1])
+            lib.pardisoinit.assert_not_called()
+            lib.pardiso.assert_not_called()
+            self.assertEqual(lib.MKL_Set_Num_Threads_Local.call_args_list, [call(4), call(2)] * 2)
+            np.testing.assert_array_equal(k.indptr, stiffness().indptr)
+            seen.clear()
+            with self.assertRaises(MemoryError), pardiso64(k, max_peak_kb=139):
+                pass
+            self.assertEqual(seen, [11, -1])
+            seen.clear()
+            with pardiso64(k, max_peak_kb=140):
+                self.assertEqual(seen, [11, 22])
+            self.assertEqual(seen, [11, 22, -1])
+            for limit in (0, 0.5, True, -1):
+                with self.assertRaises(ValueError):
+                    pardiso64(k, max_peak_kb=limit)
+
+    def test_failed_symbolic_analysis_releases_without_factorization(self):
+        with patch.object(_pardiso, "_runtime") as load:
+            lib = load.return_value
+            lib.MKL_Set_Num_Threads_Local.return_value = 1
+            with self.assertRaisesRegex(ArithmeticError, "statistics"):
+                pardiso_memory(stiffness(), 3)
+            self.assertEqual(phases(lib.pardiso_64), [11, -1])
+            self.assertEqual(lib.MKL_Set_Num_Threads_Local.call_args_list, [call(3), call(1)] * 2)
+
     def test_invalid_inputs_before_loading_library(self):
         k = stiffness()
         fe = FEMatrices(K=k, M=np.eye(7))
@@ -124,6 +170,19 @@ class PardisoChecks(unittest.TestCase):
 
 @unittest.skipUnless(os.getenv("MKL_RT"), "Set MKL_RT to test oneMKL PARDISO")
 class PardisoNativeTests(unittest.TestCase):
+    def test_native_symbolic_statistics(self):
+        k = stiffness()
+        estimate = pardiso_memory(k, 1)
+        self.assertGreaterEqual(estimate.factor_nnz, k.shape[0])
+        self.assertGreater(estimate.peak_kb, 0)
+        self.assertGreaterEqual(estimate.peak_kb, estimate.analysis_kb)
+        with pardiso64(k, max_peak_kb=1024**2, threads=1) as solve:
+            b = np.arange(14.0).reshape(7, 2)
+            for rhs in (b, b[:, 0]):
+                np.testing.assert_allclose(k @ solve(rhs), rhs, atol=1e-13)
+        with self.assertRaisesRegex(RuntimeError, "released"):
+            solve(b)
+
     def test_block_vector_and_lifetime(self):
         k = stiffness()
         k.indptr, k.indices = k.indptr.astype(np.int64), k.indices.astype(np.int64)
