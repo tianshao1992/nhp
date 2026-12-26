@@ -32,10 +32,15 @@ def partition(nx, width, parts):
     return np.repeat(labels, 3 * (width + 1) ** 2)
 
 
-def beam(nx, width, loads, manufactured):
+def beam(nx, width, loads, manufactured, *, poisson=0.3, foundation=0.0):
     """Free-corner loads and measured displacements. 压力测试可跳过全局直接分解。"""
-    a, modes = cantilever(nx, width)
+    a, modes = cantilever(nx, width, poisson=poisson)
     n = a.shape[0]
+    if not 0 <= foundation < np.inf:
+        raise ValueError("Expected finite nonnegative nodal spring stiffness")
+    if foundation:
+        # One grounded x spring at every free node, before any change of frame.
+        a = a + sparse.diags(np.tile([foundation, 0.0, 0.0], n // 3))
     tip = csr_matrix((np.ones(3), (np.arange(3), np.arange(n - 1, n - 4, -1))), (3, n))
     if manufactured:
         reference = np.random.default_rng(42).standard_normal((n, loads))

@@ -94,6 +94,7 @@ class ReservoirTests(unittest.TestCase):
                 "--repeat",
                 "1",
                 "--additive",
+                "--block",
                 "--maxiter",
                 "1",
                 "--loads",
@@ -104,9 +105,16 @@ class ReservoirTests(unittest.TestCase):
             rows = []
             for path in Path(root).glob("*/local.csv"):
                 with path.open(encoding="utf8") as file:
-                    rows.extend(r for r in csv.DictReader(file) if "Additive" in r["method"])
-            self.assertEqual(len(rows), 4)
-            self.assertEqual({r["method"] for r in rows}, {"CPU-Additive3", "CPU-Additive6"})
+                    rows.extend(r for r in csv.DictReader(file) if r["columns"] == "3")
+            self.assertEqual(len(rows), 18)
+            self.assertEqual(
+                {
+                    r["method"]
+                    for r in rows
+                    if r["method"].startswith(("CPU-Additive", "CPU-Damped"))
+                },
+                {"CPU-Additive3", "CPU-Additive6", "CPU-Damped3", "CPU-Damped6"},
+            )
             self.assertTrue(all(r["passed"] == "False" for r in rows))
             self.assertTrue(all(r["columns"] == "3" and r["capped"] == "3" for r in rows))
 

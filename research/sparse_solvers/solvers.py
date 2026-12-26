@@ -5,7 +5,7 @@ from inspect import signature
 from time import perf_counter
 
 import numpy as np
-from scipy.sparse import linalg
+from scipy.sparse import issparse, linalg
 
 from nhp.fem import PCG, _cudss, _pardiso, block_pcg, box_solve
 from research.sparse_solvers.graph import graph_solver
@@ -17,17 +17,23 @@ BLOCK = {"CPU-Block", "GPU-Block"}
 ELASTIC = {
     f"{device}-{label}{k}": (name, k)
     for device in ("CPU", "GPU")
-    for label, name in (("Elastic", "elastic"), ("Additive", "elastic-additive"))
+    for label, name in (
+        ("Elastic", "elastic"),
+        ("Additive", "elastic-additive"),
+        ("Damped", "elastic-block"),
+    )
     for k in (3, 6)
 }
 
 
-def elasticity_methods(device, additive):
-    """Keep the original four controls. 可选增加相同候选的加法对照。"""
+def elasticity_methods(device, additive, block=False):
+    """Keep the original four controls. 可选对照同一粗空间下的不同平滑器。"""
     prefix = "GPU" if device == "cuda" else "CPU"
     names = ["Nodal", "V", "Elastic3", "Elastic6"]
     if additive:
         names.extend(("Checked", "Additive3", "Additive6"))
+    if block:
+        names.extend(("Damped3", "Damped6"))
     return [f"{prefix}-{name}" for name in names]
 
 
@@ -82,7 +88,7 @@ def _cg(a, method):
 
 
 @contextmanager
-def backend(a, width, method, *, modes=None):
+def backend(a, width, method, *, modes=None, checks=None):
     if method == "cuDSS":
         with _cudss.factor(a, width) as solve:
             yield solve, True
@@ -110,6 +116,8 @@ def backend(a, width, method, *, modes=None):
 
         def column(b, rtol, maxiter):
             result = solver.solve(b, rtol=rtol, maxiter=maxiter)
+            if checks is not None:
+                checks.append((result.converged, result.residual, result.scaled_residual))
             return result.x, result.steps
 
         yield column, False
@@ -137,16 +145,23 @@ def errors(system, x):
     # 核对量纲差异与物理输出 / Do not hide weak equations behind large loads.
     scale = 1 / np.sqrt(a.diagonal()[:, None])
     c = system.observer
-    output = None
+    output = corrected_output = None
     if c is not None:
-        size = norm(c @ ref)
+        truth = c @ ref
+        size = norm(truth)
         if np.any(size == 0):
             raise ValueError("Relative output error needs nonzero reference outputs")
         output = np.max(norm(c @ e) / size)
+        # Collocated ports only. For symmetric A, the remaining error is Eᵀ A E.
+        # 用已有响应列作伴随。只校正端口柔度，保留原位移误差和验收结论。
+        if c.shape == b.T.shape and np.array_equal(c.toarray() if issparse(c) else c, b.T):
+            corrected = c @ x + x.T @ r
+            corrected_output = np.max(norm(corrected - truth) / size)
     return dict(
         residual=np.max(norm(r) / norm(b)),
         scaled_residual=np.max(norm(scale * r) / norm(scale * b)),
         output=output,
+        corrected_output=corrected_output,
         forward=np.max(norm(e) / norm(ref)),
         energy=np.sqrt(np.max(abs(energy))),
     )
@@ -155,6 +170,7 @@ def errors(system, x):
 def measure(system, method, trial, *, maxiter=1500, rtol=1e-8, modes=None):
     a, b = system.a, system.b
     steps = []
+    checks = []
     accepted = True
     start = perf_counter()
     if method in BLOCK:
@@ -162,7 +178,8 @@ def measure(system, method, trial, *, maxiter=1500, rtol=1e-8, modes=None):
         ready = perf_counter()
         out = block_pcg(solver, b, rtol=rtol, maxiter=maxiter)
         done = perf_counter()
-        x, accepted = out.x, out.converged
+        checks.append((out.converged, out.residual.max(), out.scaled_residual.max()))
+        x = out.x
         steps.append(out.steps)
         del solver
     elif method in {"CPU-DST", "GPU-DST"}:
@@ -173,7 +190,7 @@ def measure(system, method, trial, *, maxiter=1500, rtol=1e-8, modes=None):
         x = box_solve(b.reshape((side,) * 3), shift=shift, cuda=method == "GPU-DST").reshape(-1, 1)
         done = perf_counter()
     else:
-        with backend(a, b.shape[1], method, modes=modes) as (solve, direct):
+        with backend(a, b.shape[1], method, modes=modes, checks=checks) as (solve, direct):
             ready = perf_counter()
             if direct:
                 x = solve(b)
@@ -185,6 +202,12 @@ def measure(system, method, trial, *, maxiter=1500, rtol=1e-8, modes=None):
             done = perf_counter()
     stop = perf_counter()
     err = errors(system, x)
+    # A plain CSR product can round a large cancelling force to zero.
+    # 补偿复核若拒绝某一列，整批不得由普通重算重新判为通过。
+    for converged, raw, scaled in checks:
+        accepted &= converged
+        err["residual"] = max(err["residual"], raw)
+        err["scaled_residual"] = max(err["scaled_residual"], scaled)
     return dict(
         case=system.name,
         n=len(b),

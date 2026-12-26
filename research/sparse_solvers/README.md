@@ -282,6 +282,29 @@ python -m research.sparse_solvers.reservoir --device cpu --seeds 3817465 --radiu
 
 排除第 0 轮。先检查 `passed`、双残差、位移和能量误差，梁还应检查末端输出。对于通过的记录，`solve_ms / steps` 衡量每步平均求解开销，包含外层更新、真实残差检查和必要传输。另比较建立层级的时间与整次时间。若加法优于乘法，再与单点和节点块 Jacobi 比较，才能判断粗层校正本身是否值得。不要把限步失效的短耗时作为加速。
 
+### 只旋转坐标轴会不会改变收敛？
+
+`--block` 增加 [Damped3 和 Damped6](../../docs/fem.md)。它们在乘法 V 循环的最细层用三分量块平滑。用相同后缀的 Elastic 作对照，保持聚合、候选与粗层算法一致。另与没有粗层的 Nodal 比较。这里每个右端仍单独做 PCG，与同时推进多列的 `CPU-Block` 不同。
+
+~~~bash
+python -m research.sparse_solvers.elasticity --nx 16 --width 4 --block --foundation 1000
+python -m research.sparse_solvers.elasticity --nx 16 --width 4 --block --foundation 1000 --rotate 45
+python -m research.sparse_solvers.elasticity --nx 12 --width 3 --block --poisson 0.499 --maxiter 1000
+python -m research.sparse_solvers.reservoir --seeds 1908733 --radius 16 --loads 3 --block
+~~~
+
+默认仍用 $\nu=0.3$ 的无附加支承 H8 悬臂梁。先在每个自由节点的原 $x$ 方向接入刚度 `--foundation` 的对地弹簧。随后按 `--rotate` 给定的角度绕 $(1,1,1)$ 统一旋转分量基。记 $T=I\otimes Q$，方程、载荷、参考解、近零空间列和观测矩阵依次变为 $TAT^T,TF,TX_*,TB,CT^T$。只改变角度时，物理问题不变。改变弹簧或泊松比时，问题本身已改变。接近不可压缩时位移型 H8 可能发生体积锁死，这里只验证离散方程。固定外边界的气藏子块只开放平滑器选项。
+
+默认三列单位端点力与三行测点满足 $C=F^T$。此时 `corrected_output` 另报静柔度校正后的最差列相对误差。令 $X$ 为返回的三列位移，$E=X_*-X$，由实对称性得
+
+$$
+G=F^T A^{-1}F,\quad
+\widehat G=F^T X+X^T(F-AX),\quad
+G-\widehat G=E^T A E .
+$$
+
+该复核复用已算的残差和位移，不求额外伴随解。它在求解计时之外执行，使用普通双精度稀疏乘法，强相消时仍受舍入影响。测点与载荷不匹配时该列留空。校正不改变全场解、`output` 或 `passed`。任一列 PCG 复核拒绝时保留失败，普通重算与求解器的两种残差各取较大值。另行核对测点，不能用校正后的柔度替代位移验收。
+
 ### 同一气藏子块，界面越小越好吗？
 
 [分层分区实验](reservoir_schur.py)在上述固定边界邻域上比较两种出发点。`seed` 直接从选定节点分层，`peripheral` 先找到一个最远节点，再从那里重新分层。两种方法都选择最靠近累计节点数分位点的完整层，并给相邻内部区域各留至少一层。无权图中一条边只可能连接同层或相邻层，因而不会跳过完整界面。层宽不均时，内部节点数不一定均衡。

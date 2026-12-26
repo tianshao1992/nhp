@@ -122,6 +122,31 @@ class MultigridTests(unittest.TestCase):
         assert_allclose(apply(b), expected, atol=1e-12, rtol=1e-12)
 
     @unittest.skipUnless(find_spec("skfem"), "Optional scikit-fem")
+    def test_rotated_beam_preserves_tip_and_directional_support(self):
+        from research.sparse_solvers.elasticity import beam, rotate
+        from research.sparse_solvers.solvers import elasticity_methods, measure
+
+        original, _ = beam(8, 2, 3, False, poisson=0.46)
+        system, modes = beam(8, 2, 3, False, poisson=0.46, foundation=100)
+        delta = system.a - original.a
+        assert_allclose(delta.diagonal(), np.tile([100, 0, 0], 72))
+        self.assertEqual(delta.nnz, 72)
+        rotated, candidates = rotate(system, modes, 45)
+        assert_allclose(rotated.a @ rotated.reference, rotated.b, atol=1e-11)
+        assert_allclose(rotated.observer @ rotated.reference, system.observer @ system.reference)
+        assert_allclose(candidates.T @ rotated.b, modes.T @ system.b, atol=1e-13)
+        self.assertEqual(
+            elasticity_methods("cpu", False, True)[-2:], ["CPU-Damped3", "CPU-Damped6"]
+        )
+        for name in ("CPU-Damped3", "CPU-Damped6"):
+            row = measure(rotated, name, 1, modes=candidates, rtol=1e-9)
+            self.assertTrue(row["passed"])
+            self.assertLess(row["output"], 1e-6)
+            self.assertLess(row["corrected_output"], 1e-9)
+        with self.assertRaises(ValueError):
+            beam(8, 2, 3, False, foundation=-1)
+
+    @unittest.skipUnless(find_spec("skfem"), "Optional scikit-fem")
     def test_elastic_modes_and_independent_tip_displacement(self):
         from research.sparse_solvers.schur import beam
         from research.sparse_solvers.solvers import measure

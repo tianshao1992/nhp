@@ -14,6 +14,38 @@ from research.sparse_solvers.systems import clustered, grid, weak_mode
 
 
 class SparseSolverTests(unittest.TestCase):
+    def test_collocated_compliance_error_is_quadratic(self):
+        from scipy.sparse import csr_matrix
+
+        case = grid(8, columns=3)
+        case.observer = csr_matrix(case.b.T)
+        e = np.random.default_rng(0).normal(size=case.b.shape) * 1e-4
+        row = errors(case, case.reference + e)
+
+        def norm(u):
+            return np.linalg.norm(u, axis=0)
+
+        expected = norm(e.T @ (case.a @ e)) / norm(case.observer @ case.reference)
+        self.assertAlmostEqual(row["corrected_output"], max(expected), places=13)
+        self.assertGreater(row["output"], row["corrected_output"])
+        case.observer = case.observer[[1, 0, 2]]
+        self.assertIsNone(errors(case, case.reference + e)["corrected_output"])
+
+    def test_checked_column_failure_survives_plain_csr_recheck(self):
+        from nhp.fem import PCG, PCGResult
+
+        case = grid(8, columns=2)
+        # Simulate cancellation in the ordinary CSR check on the first column.
+        rows = [
+            PCGResult(case.reference[:, 0], 7, 1e-5, 2e-5, 1, False),
+            PCGResult(case.reference[:, 1], 4, 1e-12, 1e-12, 0, True),
+        ]
+        with patch.object(PCG, "solve", side_effect=rows):
+            row = measure(case, "CPU-Checked", 1)
+        self.assertFalse(row["passed"])
+        self.assertEqual(row["residual"], 1e-5)
+        self.assertEqual(row["scaled_residual"], 2e-5)
+
     def test_legacy_cg_tolerance_keyword(self):
         from scipy.sparse.linalg import cg
 
