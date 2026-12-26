@@ -100,6 +100,30 @@ python -m research.sparse_solvers.schur --nx 96 --width 6 --parts 4 8 16 24 48 -
 
 `trace_bytes` 统计两份常驻基数组的字节数，含 CSR 索引，不含初始输入、临时工作区和分解。`factor_nnz` 和 `coarse_factor_nnz` 分别为 SuperLU 报告的局部与粗分解存储计数，不能换算成整个进程的峰值。`--probe` 额外用固定向量预热并分别执行八次算子和预条件器，报告平均 `action_us` 与 `precondition_us`。算子包括本地回代与耦合乘法。探针耗时不计入 `total_ms`。先复核原方程双残差、输出差和总步数，再比较相同分区的建层、求解与存储。扩大规模且不做全局参考解时，增加 `--manufactured` 并明确排除 `SuperLU`。
 
+## 高罚刚度下，端口位移能从全场准确恢复吗？
+
+[端口精度实验](contact_precision.py)在相同的线性响应列上，分别用独立的相对位移 $d$ 和恢复后相减的 $V^T x$ 计算接触反力。[求解与验收公式](../../docs/fem.md)给出 `port_atol`、短接触窗积分和可选的小步校正。先测有精确解的离散方程，再做外力不随刚度改变的扫参。
+
+~~~bash
+python -m research.sparse_solvers.contact_precision --common 0 1.5 --stiffness 10 1e8 1e12 1e16
+python -m research.sparse_solvers.contact_precision --common 0 1.5 --stiffness 10 1e8 1e12 1e16 --backend ad
+python -m research.sparse_solvers.contact_precision --frequencies 0.7 1.4 2.1 --preloads 0 0.15 0.5 5 --compare-starts
+python -m research.sparse_solvers.contact_precision --nodes 5000 --harmonics 3 --frequencies 1.4
+~~~
+
+**制造解**。`--common` 指定两点法向共同运动的基频幅值。该模式固定四自由度、$M=I,K=2I,C=0,\omega=1,H=1$。取相对运动 $d_t=\cos\theta,\ d_n=\cos\theta/k_n$，$k_t=3,\mu=1,P=0$。法向力为 $\max(\cos\theta,0)$。切向力在 $[-\pi/2,0]$、$[0,\pi/3]$、$[\pi/3,\pi/2]$ 依次为 $\cos\theta,3\cos\theta-2,-\cos\theta$，开离时为零。按 $a-ib$ 记系数
+
+$$
+F_0=(\sqrt3/\pi-1/3,\ 1/\pi)^T,\qquad
+F_1=(2/3-\sqrt3/(2\pi)+i/(2\pi),\ 1/2)^T .
+$$
+
+令 $V=\begin{bmatrix}I\\-I\end{bmatrix}$ 为相对运动方向矩阵，反对称载荷为 $V F_0$ 和 $V(F_1+d_1/2)$，再叠加法向同向载荷。以自由线性响应起步。核对相对运动、反力、开离占比 $1/2$、滑移占比 $1/3$ 和切向功 $1/2$。`exact_error` 取最大绝对差，法向位移差先乘 $k_n$。仅制造了 H1 投影的解，不代表连续系统没有高次振动。
+
+**固定外力的二维链**。省略 `--common` 时，沿指定刚度顺序比较 `lm` 和 `polish`。两者使用上一个通过验收的 `polish` 位移作同一初值，`seed_k` 记录来源。`--compare-starts` 在已有初值时另从自由线性响应校正，`start_difference` 是两个合格解间的最大绝对位移系数差。缓存只重用相同 $h\omega$ 的线性响应。`factorizations` 计新增分解，`ms` 包括本次求解与复核，不含周期量后处理。各路径共享缓存，首条计时含建库费用，不能直接用来比较算法速度。
+
+`passed` 要求混合方程通过，整周期及逐阶功缺陷不超过 $10^{-8}$，制造解还要求 `exact_error` 不超过 $10^{-8}$。`field_passed` 仅看全场重投影的相对残差，未求出混合解时留空。另查 `reaction_gap`、`field_loss` 和 `field_open`。大共同载荷会使相对总残差偏小。再次提高阶次、改变起步点并检查分支，才能判断窄脉冲峰值和滑移功是否可靠。
+
 ## 方程已经平衡，峰力和耗散也收敛了吗？
 
 [接触阶次对照](contact_order.py)在同一个两端接触的二维链上逐阶重解。保持频率、预压和力律固定，每次用上次通过验收的端口位移补零作为初值。`--compare-starts` 再从无接触线性响应单独校正，`start_difference` 比较两条解的相对均方根差。不同初值收敛到同一解不能证明唯一性。
