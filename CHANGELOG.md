@@ -34,6 +34,16 @@ python -m docs.build_pages
 
 </details>
 
+## 2026-12-27 · 弹性弱模态与同位静柔度复核
+
+**影响** 新增 [`nhp.fem.compliance_bounds`](docs/fem.md)，为少量同位静力载荷计算驻值柔度、独立方向投影增量和可选上界。与块 PCG 共用小型能量矩阵的判秩逻辑，保留原求解器停止条件。仅适用于严格对称的实正定 CSR。矩阵界针对载荷组合的二次型，小增量不能排除遗漏软模态。[H8 试验](research/sparse_solvers/README.md)对照三列和六列插值、预条件方向、物理方向与有限步校正。`--balance` 在求解开始时加入物理粗空间，`--floor` 以精确整数运算核实小模型的谱下界，再用有理数独立核验自柔度区间。
+
+**复核** 已运行 `python -m unittest tests.test_compliance_probes tests.test_compliance tests.test_block_pcg tests.test_adjoint tests.test_residual tests.test_pcg tests.test_multigrid tests.test_sparse_solvers tests.test_schur` 及 Ruff。本机对照分布支承和悬臂、CPU 与 CUDA、遗漏转动和面外弯曲、零扰动和限步失败。常规浮点投影不提供严格区间保证。精确验算限 512 个自由度，针对存储的双精度矩阵和载荷，不能证明网格或模型准确性。
+
+- [bd2fb7f](https://github.com/tianshao1992/nhp/commit/bd2fb7fad8c6a3255e2d6874f05d3b2f23d1e5bb) Verify small H8 compliance intervals with integer arithmetic and test balanced coarse correction
+- [1588f09](https://github.com/tianshao1992/nhp/commit/1588f09e7040f992acfa90aa6e271958fdcc3023) Compare AMG and physical compliance probes on weak supports and clamped H8 beams
+- [c7242ea](https://github.com/tianshao1992/nhp/commit/c7242ea75b8351ad32152452666a98f4983c87a0) Check missed static compliance with independent energy projections and optional spectral bounds
+
 ## 2026-12-27 · 高罚刚度接触的位移表示、短窗积分与刚度延拓
 
 **影响** [接触端口](docs/fem.md)默认从全场相减并重算力。指定 `port_atol` 后独立保留相对位移，按混合方程检查力平衡、端口残差和几何相容，另报 `field_residual` 和 `reaction_gap`。解析后端对严重相消的短法向区间使用中点展开和局部 Gauss 积分，沿用解析切线。自动微分仍用原复区间矩。`solve_lm`、`solve_receptance` 与 `ContactHarmonics.solve` 可用 `polish=True` 校正小步退出时尚未达标的方程，默认关闭。[精度试验](research/sparse_solvers/README.md)加入 H1 开离滑移制造解、固定外载链、自由初值对照以及 `--substeps` 限次对数插点。
