@@ -34,6 +34,16 @@ python -m docs.build_pages
 
 </details>
 
+## 2026-12-27 · 三分量块平滑、坐标旋转与同位端口校正
+
+**影响** [弹性 AMG](docs/fem.md)新增可选 `PCG(..., preconditioner="elastic-block", candidates=B)`。在完整 xyz 节点上只改最细层的前后平滑，权重采用归一化块行范数上界。保留原聚合、粗层与默认选项。[稀疏求解对照](research/sparse_solvers/README.md)在梁和固定边界气藏邻域提供 `--block`，梁还可改变支承刚度、泊松比和分量基。逐列 PCG 的内部复核失败会保留到整批记录。同位载荷和测点可另查 `corrected_output`。研究函数 `adjoint.collocated` 可只对估计误差较大的载荷列再解增量。
+
+**复核** 已运行 `python -m unittest tests.test_adjoint tests.test_multigrid tests.test_reservoir tests.test_sparse_solvers tests.test_schur tests.test_campaign tests.test_pcg tests.test_block_pcg` 及 Ruff，核对两层公式、旋转、非连续右端、设备一致性、逐列预算与遗漏弱模态的反例。另在本机做三向端点力和真实气藏矩阵派生子块的对照。接近不可压缩时仍需区分离散方程收敛和体积锁死。柔度校正不能证明位移场准确，筛选指标也没有误差上界保证。
+
+- [138cd4c](https://github.com/tianshao1992/nhp/commit/138cd4c2ca7e33d3dbbaee777ef441e3f0010c53) Refine selected collocated load columns and test a missed soft mode
+- [fac09c4](https://github.com/tianshao1992/nhp/commit/fac09c4d935043774447e7221c622b351f6d5268) Check elastic smoothing under coordinate changes and verify collocated compliance
+- [9c92c3a](https://github.com/tianshao1992/nhp/commit/9c92c3ac95c679a7f0bcce3bac1be00df06f073d) Pair damped xyz block smoothers on the finest elastic AMG level
+
 ## 2026-12-27 · 接触加阶预报、切线复用与逐阶功平衡
 
 **影响** [端口预报](docs/fem.md)增加 `nhp.harmonic.predict_receptance` 和 `ContactHarmonics.predict`。将低阶位移补零后重新投影目标频带的反力，分别计算冻结反力与一次耦合 Newton 试探。可选 `refine=True` 用同一份端口切线因子再作一次缺陷校正。新增频率仍需求线性体的响应列。预报不改变正式求解器的默认初值。[阶次试验](research/sparse_solvers/README.md)的 `contact_prediction` 从同一低阶解独立校正各目标阶，可选 `--compare-starts` 与 `--refine`。`nhp.analysis.harmonic_work` 给出各谐波和方向的有符号功，两项接触阶次实验同时核对逐阶和整周期平衡。
