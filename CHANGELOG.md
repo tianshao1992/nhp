@@ -34,6 +34,15 @@ python -m docs.build_pages
 
 </details>
 
+## 2026-12-26 · 固定界面 PARDISO 与稀疏解法验证
+
+**影响** [Craig–Bampton](docs/fem.md) 增加可选 `pardiso_threads`，指定正整数并配置 `MKL_RT` 后，实对称正定内部刚度使用 oneMKL LP64 单次分解。默认仍用 SuperLU，与 `cuda=True` 互斥。[稀疏求解器研究](research/sparse_solvers/README.md)单独比较 CG、Jacobi、AMG、CPU 与 GPU 直接法，包括量纲变化、弱模态激励、多右端及闭合罚弹簧的力恢复。研究中的 PCG 接口不用于非对称或不定系统。
+
+**复核** 本地 `python -m unittest discover -s tests -v` 在含 oneMKL、CUDA、PyAMG 与网格的环境通过 379 项。[Linux 代码检查](https://github.com/tianshao1992/nhp/actions/runs/51919731290)通过。实测叶冠与整盘的固定界面方程并核对端口响应。规则网格用正弦变换对照。千万量级是标量未知量，仅测迭代法。回归测试单独检查残差达标而弱模态位移偏差仍大的情形。
+
+- [2a04bef](https://github.com/tianshao1992/nhp/commit/2a04bef8f01e046259238acd197cb3d4805044a6) 增加稀疏矩阵族、PCG 与直接解法对照、罚刚度诊断及独立验收。
+- [f5d791c](https://github.com/tianshao1992/nhp/commit/f5d791c7254c16ae47bbc718d59ec5f8b09a6457) 用可选 PARDISO 复用固定界面刚度分解，核对索引、线程、异常与资源释放。
+
 ## 2026-12-26 · 平坦换向处的摩擦解滑
 
 **影响** 切向摩擦边界的速率出现高阶零点时，驻点可能在浮点运算中分裂，造成漏检解滑。两种微分路径现在都用可靠判号的端点包围换向，法向接触与间隙的判定保持原精度。退化事件处的相位与高阶导数仍需单独评估。
