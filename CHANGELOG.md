@@ -34,6 +34,16 @@ python -m docs.build_pages
 
 </details>
 
+## 2026-12-27 · Schur 局部缓存与大刚度下的平衡复核
+
+**影响** [SchurPCG](docs/fem.md) 的 `cache_bytes` 限制已缓存局部凝聚块的常驻字节，默认零，内部因子仍用于载荷凝聚和位移恢复。[梁和气藏对照](research/sparse_solvers/README.md)支持 `--cache-kib` 与 `--probe`，气藏载荷按列生成，和此前连续抽样只保证首列相同。`PCG`、`block_pcg` 和 `SchurPCG` 在对角项提示大数相消时补偿原方程残差，重启时独立求修正量，位移停滞且残差超限会报告未收敛。可以主动调用 `nhp.fem.accurate_residual` 复核实 CSR。`spring_balance` 分开验收绝对位移和独立内力，并给出该开链上双精度位移的残差下界。
+
+**复核** 已运行 `python -m unittest discover -s tests -p test_residual.py -v` 及 `test_schur.py`、`test_*pcg*.py`、`test_multigrid.py`、`test_campaign.py`。本机对 H8 梁、固定外部位移的气藏主子块核对缓存预算、整次计时与双残差。用 `python -m research.sparse_solvers.spring_balance --maxiter 512` 检查弹簧内力，另检验下界的有理数计算、排序与穷举等价性。补偿触发指标不构成严格误差界。开链下界与独立内力解依赖模型结构，不能作为一般有限元或接触问题的收敛保证。
+
+- [d9fae82](https://github.com/tianshao1992/nhp/commit/d9fae8287a0b393d455274fea18d2c0255ef7fd5) Bound the attainable equilibrium residual of rounded open-chain displacements
+- [10d59ad](https://github.com/tianshao1992/nhp/commit/10d59ad5e5fc45f29773abae287aa886f22eb1b5) Guard stiff SPD equilibrium checks against cancellation and compare independent spring forces
+- [f36376c](https://github.com/tianshao1992/nhp/commit/f36376cd04d63ff7473cc789bb2cd4bef90e607b) Cache selected local Schur corrections within a byte budget and benchmark matched loads
+
 ## 2026-12-27 · 弹性 AMG 最细层加法校正与多载荷复用
 
 **影响** [实正定 PCG](docs/fem.md) 支持 `preconditioner="elastic-additive"`，用对角逆与半权粗层校正之和替代最细层的成对平滑，粗层仍用对称 V 循环。原乘法选项不变，循环只在本次调用内部复用临时数组。[梁和气藏邻域](research/sparse_solvers/README.md)的 `--additive` 增加三列、六列加法与单点 Jacobi 对照。气藏邻域支持 `--device cuda` 和 `--loads`，按固定列种子生成制造解，逐列共享一次建立的预条件器。
