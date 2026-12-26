@@ -83,6 +83,8 @@ def cases(group):
             yield interior("shroud", width)
     elif group == "large":
         yield grid(215, 3)
+    elif group in ("ten", "ten-poisson"):
+        yield grid(219, 3, kind="shift" if group == "ten" else "poisson", manufactured=True)
     elif group == "device":
         yield grid(100)
         yield grid(1000)
@@ -129,6 +131,8 @@ def main():
             "fem",
             "many",
             "large",
+            "ten",
+            "ten-poisson",
             "device",
             "volume",
             "accuracy",
@@ -139,12 +143,20 @@ def main():
     parser.add_argument("--repeat", type=int, default=3)
     parser.add_argument("--maxiter", type=int, default=1500)
     args = parser.parse_args()
+    if args.group.startswith("ten"):
+        with record(args.group, vars(args)) as directory:
+            solve_group(args, directory / "box.csv")
+    else:
+        solve_group(args, FOLDER / f"{args.group}.csv")
+
+
+def solve_group(args, path):
     rows = []
     for system in cases(args.group):
         for tol in (1e-8, 1e-10, 1e-12) if args.group == "accuracy" else (1e-8,):
             for r in bench(system, args.methods, args.repeat, args.maxiter, tol):
                 rows.append(r)
-                write_csv(FOLDER / f"{args.group}.csv", rows)
+                write_csv(path, rows)
 
 
 if __name__ == "__main__":

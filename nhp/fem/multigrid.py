@@ -59,7 +59,7 @@ def _coarse_factor(a):
 
 
 def multigrid(a, *, candidates=None, cuda=False, _fine=None):
-    """Return M(r) for 1-D float64 NumPy or CuPy residuals on the chosen device.
+    """Return M(r) for float64 NumPy or CuPy residual vectors and column blocks.
 
     调用方保证 A 实对称正定，先消除自由刚体模态。可提供近零空间列 B。
     PyAMG builds P and PᵀAP once on CPU. All V-cycle operations stay on one
@@ -91,16 +91,26 @@ def multigrid(a, *, candidates=None, cuda=False, _fine=None):
         levels.append((operator, csr_matrix(p), csr_matrix(p.T.tocsr()), xp.asarray(w)))
 
     def apply(r):
-        if not isinstance(r, xp.ndarray) or r.shape != (n,) or r.dtype != np.float64:
-            raise TypeError("Expected a float64 residual vector on the configured backend")
+        if (
+            not isinstance(r, xp.ndarray)
+            or r.ndim not in (1, 2)
+            or len(r) != n
+            or not r.size
+            or r.dtype != np.float64
+        ):
+            raise TypeError("Expected a float64 vector or nonempty block on the configured backend")
         saved = []
         for matrix, _, restrict, w in levels:
+            if r.ndim == 2:
+                w = w[:, None]
             x = w * r
             defect = r - matrix @ x
             saved.append((x, defect))
             r = restrict @ defect
         correction = inverse.T @ (inverse @ r)
         for matrix, p, _, w in reversed(levels):
+            if r.ndim == 2:
+                w = w[:, None]
             x, defect = saved.pop()
             error = p @ correction
             correction = x + error + w * (defect - matrix @ error)

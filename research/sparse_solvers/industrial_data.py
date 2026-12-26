@@ -85,7 +85,7 @@ def suite(key):
     return problem
 
 
-def rail(n):
+def rail(n, *, lumped_mass=False):
     """FEniCS Rail, Saak & Behr. Steady K X = B, six outputs from getrail.m."""
     with ZipFile(source(f"fenics_rail_{n}")) as archive:
 
@@ -95,6 +95,8 @@ def rail(n):
 
         a = read("S") + read("M_GAMMA")
         b = read("B")
+        if lumped_mass:
+            mass = read("M").tocsr() @ np.ones(n)
     # MATLAB indices are one-based. 前两行按作者定义保留，未重新归一化。
     c = sparse.lil_matrix((6, n))
     for i, (nodes, weights) in enumerate(
@@ -108,4 +110,6 @@ def rail(n):
         )
     ):
         c[i, np.array(nodes) - 1] = weights
+    if lumped_mass:
+        return a, b, c.tocsr(), mass
     return a, b, c.tocsr()

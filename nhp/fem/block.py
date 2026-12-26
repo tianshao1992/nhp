@@ -1,0 +1,108 @@
+"""多右端块 PCG / Shared block Krylov space for a real SPD matrix."""
+
+from dataclasses import dataclass
+from numbers import Integral
+
+import numpy as np
+
+from .pcg import PCG
+
+
+@dataclass(frozen=True)
+class BlockPCGResult:
+    x: np.ndarray
+    steps: int
+    residual: np.ndarray
+    scaled_residual: np.ndarray
+    restarts: int
+    converged: bool
+
+
+def _host(a):
+    return a if isinstance(a, np.ndarray) else a.get()
+
+
+def _directions(solver, p):
+    """Normalize P in the A inner product, removing only dependent directions."""
+    q = solver.a @ p
+    # Only the small energy Gram matrix moves to the CPU for rank detection.
+    h = _host(p.T @ q)
+    d = h.diagonal()
+    if not np.isfinite(h).all() or (d < 0).any():
+        raise ArithmeticError("Block PCG breakdown: check positive definiteness")
+    scale = np.sqrt(np.where(d > 0, d, 1.0))
+    h = h / scale[:, None] / scale
+    w, v = np.linalg.eigh((h + h.T) * 0.5)
+    cutoff = 1e-12 * w[-1]
+    if w[-1] <= 0 or w[0] < -cutoff:
+        raise ArithmeticError("Block PCG breakdown: check matrix and preconditioner")
+    # 截断的是本步搜索方向，所有原始载荷仍各自保留残差。
+    keep = w > cutoff
+    c = solver.xp.asarray(v[:, keep] / np.sqrt(w[keep]) / scale[:, None])
+    return p @ c, q @ c
+
+
+def block_pcg(solver: PCG, b, *, rtol=1e-8, maxiter=1500):
+    """Solve AX=B for a narrow host block, reusing a CPU or CUDA PCG instance.
+
+    Each step mixes all loads. Both returned residuals are per-column ratios
+    on the original host matrix. 零载荷返回零解，每列都达标才报告收敛。
+    """
+    b = np.asarray(b)
+    if b.ndim != 2 or b.shape[0] != solver.host.shape[0] or not b.size:
+        raise ValueError("Expected a nonempty n by m load block")
+    if b.dtype.kind not in "iuf" or not np.isfinite(b).all():
+        raise ValueError("Expected finite real loads")
+    if (
+        not 0 < rtol < 1
+        or isinstance(maxiter, bool)
+        or not isinstance(maxiter, Integral)
+        or maxiter < 1
+    ):
+        raise ValueError("Expected 0 < rtol < 1 and a positive iteration limit")
+
+    # 单独归一化载荷 / Keep weak RHS columns visible beside strong ones.
+    b = np.asarray(b, dtype=float)
+    amp = np.max(abs(b), axis=0)
+    amp[amp == 0] = 1.0
+    rhs = b / amp
+    weight = solver.scale[:, None]
+    nb, ns = (np.linalg.norm(v, axis=0) for v in (rhs, weight * rhs))
+    nb[nb == 0] = ns[ns == 0] = 1.0
+    xp = solver.xp
+    target, scaled_target = xp.asarray(rtol * nb), xp.asarray(rtol * ns)
+    t = solver.t
+    u = xp.zeros(b.shape) if t is None else t @ (t.T @ xp.asarray(rhs))
+    del rhs
+    steps = restarts = 0
+    while True:
+        x = _host(u) * amp
+        true = (b - solver.host @ x) / amp
+        raw = np.linalg.norm(true, axis=0) / nb
+        scaled = np.linalg.norm(weight * true, axis=0) / ns
+        if not np.isfinite([raw, scaled]).all():
+            raise ArithmeticError("Non-finite true residual")
+        active = (raw > rtol) | (scaled > rtol)
+        if not active.any() or steps == maxiter:
+            return BlockPCGResult(x, steps, raw, scaled, restarts, not active.any())
+
+        restarts += int(steps > 0)
+        true *= active
+        r = xp.asarray(true)
+        p = solver._precondition(r)
+        while steps < maxiter:
+            # PᵀAP = I, Q = AP.  The rectangular step includes dependent loads.
+            p, q = _directions(solver, p)
+            alpha = p.T @ r
+            u += p @ alpha
+            r -= q @ alpha
+            steps += 1
+            raw = xp.linalg.norm(r, axis=0)
+            scaled = xp.linalg.norm(solver.weight[:, None] * r, axis=0)
+            moving = (raw > target) | (scaled > scaled_target)
+            if steps == maxiter or not bool(moving.any()):
+                break
+            # Lock converged columns. Project the next block A-orthogonally to P.
+            r *= moving
+            z = solver._precondition(r)
+            p = z - p @ (q.T @ z)

@@ -24,8 +24,9 @@ class MultigridTests(unittest.TestCase):
         m = multigrid(a)
         r = np.arange(16, dtype=float)
         assert_allclose(m(r), np.linalg.solve(a.toarray(), r), rtol=1e-12)
+        assert_allclose(m(r[:, None]), m(r)[:, None], atol=1e-12)
         with self.assertRaises(TypeError):
-            m(r[:, None])
+            m(r[None, :])
         with self.assertRaises(ValueError):
             multigrid(a, candidates=np.ones((15, 2)))
         with self.assertRaises(ValueError):
@@ -45,6 +46,7 @@ class MultigridTests(unittest.TestCase):
         dense = np.column_stack([m(e) for e in np.eye(n)])
         assert_allclose(dense, dense.T, atol=1e-13, rtol=0)
         assert_allclose(dense @ r, m(r), atol=1e-13, rtol=0)
+        assert_allclose(dense @ b, m(b), atol=1e-12, rtol=0)
         self.assertGreater(np.linalg.eigvalsh(dense)[0], 0)
 
     def test_locally_absent_modes(self):

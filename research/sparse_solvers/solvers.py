@@ -6,11 +6,12 @@ from time import perf_counter
 import numpy as np
 from scipy.sparse import linalg
 
-from nhp.fem import PCG, _cudss, _pardiso
+from nhp.fem import PCG, _cudss, _pardiso, block_pcg, box_solve
 from research.sparse_solvers.graph import graph_solver
 from research.sparse_solvers.threaded import threaded
 
 CHECKED = {"CPU-V", "GPU-V", "CPU-Checked", "GPU-Checked"}
+BLOCK = {"CPU-Block", "GPU-Block"}
 
 
 def _cg(a, method):
@@ -127,18 +128,35 @@ def errors(system, x):
 
 def measure(system, method, trial, *, maxiter=1500, rtol=1e-8):
     a, b = system.a, system.b
+    steps = []
+    accepted = True
     start = perf_counter()
-    with backend(a, b.shape[1], method) as (solve, direct):
+    if method in BLOCK:
+        solver = PCG(a, preconditioner="amg", cuda=method.startswith("GPU"))
         ready = perf_counter()
-        steps = []
-        if direct:
-            x = solve(b)
-        else:
-            x = np.empty_like(b)
-            for j in range(b.shape[1]):
-                x[:, j], it = solve(b[:, j], rtol, maxiter)
-                steps.append(it)
+        out = block_pcg(solver, b, rtol=rtol, maxiter=maxiter)
         done = perf_counter()
+        x, accepted = out.x, out.converged
+        steps.append(out.steps)
+        del solver
+    elif method in {"CPU-DST", "GPU-DST"}:
+        if system.box is None or b.shape[1] != 1:
+            raise ValueError("DST requires a single-load 3D Dirichlet box")
+        side, shift = system.box
+        ready = perf_counter()
+        x = box_solve(b.reshape((side,) * 3), shift=shift, cuda=method == "GPU-DST").reshape(-1, 1)
+        done = perf_counter()
+    else:
+        with backend(a, b.shape[1], method) as (solve, direct):
+            ready = perf_counter()
+            if direct:
+                x = solve(b)
+            else:
+                x = np.empty_like(b)
+                for j in range(b.shape[1]):
+                    x[:, j], it = solve(b[:, j], rtol, maxiter)
+                    steps.append(it)
+            done = perf_counter()
     stop = perf_counter()
     err = errors(system, x)
     return dict(
@@ -158,6 +176,8 @@ def measure(system, method, trial, *, maxiter=1500, rtol=1e-8):
         total_ms=(stop - start) * 1e3,
         **err,
         passed=bool(
-            err["residual"] <= rtol and (method not in CHECKED or err["scaled_residual"] <= rtol)
+            accepted
+            and err["residual"] <= rtol
+            and (method not in CHECKED | BLOCK or err["scaled_residual"] <= rtol)
         ),
     )

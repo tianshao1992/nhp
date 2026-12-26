@@ -15,9 +15,10 @@ class System:
     reference: np.ndarray
     condition: float | None = None
     observer: sparse.csr_matrix | None = None
+    box: tuple[int, float] | None = None
 
 
-def grid(side, dim=2, *, kind="shift", columns=1):
+def grid(side, dim=2, *, kind="shift", columns=1, manufactured=False):
     """五点或七点差分 / Dirichlet box with exact sine eigenvectors.
 
     The same random load is expressed in physical coordinates before scaling.
@@ -39,6 +40,14 @@ def grid(side, dim=2, *, kind="shift", columns=1):
     a = sparse.diags(bands, offsets, shape=(n, n), format="csr")
     del mask, bands
     b = np.asfortranarray(np.random.default_rng(42).standard_normal((columns, n)).T)
+    cond = (4 * dim - low + shift) / (low + shift)
+    box = (side, shift) if dim == 3 and kind in ("shift", "poisson") else None
+    if manufactured:
+        if box is None:
+            raise ValueError("Expected a 3D shifted or unshifted box")
+        # An independent reference for the DST method. Assemble b from the CSR.
+        a.sort_indices()
+        return System(f"box-{kind}-{side}", a, a @ b, b, cond, box=box)
     eig = 4 * np.sin(np.pi * np.arange(1, side + 1) / (2 * (side + 1))) ** 2
     lam = shift + eig[:, None] + eig[None, :]
     if dim == 3:
@@ -53,7 +62,6 @@ def grid(side, dim=2, *, kind="shift", columns=1):
     x = np.empty_like(b)
     for j in range(columns):
         x[:, j] = invert(b[:, j])
-    cond = (4 * dim - low + shift) / (low + shift)
     if kind == "units":
         d = np.geomspace(1.0, 1e4, n)
         s = sparse.diags(d)
@@ -72,7 +80,7 @@ def grid(side, dim=2, *, kind="shift", columns=1):
         a = a + 1e8 * (u.T @ u)
         cond = None
     a.sort_indices()
-    return System(f"{kind}-{dim}d-{side}", a, b, x, cond)
+    return System(f"{kind}-{dim}d-{side}", a, b, x, cond, box=box)
 
 
 def clustered(n=10000):

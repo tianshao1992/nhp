@@ -13,6 +13,23 @@ from research.sparse_solvers.systems import clustered, grid, weak_mode
 
 
 class SparseSolverTests(unittest.TestCase):
+    def test_manufactured_box_and_matrix_restriction(self):
+        for kind in ("shift", "poisson"):
+            case = grid(13, 3, kind=kind, manufactured=True)
+            row = measure(case, "CPU-DST", 0)
+            self.assertTrue(row["passed"])
+            self.assertLess(row["forward"], 1e-12)
+        with self.assertRaises(ValueError):
+            measure(grid(8, 3, kind="penalty"), "CPU-DST", 0)
+
+    @unittest.skipUnless(find_spec("pyamg"), "Optional PyAMG")
+    def test_block_iteration_budget_and_worst_rhs(self):
+        case = grid(30, kind="poisson", columns=4)
+        self.assertFalse(measure(case, "CPU-Block", 1, maxiter=1)["passed"])
+        block = measure(case, "CPU-Block", 1)
+        self.assertTrue(block["passed"])
+        self.assertLess(block["forward"], 1e-7)
+
     def test_force_recovery_for_a_closed_penalty(self):
         rows = list(sweep(["SuperLU"], side=10))
         self.assertEqual(len(rows), 8)

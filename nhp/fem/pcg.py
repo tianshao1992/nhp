@@ -74,6 +74,8 @@ class PCG:
 
     `coarse` gives independent physical directions for exact coarse solves.
     `candidates` guides AMG aggregation only. Keep these dense bases narrow.
+    A custom preconditioner must be a fixed linear SPD map on the chosen device.
+    It must preserve the residual and return a new vector (or block for block PCG).
     必须先消除刚体零模态。正对角与对称性只是必要条件。
     """
 
@@ -113,15 +115,17 @@ class PCG:
             xp, self.a = np, a
         self.xp = xp
         self.weight = xp.asarray(self.scale)
-        if preconditioner == "amg":
+        if callable(preconditioner) and candidates is None:
+            self.apply = preconditioner
+        elif preconditioner == "amg":
             from .multigrid import multigrid
 
             self.apply = multigrid(a, candidates=candidates, cuda=cuda, _fine=self.a)
         elif preconditioner == "jacobi" and candidates is None:
             inverse = xp.asarray(1 / diagonal)
-            self.apply = lambda r: inverse * r
+            self.apply = lambda r: (inverse if r.ndim == 1 else inverse[:, None]) * r
         else:
-            raise ValueError("Choose jacobi or amg. Only amg accepts candidates")
+            raise ValueError("Choose jacobi, amg or a fixed SPD map. Only amg accepts candidates")
         self.t = None
         if coarse is not None:
             self.t, self.at = map(xp.asarray, _coarse(a, coarse))

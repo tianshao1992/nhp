@@ -4,13 +4,17 @@ from ._pardiso import sequence as pardiso_sequence
 from .abaqus import read_abaqus
 from .ansys import read_ansys
 from .assembly import assemble_h8, assemble_t4
+from .block import BlockPCGResult, block_pcg
+from .layers import solve_layers
 from .matrices import FEMatrices
 from .pcg import PCG, PCGResult, rigid_body_modes
 from .ports import PortUpdate
 from .reduction import craig_bampton
+from .separable import box_solve
 from .shifted import ShiftedKrylov, ShiftedResult
 
 __all__ = [
+    "BlockPCGResult",
     "FEMatrices",
     "PCG",
     "PCGResult",
@@ -19,9 +23,12 @@ __all__ = [
     "ShiftedResult",
     "assemble_h8",
     "assemble_t4",
+    "block_pcg",
+    "box_solve",
     "craig_bampton",
     "pardiso_sequence",
     "read_abaqus",
     "read_ansys",
     "rigid_body_modes",
+    "solve_layers",
 ]
