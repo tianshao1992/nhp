@@ -57,6 +57,31 @@ class MultigridTests(unittest.TestCase):
         self.assertGreater(modes[:, 0] @ x, 0)
         assert_array_equal(x[1::2], 0)
 
+    def test_shared_fine_graph_matches_default_strength_and_preserves_csr(self):
+        from pyamg import smoothed_aggregation_solver
+
+        from nhp.fem import PCG
+
+        def original(a, **kwargs):
+            kwargs.pop("strength")
+            return smoothed_aggregation_solver(a.copy(), **kwargs)
+
+        a = sparse.block_diag((poisson(18), sparse.eye(3)), format="csr")
+        r = np.random.default_rng(2).normal(size=a.shape[0])
+        for explicit_zero in (False, True):
+            if explicit_zero:
+                a.setdiag(np.zeros(a.shape[0] - 2), k=2)
+                a.setdiag(np.zeros(a.shape[0] - 2), k=-2)
+                a.sort_indices()
+            raw = a.copy()
+            with patch("pyamg.smoothed_aggregation_solver", side_effect=original):
+                ref = multigrid(a)(r)
+            solver = PCG(a, preconditioner="amg")
+            assert_allclose(solver.apply(r), ref, rtol=1e-13, atol=1e-13)
+            for matrix in (a, solver.host):
+                assert_array_equal(matrix @ r, raw @ r)
+                self.assertEqual(matrix.nnz, raw.nnz)
+
     def test_multilevel_convergence(self):
         a = poisson(32)
         b = np.random.default_rng(43).normal(size=a.shape[0])

@@ -7,15 +7,19 @@ from scipy.linalg import solve_triangular
 _COARSE = 96
 
 
-def _hierarchy(a, candidates):
+def _hierarchy(a, candidates, *, owned=False):
     from pyamg import smoothed_aggregation_solver
 
     if not sparse.issparse(a) or a.format != "csr" or a.dtype.kind not in "fiu":
         raise TypeError("Expected a real SciPy CSR matrix")
     n = a.shape[0]
-    a = sparse.csr_array(a, dtype=float, copy=True)
-    a.sum_duplicates()
-    a.eliminate_zeros()
+    # PCG already owns a private fine operator. Do not mutate a shared CSR
+    # when canonicalization or removal of stored zeros changes its buffers.
+    clean = owned and a.has_canonical_format and np.count_nonzero(a.data) == a.nnz
+    a = sparse.csr_array(a, dtype=float, copy=not clean)
+    if not clean:
+        a.sum_duplicates()
+        a.eliminate_zeros()
     if not n or a.shape != (n, n) or not np.isfinite(a.data).all():
         raise ValueError("Expected a finite nonempty square matrix")
     if np.any(a.diagonal() <= 0) or (a - a.T).nnz:
@@ -37,6 +41,9 @@ def _hierarchy(a, candidates):
         a,
         B=candidates,
         symmetry="symmetric",
+        # Standard aggregation only reads the fine CSR graph (theta=0).
+        # 粗层可能采用 BSR，保留按块构图。Skip a second fine strength matrix.
+        strength=[None, "symmetric"],
         smooth=("jacobi", {"weighting": "local"}),
         presmoother=None,
         postsmoother=None,
@@ -72,7 +79,7 @@ def multigrid(a, *, candidates=None, cuda=False, _fine=None):
     else:
         xp, csr_matrix = np, sparse.csr_matrix
 
-    hierarchy = _hierarchy(a, candidates)
+    hierarchy = _hierarchy(a, candidates, owned=_fine is not None)
     n = a.shape[0]
     inverse = xp.asarray(_coarse_factor(hierarchy[-1].A))
     levels = []
