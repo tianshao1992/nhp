@@ -134,9 +134,29 @@ for r in rows:
     print(r["method"], r["hz"], r["det1pUX_amplitude"], r["det1pUX_deg"])
 ~~~
 
+**D04 的迭代与直接法扩展**。安装 oneMKL 并设置 `MKL_RT`。以下命令把相同 63 点按两种顺序输入。顺序扫描和先解两端使用同一首频点。逐轮对 `total_ms` 求和再取正式轮中位数，按频率对齐误差和幅相。两端预先扩基可能提高中间点精度，但不保证发现区间内未采样的共振。
+
+~~~python
+import subprocess
+import sys
+
+hz = sorted(set(range(2250, 2551, 5)) | {2384, 2398.8})
+for order, methods in [
+    (hz, ["Fresh-8", "Reuse-8", "Shifted-8"]),
+    ([hz[0], hz[-1], *hz[1:-1]], ["Reuse-8", "Shifted-8"]),
+]:
+    subprocess.run([
+        sys.executable, "-m", "research.sparse_solvers.gyro",
+        "--methods", *methods, "--hz", *map(str, order),
+        "--maxiter", "16", "--repeat", "3",
+    ], check=True)
+~~~
+
+按 `method, trial` 分组，确认每组包含 63 个不同频点，且所有 `passed` 成立、`info` 为零、`output_error` 不超过 $10^{-6}$。单独标记残差达标而输出不合格的点。`Shifted-8` 的 `steps` 之和应等于本轮最后的 `basis_size`。对一般阻尼或变化的载荷方向请改用逐频分解。[稀疏算法复核](../../sparse_solvers/README.md)另含钢轨 V 循环、软模态与弹簧反力试验。
+
 ## 05　验收与记录
 
-- 默认使用 FP64。`passed` 仅表示各列真残差 $\|b-Ax\|_2/\|b\|_2$ 都达到相应容差，通常为 $10^{-8}$。另查对角缩放残差、能量误差、解误差和输出误差。制造解相对误差超过 $10^{-3}$ 时标记复查，工程阈值按目标量另定。PARDISO 同源对照不能证明独立精度。
+- 默认使用 FP64。`passed` 要求各列真残差 $\|b-Ax\|_2/\|b\|_2$ 都达到相应容差，通常为 $10^{-8}$。新增的 `-V` 和 `-Checked` 还要求对角缩放残差达标，`Shifted-8` 另查移位系统收敛状态。继续核对能量误差、解误差和输出误差。制造解相对误差超过 $10^{-3}$ 时标记复查，工程阈值按目标量另定。PARDISO 同源对照不能证明独立精度。
 - 计时包含准备、分解或预条件、求解与主机传输。第 0 轮只预热。完整静态计划应有 78 组配置、302 条含预热记录和 224 条正式记录。用算例、右端列数、参考方法、解法、容差、迭代上限和轮次查重与查缺。保留限步失败，单轮测量只做诊断，不做稳定排名。
 - 每次工业命令的输出放在 `research/sparse_solvers/results/runs/` 下的独立目录。`run.json` 记录参数、版本与线程环境，完成时才写 `finished`。缺结束标记的批次单列。静态表为 `static.csv`，复频响为 `gyro.csv`，机床另有 `max_stand.csv` 和 `max_stand_reference.csv`。使用相同数值矩阵才可直接复用因子。
 - 记录硬件、驱动、运行库、可用内存与散热状态。输入和输出均由 Git 忽略，公开复现依靠下载清单及上述方案。

@@ -27,6 +27,32 @@ python -m research.sparse_solvers.penalty
 
 [系统构造](systems.py)使用解析特征值和正交离散正弦变换解规则网格。罚刚度以秩一更新单独核对。`fem`、`many`、`device` 需另取得[叶盘](../../docs/rotor_fem.md)与[叶冠](../sector_mesh/README.md)网格。
 
+## 新求解器怎样验证
+
+[公式和调用示例](../../docs/fem.md)涵盖稀疏迭代、分解复用和弹簧扫描。下面的轻量实验不下载网格或工业数据。
+
+~~~bash
+python -m pip install -e ".[fem,amg]"
+python -m research.sparse_solvers.verification
+~~~
+
+| 输出表 | 对照 | 复核重点 |
+|---|---|---|
+| `pcg.csv` 的 `weak` 和 `weak+mode` | 极弱激励下加入解析第一振型 | 同时看两种残差和相对位移误差。迭代步数不包含粗空间准备 |
+| 同表的 `H8`、`H8+V`、`H8+V+rigid` | 24 × 4 × 4 个单位立方体，根部固支，自由角点加载 | 同一刚度和载荷，依次用 Jacobi、单候选 AMG、六个刚体候选 AMG，与稀疏直接解比较 |
+| `ports.csv` | 两根相同悬臂梁自由端的两个弹簧，两个载荷列 | 用独立增广方程核对力和位移。比较直接求出的弹簧力和位移差乘刚度的误差，检查整体平衡 |
+
+工业算例在[下载与测试方案](../benchmarks/industrial/README.md)中单独列出。`CPU-Checked` 和 `GPU-Checked` 为 Jacobi-PCG，`CPU-V` 和 `GPU-V` 使用同一平滑聚合、对称 V 循环和双残差验收。`CPU-AMG` 保留 PyAMG 原基线。大网格先跑单载荷再增加列数，分开记录 CPU 建层、传输和设备迭代的影响。`GPU-V` 的 `setup_ms` 包括建层、拷贝和同步。
+
+~~~bash
+# 先取所需模型。GPU-V 需要 CuPy，PARDISO 需另设 MKL_RT。
+python -m research.sparse_solvers.industrial rail-79841 rail-317377 rail-1265537 gyro --download
+python -m research.sparse_solvers.industrial rail-79841 rail-317377 rail-1265537 --reference PARDISO-8 --methods CPU-V GPU-V --maxiter 200 --repeat 3
+python -m research.sparse_solvers.gyro --methods Fresh-8 Reuse-8 Shifted-8 --maxiter 16 --repeat 3
+~~~
+
+频响对照的 `Fresh-8` 逐频完整分析和分解，`Reuse-8` 只复用符号分析。`Shifted-8` 在首频点分解一次，根据原方程残差逐点扩展共用基。此时 `--maxiter` 限制整段基维数，`steps` 是本频点新增的回代次数，`basis_size` 是累计维数。内部残差检查计入计时，外部统一复核另计。选择频点顺序会改变扩基时机。保留 `MISS`，并用 `output_error` 和 `phase_error_deg` 另行验收。
+
 ## 怎样读数
 
 实对称正定系统 $Ax=b$ 使用正定的 $M$ 近似 $A$。PCG 对应的谱为 $S=M^{-1/2}AM^{-1/2}$。令 $\kappa=\lambda_{\max}(S)/\lambda_{\min}(S)$，有经典上界
@@ -39,7 +65,7 @@ $$
 
 [计时与误差](solvers.py)从主机 CSR 和主机载荷开始。`setup_ms` 包含预条件器或分解，`solve_ms` 包含求解和结果回传，`total_ms` 还覆盖上下文退出。库的内存池和 Python 对象可在计时外释放。网格、装配、参照解和验收不计入。每个算例先预热一轮，之后轮换顺序，取三轮整次耗时的中位数，不相加各阶段的中位数。
 
-- `passed` 只表示各列重新计算的 $\|b-Ax\|_2/\|b\|_2$ 均达标。`steps` 是各列步数之和，`capped` 是触及步数上限的列数。失败记录保留。
+- 静态和机床测试的 `passed` 要求各列重算的 $\|b-Ax\|_2/\|b\|_2$ 均达标。新增的 `-V` 和 `-Checked` 方法还要求对角缩放后的相对残差达标。`steps` 在静态表中是各列迭代步数之和，`capped` 是触及步数上限的列数。失败记录保留。
 - `forward` 和 `energy` 分别给出最差列的相对解误差与相对能量范数误差。`accuracy` 中令最小和最大特征值之比为 $10^{-9}$，两模态的载荷幅值之比为 $5\times10^{-9}$。只解最高模态就可能满足残差，却遗漏了位移幅值为它 5 倍的最低模态。双精度下极小特征值还会受到装配舍入影响。
 - [罚刚度试验](penalty.py)对照 $A_0x+vf=b,\ f=kv^Tx$。柔度解为 $f=(v^TA_0^{-1}b)/(1/k+v^TA_0^{-1}v)$。检查由相对位移恢复的力与由基础结构平衡恢复的力。这里保持接触闭合，未模拟粘滑或分离。
 

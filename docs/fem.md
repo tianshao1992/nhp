@@ -70,6 +70,105 @@ $V$ 的物理行序与原矩阵相同，前几列按 `boundary` 的输入顺序�
 - 此接口处理双精度实对称正定的内部刚度块，使用 32 位索引。它不能用来分解跨越共振后的不定动刚度、一般复数行波块或非对称摩擦切线。检查计算模式时见[叶盘与矩阵类型](rotor_fem.md)。
 - 每次调用仅分解一次 $K_{ii}$。静力与惯性修正批量回代，ARPACK 每次只取一列。[cuDSS 后端](../nhp/fem/_cudss.py)在同一 CUDA 流上复用这块显存，返回独立的主机数组。分解和求解均检查 cuDSS 状态，退出时释放句柄。改变刚度、约束或界面后须重新分解。
 
+## 稀疏线性求解 / Sparse linear solves
+
+| 方程和变化 | 建议入口 | 可复用的计算 |
+|---|---|---|
+| 实对称正定 $Ax=b$，多个载荷 | [PCG](../nhp/fem/pcg.py) | 对角或对称多重网格预条件器、已知软模态 |
+| 完整 CSR 的值变化，稀疏模式固定 | [pardiso_sequence](../nhp/fem/_pardiso.py) | 排序与符号分析。数值因子随矩阵更新 |
+| $K-\sigma M$，载荷方向不变 | [ShiftedKrylov](../nhp/fem/shifted.py) | 一个参考频点的复分解和逐步扩展的子空间 |
+| 固定实正定结构，少数弹簧调刚度 | [PortUpdate](../nhp/fem/ports.py) | 结构分解、端口柔度、固定载荷的自由位移 |
+
+这些是独立接口，未改变谐波平衡、延拓与降阶的默认路径。先用[可复算的数值检查](../research/sparse_solvers/README.md)核实残差与目标输出。
+
+### 正定系统与弱模态 / Checked PCG
+
+~~~python
+from nhp.fem import PCG, rigid_body_modes
+
+# 实体网格 xyz 的每个节点按 x, y, z 排序。free 是保留的方程编号。
+B = rigid_body_modes(xyz)[free]
+solver = PCG(Kff, preconditioner="amg", candidates=B, cuda=False)
+out = solver.solve(b, rtol=1e-8, scaled_rtol=1e-8, maxiter=2000)
+if not out.converged:
+    raise ArithmeticError((out.steps, out.residual, out.scaled_residual))
+x = out.x
+~~~
+
+默认 `PCG(A)` 用 Jacobi。`pip install -e ".[amg]"` 启用 PyAMG，`cuda=True` 另需 CuPy。复用同一实例可求新的载荷，传 `x0=x` 可以热启动。输入和返回向量都在主机。三维实体的 `candidates` 用于指导聚合，按实际方程顺序切行。壳、梁和混合场需自行构造。先消除自由刚体运动，正对角和对称检查不能证明正定性。
+
+[对称 V 循环](../nhp/fem/multigrid.py)在 CPU 上建层，使用 $A_c=P^TAP$，配对的前后平滑都用 $W=\tfrac{4}{3}\mathrm{diag}(|A|\mathbf 1)^{-1}$。在有效行上 $\rho(WA)\le 4/3<2$，平滑对称项 $2W-WAW$ 正定。仅在末层转成小型稠密矩阵。在 CUDA 上，各层驻留设备，PCG 每步仍需读取标量。多列候选可能增加粗层填充，建议先在较小网格上检查内存。
+
+已知某个软模态 $Z$ 会显著放大位移时，另传 `coarse=Z`。令 $Q=Z(Z^TAZ)^{-1}Z^T$，初值加上 $Q(b-Ax_0)$，对基准预条件器 $B_0$ 使用平衡修正
+
+$$
+B=Q+(I-QA)B_0(I-AQ).
+$$
+
+这会显式求出该方向的响应。列向量需要在能量内积下独立，程序存储两组稠密基，建议只放少量关键方向。`coarse` 和 `candidates` 可以独立使用。
+
+每次准备退出都用原始矩阵重算 $r=b-Ax$，同时检查 $\|r\|/\|b\|$ 和 $\|D^{-1/2}r\|/\|D^{-1/2}b\|$，其中 $D=\mathrm{diag}(A)$。若递推值过早达标则从真实残差重启，`out.restarts` 记录次数。达到上限时须检查 `out.converged`。当 $e_i=(v_i^Tr)/\lambda_i$ 且 $\lambda_i$ 极小时，两项残差都可能掩盖显著位移误差。另核验传感器、接触相对位移和反力。
+
+### 复动刚度与扫频 / Dynamic stiffness
+
+一般阻尼用 $Z(\omega)=K+i\omega C-\omega^2 M$。配置上文的 `MKL_RT`，用双精度完整 CSR。以下 `Z0`、`Z1` 是两个频点的 `complex128` 矩阵。
+
+~~~python
+from nhp.fem import pardiso_sequence
+
+with pardiso_sequence(Z0, threads=8) as solve:
+    x0 = solve(loads)       # 一列向量或多列载荷
+    solve.refactor(Z1)      # 保留符号分析，更新数值分解
+    x1 = solve(loads)
+~~~
+
+同一上下文只支持一种类型，`float64` 要求实正定，`complex128` 按一般复矩阵处理。沿用 PARDISO LP64，同一线程进入、回代和退出。先统一 CSR 模式，在抵消位置保留显式零。更新失败后退出并重新创建。复矩阵路径关闭依赖首个频点数值的缩放和匹配，出现主元扰动时明确报错。检查单位、缩放、共振奇异性和原方程残差后再决定是否独立分解。
+
+**固定方向载荷与比例阻尼**。当 $C=\alpha M+\beta K$，写成 $Z=a(K-\sigma M)$，其中 $a=1+i\omega\beta$，$\sigma=(\omega^2-i\omega\alpha)/a$。取 $P=(K-\sigma_0M)^{-1}$，则 $(K-\sigma M)P=I-(\sigma-\sigma_0)MP$。一次 Arnoldi 递推对所有频点适用。保存 $U_j=PV_j$，在小矩阵上求
+
+$$
+y=\arg\min_y\left\|\|b\| e_1-[\bar I-(\sigma-\sigma_0)\bar H_j]y\right\|_2,
+\qquad x=U_j y/a .
+$$
+
+~~~python
+import numpy as np
+from nhp.fem import ShiftedKrylov, pardiso_sequence
+
+a = 1 + 1j * omega * beta        # omega 为 rad/s 数组
+sigma = (omega**2 - 1j * omega * alpha) / a
+with pardiso_sequence((K - sigma[0] * M).tocsr(), threads=8) as inverse:
+    space = ShiftedKrylov(K, M, b, sigma[0], inverse, max_basis=16)
+    for s, c in zip(sigma, a, strict=True):
+        out = space.solve(s)
+        if not out.converged:
+            raise ArithmeticError((s, out.residual))
+        x = out.x / c
+        # 在此核对原频点的 Z @ x - b 与观测量
+~~~
+
+每次用原始 $K,M$ 复算残差，按需扩基。两组复基共约 $16n(2m+1)$ 字节，$n$ 为未知量数，$m$ 为 `max_basis`。接近极点或频带过宽时，可分段重建或逐点直接分解。改变载荷方向、接触切线或一般非比例阻尼会破坏上述复用条件。若用 SciPy，可将参考矩阵转成复数 CSC 后传入 `splu(...).solve`。固定参考分解直至该段结束。
+
+### 大刚度下的弹簧力 / Port flexibility
+
+令 $V$ 每列表示一个相对位移方向。实正定基础刚度 $A$ 固定时，先回代 $U=A^{-1}V$，$y=A^{-1}b$。对活动弹簧求
+
+$$
+(V^T U+\mathrm{diag}(1/k_i))f=V^T y,\qquad x=y-Uf.
+$$
+
+~~~python
+import numpy as np
+from scipy.sparse.linalg import splu
+from nhp.fem import PortUpdate
+
+update = PortUpdate(splu(A.tocsc()).solve, V)
+for x, f in update.sweep(b, [[0, 0], [1, 2], [1e14, 2e14]]):
+    print(np.linalg.norm(A @ x + V @ f - b))
+~~~
+
+`update.solve(b, k)` 计算单组，`sweep` 对同一载荷只回代一次。零刚度关闭对应方向，负刚度不适用。对角平衡后的小系统若病态会报错。检查 $Ax+Vf=b$，活动方向的压缩量可由 $f_i/k_i$ 恢复。极大刚度下两节点位移可能相同到机器精度，直接相减再乘 $k_i$ 会放大舍入误差。这里只求指定弹簧状态的线性系统，开闭、粘滑及其切换仍由非线性接触模型决定。基础刚度变化后须重新创建对象。
+
 ## 从已有矩阵开始
 
 **先核对物理自由度，再比较响应。** 两组教学文件描述同一个系统，方程顺序相反。ANSYS 格式按 $(41,\mathrm{UX}),(7,\mathrm{UY})$ 排列，Abaqus 格式读入后按 $(7,2),(41,1)$ 排列。以下结果来自构造矩阵的实算，尚未用商业软件工程文件验证。
