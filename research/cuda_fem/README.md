@@ -2,6 +2,8 @@
 
 现行实现与复算命令见[CPU 与 Warp 实验](../../docs/rotor_fem.md)。下表保留早期专用 NumPy 装配的计时，以便与新增 scikit-fem 基线区分。
 
+验证降阶精度时，在取得公开网格后运行 `python -m research.cuda_fem.harmonics`。程序对[整盘降阶模型和完整扇区](harmonics.py)分别求解摩擦接触，按谐波核对柔度、位移和反力，另检查采样相位与功平衡。
+
 建议保留 SciPy CSR 作为交换格式。大矩阵阶段可选择 Warp 和 cuDSS，降阶后调用现有 PyTorch 谐波平衡和 Newton。这样 CPU 环境仍能独立运行。工程级离心预应力、摩擦静力和几何非线性可先交给已有有限元软件。这个分工也适合[相邻叶冠模型](../sector_mesh/README.md)。
 
 ## 仓库位置与分工

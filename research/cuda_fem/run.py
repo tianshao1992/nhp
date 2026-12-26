@@ -34,14 +34,18 @@ def structure(mesh, sector):
     return fe, boundary, reference
 
 
-def response(reduced, reference):
+def ring_problem(reduced, *, samples=128, mu=0.3):
     """仅验证接口 / Artificial links in sector-local coordinates, sampled Jenkins law."""
     model = reduced.to_model()
     dofs = tuple(range(2 * SECTORS))
     load = blade_load(dofs, blades=SECTORS, nodal_diameter=ORDER, amplitude=1)
-    force = BladeFriction(dofs, kx=1e6, ky=2e6, n0=1, mu=0.3, af=pi / 4, Nb=SECTORS)
-    config = HBConfig(harmonics=1, samples=128, derivatives="analytic")
-    hb = HarmonicBalance(model, load, force, config)
+    force = BladeFriction(dofs, kx=1e6, ky=2e6, n0=1, mu=mu, af=pi / 4, Nb=SECTORS)
+    config = HBConfig(harmonics=1, samples=samples, derivatives="analytic")
+    return HarmonicBalance(model, load, force, config)
+
+
+def response(reduced, reference):
+    hb = ring_problem(reduced)
 
     # 无接头时，降阶行波响应对比独立扇区解。Fourier sign is cosine - i sine.
     f = hb.forcing(hb.scalar(OMEGA)).numpy().reshape(4, -1)
@@ -50,7 +54,7 @@ def response(reduced, reference):
     err = np.linalg.norm(linear - reference) / np.linalg.norm(reference)
     start = perf_counter()
     solver = NewtonSolver(hb)
-    q = solver.solve_w_X(OMEGA).numpy().reshape(4, -1)[:, : len(dofs)]
+    q = solver.solve_w_X(OMEGA).numpy().reshape(4, -1)[:, : 2 * SECTORS]
     print(f"Linear port error {err:.3g}, nonlinear x1 {np.hypot(*q[2:, 0]):.9g} m")
     print(
         f"Newton {perf_counter() - start:.3f} s, {solver.last_info.iterations} corrections, "
