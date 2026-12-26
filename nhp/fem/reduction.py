@@ -1,6 +1,6 @@
 """固定界面 Craig–Bampton / Real SPD interior, independent physical boundary DOFs."""
 
-from contextlib import contextmanager
+from contextlib import nullcontext
 from numbers import Integral
 from time import perf_counter
 
@@ -8,19 +8,13 @@ import numpy as np
 from scipy.sparse.linalg import LinearOperator, eigsh, splu
 
 
-@contextmanager
-def _cuda_factor(k, rhs):
-    """GPU 仅求解线性系统 / Import the optional dependency only on the CUDA path."""
-    try:
-        from nvmath.sparse.advanced import DirectSolver, DirectSolverMatrixType
-    except ModuleNotFoundError as exc:
-        raise ModuleNotFoundError("CUDA reduction requires nvmath-python and cuDSS") from exc
+def _factor(k, width, cuda):
+    """分解一次，两个后端共用下游算法。Same solve(b) for blocks and ARPACK vectors."""
+    if cuda:
+        from ._cudss import factor
 
-    options = {"sparse_system_type": DirectSolverMatrixType.SPD, "blocking": True}
-    with DirectSolver(k, rhs, options=options) as solver:
-        solver.plan()
-        solver.factorize()
-        yield solver
+        return factor(k, width)
+    return nullcontext(splu(k.tocsc(), permc_spec="MMD_AT_PLUS_A").solve)
 
 
 def _extra_modes(r, phi, m):
@@ -95,30 +89,13 @@ def craig_bampton(fe, boundary, modes, *, cuda=False, enrich=False):
         return np.asfortranarray(fe.M[i][:, b].toarray() + m @ psi)
 
     start = perf_counter()
-    if cuda:
-        # nvmath 1.1 fixes RHS shape at planning. Use a separate plan for vectors.
-        with _cuda_factor(k, rhs) as solver:
-            psi = solver.solve()
-            if enrich:
-                correction_rhs = inertia(psi)
-                solver.reset_operands(b=correction_rhs)
-                correction = solver.solve()
-        split = perf_counter()
-        with _cuda_factor(k, np.zeros(len(i))) as solver:
-
-            def solve(x):
-                solver.reset_operands(b=np.ascontiguousarray(x))
-                return solver.solve()
-
-            lam, phi = _fixed_modes(k, m, solve, modes)
-    else:
-        lu = splu(k.tocsc(), permc_spec="MMD_AT_PLUS_A")
-        psi = lu.solve(rhs)
+    with _factor(k, len(b), cuda) as solve:
+        psi = solve(rhs)
         if enrich:
             correction_rhs = inertia(psi)
-            correction = lu.solve(correction_rhs)
+            correction = solve(correction_rhs)
         split = perf_counter()
-        lam, phi = _fixed_modes(k, m, lu.solve, modes)
+        lam, phi = _fixed_modes(k, m, solve, modes)
     end = perf_counter()
 
     # 检验静力、模态与修正方程 / Check each right-hand side before projection.

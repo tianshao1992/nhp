@@ -112,6 +112,8 @@ $$
 
 **先保证投影正确，再讨论收敛。** [Petrov 与 Ewins 的接触元件](https://doi.org/10.1115/1.1539868) 在状态区间上计算力与切线。现有程序把开闭、粘滑的事件定位放进 [events](../nhp/forces/events.py)，再由 [自动微分](../nhp/forces/auto/) 或 [解析微分](../nhp/forces/analytic/) 处理区间及端点。$k=10^8$ 的算例中有一段接触窗只有 0.001263 rad，等距采样可能整段漏掉。此时即使采样方程残差趋于零，接触力仍会出错。擦边、接触状态重排和严重病态还需单独检查。事件积分、行列缩放和缩步解决的是不同问题。见[积分实验](methods/01_gap_integration.ipynb)。
 
+**区分重复求值与相邻解。** 对内置 `Friction(integration="event")` 的解析投影，残差和切线常在同一点求值。仅当局部谐波系数、接触参数和规定载荷相位逐项相等时，才复用上一次的力和切线。每次重新装配全局自由度。计时钩子分别记录 `aft.project_force` 和 `aft.reuse_force`，读取 `x_time` 或 `f_time` 才重建该次采样时程。AD 仍按当前计算图求导。若法向试力直流量的绝对值严格超过各次谐波幅值之和与舍入余量，可直接判定整周期贴合或分离。擦边仍逐根定位。见[原位更新与擦边测试](../tests/test_event_reuse.py)。
+
 **检查外激励对频率的依赖。** 当前力元没有显式时间速度项，因此 $R_\omega=A_\omega q-F_{l,\omega}$，$R_{\omega\omega}=A_{\omega\omega}q-F_{l,\omega\omega}$。对 `UnbalanceLoad`，两项中分别要减 $2\omega U$ 和 $2U$。本次已统一[响应灵敏度](../nhp/analysis/sensitivity.py)与 [Hill 特征值灵敏度](../nhp/analysis/stability.py)的频变外载处理，见[独立测试](../tests/test_analysis.py)。若将来引入速度力，还需传入 $\dot x=\omega x_\theta$ 并加入显式 $F_{n,\omega}$。
 
 **区分一维路径与多参数集合。** `ParameterGrid` 可以遍历多个参数的组合，各次从自己的起点出发。`ParameterSweep` 与 `PeakTrack` 沿一条连续解支跟踪。若两个参数都未知，必须再给关系，例如固定峰幅或某一失稳边界条件，才能确定一维路径。两种扫描均不能保证找齐孤立解支。

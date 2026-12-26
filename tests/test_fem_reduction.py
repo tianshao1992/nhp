@@ -2,12 +2,15 @@
 
 import unittest
 from importlib.util import find_spec
+from unittest.mock import patch
 
 import numpy as np
 from scipy.linalg import eigh
 from scipy.sparse import diags
 
 from nhp.fem import FEMatrices, craig_bampton
+
+CUDA = find_spec("nvmath") and find_spec("cupy")
 
 
 class ReductionTests(unittest.TestCase):
@@ -70,16 +73,22 @@ class ReductionTests(unittest.TestCase):
         z = k - 0.75 * np.eye(6)
         self.assertAlmostEqual(np.linalg.inv(v.T @ z @ v)[0, 0], np.linalg.inv(z)[0, 0])
 
-    @unittest.skipUnless(find_spec("nvmath") and find_spec("cupy"), "optional CUDA solver")
+    @unittest.skipUnless(CUDA, "optional CUDA solver")
     def test_cudss_and_lu_agree_on_physical_ports(self):
         import cupy as cp
+        from nvmath.bindings import cudss
 
         if not cp.is_available():
             self.skipTest("a CUDA device is required")
 
         for boundary in ([6], [5, 1]):
             v, hz, _ = craig_bampton(self.fe, boundary, 2, enrich=True)
-            w, gpu_hz, _ = craig_bampton(self.fe, boundary, 2, enrich=True, cuda=True)
+            with patch.object(cudss, "execute", wraps=cudss.execute) as execute:
+                w, gpu_hz, _ = craig_bampton(self.fe, boundary, 2, enrich=True, cuda=True)
+            phases = [call.args[1] for call in execute.call_args_list]
+            self.assertEqual(phases.count(cudss.Phase.ANALYSIS), 1)
+            self.assertEqual(phases.count(cudss.Phase.FACTORIZATION), 1)
+            self.assertGreater(phases.count(cudss.Phase.SOLVE), 2)
             np.testing.assert_allclose(gpu_hz, hz, rtol=1e-10)
 
             def compliance(basis):
@@ -87,6 +96,40 @@ class ReductionTests(unittest.TestCase):
                 return np.linalg.inv(basis.T @ (z @ basis))[: len(boundary), : len(boundary)]
 
             np.testing.assert_allclose(compliance(w), compliance(v), atol=1e-11, rtol=1e-10)
+
+    @unittest.skipUnless(CUDA, "optional CUDA solver")
+    def test_cudss_block_vector_block_and_lifetime(self):
+        import cupy as cp
+
+        from nhp.fem._cudss import factor
+
+        if not cp.is_available():
+            self.skipTest("a CUDA device is required")
+        k = self.fe.K.copy()
+        k.indptr = k.indptr.astype(np.int64)
+        k.indices = k.indices.astype(np.int64)
+        b = np.arange(21.0).reshape(7, 3)
+        with cp.cuda.Stream(non_blocking=True), factor(k, 3) as solve:
+            first = solve(b)
+            for rhs in (b[:, 1], b[:, :1], 2 * b):
+                x = solve(rhs)
+                self.assertEqual(x.shape, rhs.shape)
+                np.testing.assert_allclose(k @ x, rhs, atol=1e-13)
+            np.testing.assert_allclose(k @ first, b, atol=1e-13)
+            with self.assertRaises(ValueError):
+                solve(b[:, :2])
+        with self.assertRaisesRegex(RuntimeError, "released"):
+            solve(b)
+
+    @unittest.skipUnless(CUDA, "optional CUDA solver")
+    def test_cudss_rejects_indefinite_interior(self):
+        import cupy as cp
+
+        if not cp.is_available():
+            self.skipTest("a CUDA device is required")
+        self.fe.K[2, 2] = -2
+        with self.assertRaisesRegex(ArithmeticError, "factorization failed"):
+            craig_bampton(self.fe, [0], 2, cuda=True)
 
     def test_check_last_gap_and_symmetry(self):
         for diag in ([3, 1, 1], [3, 1, 2, 2]):
