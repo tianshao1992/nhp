@@ -5,6 +5,7 @@ from unittest.mock import patch
 
 import numpy as np
 from numpy.testing import assert_allclose, assert_array_equal
+from scipy.linalg import lu_factor, lu_solve
 
 from nhp import HBConfig
 from nhp.analysis import contact_cycle
@@ -27,6 +28,7 @@ class PortPredictionTests(unittest.TestCase):
             cfg = HBConfig(3, 32, backend)
             pred = predict_receptance(G, g, Cubic([0], 1), cfg, g[:2])
             self.assertIsNone(pred.tangent_error)
+            self.assertIsNone(pred.refined)
             self.assertAlmostEqual(pred.retained_error, 0)
             self.assertAlmostEqual(pred.initial_error, 0.05)
             assert_allclose(pred.reaction[:, 0], [0, 0.75, 0, 0.25], atol=1e-14)
@@ -34,6 +36,44 @@ class PortPredictionTests(unittest.TestCase):
             assert_allclose(pred.newton[3], (0.05j - z / 4) / (1 + 1.5 * z))
             self.assertGreater(pred.newton_error, 1e-6)
             self.assertLess(pred.newton_error, pred.frozen_error)
+
+    def test_second_residual_uses_one_factor_and_the_original_cross_harmonic_tangent(self):
+        G = np.zeros((4, 1, 1), complex)
+        G[3] = z = -0.45 + 0.1j
+        g = np.array([[0], [1], [0], [0.05j]])
+        a = (0.05j - z / 4) / (1 + 1.5 * z)
+        phase = np.exp(2j * np.pi * np.arange(64) / 64)
+        y = (phase + a * phase**3).real
+        f3 = np.vdot(phase**3, y**3) / 32
+        expected = a - (a + z * f3 - 0.05j) / (1 + 1.5 * z)
+        for backend in ("analytic", "ad"):
+            cfg = HBConfig(3, 32, backend)
+            timings = Timings()
+            with (
+                patch("nhp.harmonic.receptance.lu_factor", wraps=lu_factor) as factor,
+                patch("nhp.harmonic.receptance.lu_solve", wraps=lu_solve) as solve,
+            ):
+                pred = predict_receptance(
+                    G, g, Cubic([0], 1), cfg, g[:2], refine=True, timing_hook=timings
+                )
+            self.assertEqual(timings.summary()["port.tangent"][0], 1)
+            self.assertEqual((factor.call_count, solve.call_count), (1, 2))
+            assert_allclose(pred.newton[3], a)
+            assert_allclose(pred.refined[3], expected)
+            self.assertIsNone(pred.tangent_error)
+            self.assertIsNotNone(pred.refined_error)
+
+    def test_check_both_steps_on_a_short_contact_window(self):
+        args = dict(
+            nodes=4, orders=[3, 7], frequencies=[0.8], preloads=[-0.35], compare_starts=True
+        )
+        (row,) = study(**args, refine=True)
+        self.assertTrue(row["solved_ok"] and row["warm_ok"])
+        self.assertGreater(row["low_open_fraction"], 0.8)
+        self.assertLess(row["refined_error"], row["newton_error"])
+        self.assertEqual(row["warm_start"], "refined")
+        self.assertLess(row["start_distance"], 1e-10)
+        self.assertEqual(row["solved_factors"] + row["warm_factors"], 0)
 
     def test_singular_tangent_retains_frozen_step_and_reports_low_defect(self):
         G = np.array([[[-1 / 3]], [[0.0]]])

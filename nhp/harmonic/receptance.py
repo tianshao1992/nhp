@@ -1,10 +1,12 @@
 """定频界面方程 / Harmonic balance using precomputed linear receptances."""
 
+import warnings
 from dataclasses import dataclass, replace
 from numbers import Integral
 
 import numpy as np
 import torch
+from scipy.linalg import LinAlgWarning, lu_factor, lu_solve
 
 from ..timing import measure
 
@@ -136,7 +138,7 @@ def solve_receptance(
 
 @dataclass(frozen=True)
 class PortPrediction:
-    """Enriched force at the input, two trial displacements and port residual norms."""
+    """Force at the enriched input, trial displacements and port residual norms."""
 
     reaction: np.ndarray
     frozen: np.ndarray
@@ -146,15 +148,18 @@ class PortPrediction:
     frozen_error: float
     newton_error: float | None
     tangent_error: str | None
+    refined: np.ndarray | None = None
+    refined_error: float | None = None
 
 
-def predict_receptance(G, g, force, config, displacement, *, timing_hook=None):
+def predict_receptance(G, g, force, config, displacement, *, refine=False, timing_hook=None):
     """Probe omitted harmonics without iterating to a new root.
 
     Zero-pad a shorter (H+1,n) displacement. Reproject at the target order K.
     R = d + GF(d) − g. Compare d − R and d − (I + G F')⁻¹ R in real coordinates.
     Errors are maximum absolute residual components, in displacement units.
-    低阶残差单列。两种试探都重新投影验算，不代表高阶平衡解或误差界。
+    refine reuses the initial tangent factor for one more residual correction.
+    低阶残差单列。每次试探都重新投影验算，不代表高阶平衡解或误差界。
     """
     G, g = _inputs(G, g, force, config)
     d = np.asarray(displacement, complex)
@@ -180,22 +185,35 @@ def predict_receptance(G, g, force, config, displacement, *, timing_hook=None):
             raise ArithmeticError("Non-finite port residual")
         return float(np.max(abs(v)))
 
+    def correct(factor, state, residual):
+        trial = state - lu_solve(factor, residual)
+        trial[dummy] = 0.0
+        if not np.isfinite(trial).all():
+            raise ArithmeticError("Non-finite port correction")
+        return trial, eq.residual(trial)
+
     # F' mixes retained and new harmonics. A singular tangent need not erase
     # the independent frozen-force prediction. 不对奇异切线做隐式正则化。
     initial_error = error(r)
     retained_error = error(r[: 2 * eq.n * len(d)])
     newton = newton_error = failure = None
+    refined = refined_error = None
     try:
         tangent = eq.jacobian(x)
         if not np.isfinite(tangent).all():
             raise ArithmeticError("Non-finite port tangent")
-        trial = x - np.linalg.solve(tangent, r)
-        trial[dummy] = 0.0
-        if not np.isfinite(trial).all():
-            raise ArithmeticError("Non-finite port correction")
-        newton_error = error(eq.residual(trial))
+        with warnings.catch_warnings():
+            warnings.simplefilter("error", LinAlgWarning)
+            factor = lu_factor(tangent)
+        trial, defect = correct(factor, x, r)
+        newton_error = error(defect)
         newton = eq.phasor(trial)
-    except (np.linalg.LinAlgError, ArithmeticError) as exc:
+        if refine:
+            # 复用初始切线，更新右端。Keep both trials even if the residual grows.
+            second, defect = correct(factor, trial, defect)
+            refined_error = error(defect)
+            refined = eq.phasor(second)
+    except (np.linalg.LinAlgError, LinAlgWarning, ArithmeticError) as exc:
         failure = str(exc)
     return PortPrediction(
         reaction,
@@ -206,4 +224,6 @@ def predict_receptance(G, g, force, config, displacement, *, timing_hook=None):
         error(eq.residual(frozen)),
         newton_error,
         failure,
+        refined,
+        refined_error,
     )

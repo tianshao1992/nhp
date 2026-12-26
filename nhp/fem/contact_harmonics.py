@@ -107,15 +107,19 @@ class ContactHarmonics:
             g = np.einsum("hij,hj->hi", projected[:, :, p:], b)
         return frequencies, b, responses, projected[:, :, :p], g
 
-    def predict(self, omega, amplitudes, force, config, displacement, *, timing_hook=None):
+    def predict(
+        self, omega, amplitudes, force, config, displacement, *, refine=False, timing_hook=None
+    ):
         """Check a lower-order displacement against the target amplitudes and config.
 
-        Both trial states are local. Only missing frequency blocks require a new
-        factorization. 只预测端口，不恢复全场。仍需 solve 独立校正与验收。
+        Only missing frequency blocks require a new full-system factorization.
+        refine adds one update with the same port tangent. 仍需 solve 独立校正与验收。
         """
         _, _, _, G, g = self._project(omega, amplitudes, config, timing_hook)
         with measure(timing_hook, "contact.predict"):
-            return predict_receptance(G, g, force, config, displacement, timing_hook=timing_hook)
+            return predict_receptance(
+                G, g, force, config, displacement, refine=refine, timing_hook=timing_hook
+            )
 
     def solve(
         self,

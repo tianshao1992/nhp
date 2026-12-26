@@ -124,7 +124,10 @@ $$
 ~~~bash
 python -m research.sparse_solvers.contact_prediction --orders 3 4 5 7 11 23 --compare-starts
 python -m research.sparse_solvers.contact_prediction --orders 3 4 7 --frequencies 0.7 --preloads 0.5 --backend ad
+python -m research.sparse_solvers.contact_prediction --orders 3 7 23 --frequencies 0.65 0.8 --preloads -0.35 --refine --compare-starts
 ~~~
+
+`--refine` 对第一次 Newton 步的剩余失配做一次[同切线校正](../../docs/fem.md)，另存 `refined` 前缀的全部试探量。`--compare-starts` 同时启用时，仅在新残差严格较小时采用这一步作为另一初值，具体来源写在 `warm_start`。即使两次试探都不及直接补零，也会完成独立对照，保留失败或不同根。
 
 首阶为低阶，末阶为有限参照。中间各阶互不传递初值。只改变频率、预载、阶次或微分方式，力律与上述链相同。低阶失败时保留错误并跳过该工况，预报失败时仍校正补零轨道。最高阶的补零初值失败时，参照留空，即使另一初值成功也不替换。观察 `predictions.csv` 时请按工况计数，低阶和参照信息在各目标行重复。
 

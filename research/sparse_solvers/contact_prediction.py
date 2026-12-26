@@ -61,7 +61,9 @@ def _correct(row, label, solver, fe, loads, omega, b, law, cfg, initial):
     return out.displacement
 
 
-def study(*, nodes, orders, frequencies, preloads, backend="analytic", compare_starts=False):
+def study(
+    *, nodes, orders, frequencies, preloads, backend="analytic", compare_starts=False, refine=False
+):
     """Probe each K independently from the same H. Last K is a finite reference."""
     if len(orders) < 2 or min(orders) < 1 or list(orders) != sorted(set(orders)):
         raise ValueError("Choose two or more strictly increasing positive orders")
@@ -100,7 +102,9 @@ def study(*, nodes, orders, frequencies, preloads, backend="analytic", compare_s
                 timings = Timings()
                 begin = perf_counter()
                 try:
-                    trial = solver.predict(omega, b, law, cfg, low, timing_hook=timings)
+                    trial = solver.predict(
+                        omega, b, law, cfg, low, refine=refine, timing_hook=timings
+                    )
                 except _FAILURES as exc:
                     row["prediction_error"] = str(exc)
                 row["probe_ms"] = 1e3 * (perf_counter() - begin)
@@ -117,6 +121,9 @@ def study(*, nodes, orders, frequencies, preloads, backend="analytic", compare_s
                     guesses["frozen"] = trial.frozen
                     if trial.newton is not None:
                         guesses["newton"] = trial.newton
+                    if trial.refined is not None:
+                        guesses["refined"] = trial.refined
+                        row["refined_error"] = trial.refined_error
                     for name, d in guesses.items():
                         _band(row, name, d, start)
                         _observables(row, name, contact_cycle(law, d))
@@ -131,8 +138,13 @@ def study(*, nodes, orders, frequencies, preloads, backend="analytic", compare_s
                     for name, d in guesses.items():
                         row[name + "_distance"] = _distance(d, actual)
                 if compare_starts and "newton" in guesses:
+                    # Compare only predicted residuals. The corrected solution is not used here.
+                    seed = "newton"
+                    if "refined" in guesses and row["refined_error"] < row["newton_error"]:
+                        seed = "refined"
+                    row["warm_start"] = seed
                     warm = _correct(
-                        row, "warm", solver, fe, loads, omega, b, law, cfg, guesses["newton"]
+                        row, "warm", solver, fe, loads, omega, b, law, cfg, guesses[seed]
                     )
                     if warm is not None and actual is not None:
                         row["start_distance"] = _distance(warm, actual)
@@ -155,6 +167,9 @@ def main():
     parser.add_argument("--preloads", type=float, nargs="+", default=[-1.0, 0.15, 0.35, 0.5, 3.0])
     parser.add_argument("--backend", choices=["analytic", "ad"], default="analytic")
     parser.add_argument("--compare-starts", action="store_true")
+    parser.add_argument(
+        "--refine", action="store_true", help="One extra solve with the same tangent"
+    )
     args = parser.parse_args()
     with record("contact-prediction", vars(args)) as folder:
         rows = []
