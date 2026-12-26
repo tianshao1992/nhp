@@ -30,23 +30,24 @@ def study(
     cache_kib=(0,),
     probe=False,
     pilot=False,
+    batch_size=(1,),
 ):
-    requested = cache_cases(methods, cache_kib, pilot)
+    requested = cache_cases(methods, cache_kib, pilot, batch_size)
     block, nodes, cut = neighborhood(a, seed, radius, max_nodes=max_nodes)
     # Match all load columns in reservoir.py, even as the batch grows.
     system = manufactured(f"guenda11m-fixed-{seed}-r{radius}", block, loads=loads)
     start = int(np.searchsorted(nodes, seed))
-    cases = [(m, 0, "none", 0, False) for m, _, _ in requested if not m.startswith("Schur")]
+    cases = [(m, 0, "none", 0, False, 1) for m, _, _, _ in requested if not m.startswith("Schur")]
     cases.extend(
-        (m, p, origin, kib, calibrate)
+        (m, p, origin, kib, calibrate, width)
         for p in parts
         for origin in ("seed", "peripheral")
-        for m, kib, calibrate in requested
+        for m, kib, calibrate, width in requested
         if m.startswith("Schur")
     )
     for trial in range(repeat + 1):
         i = trial % len(cases)
-        for method, count, origin, kib, calibrate in cases[i:] + cases[:i]:
+        for method, count, origin, kib, calibrate, width in cases[i:] + cases[:i]:
             partition_ms = 0.0
             balance = None
             if count:
@@ -72,6 +73,7 @@ def study(
                 probe=probe,
                 cache_kib=kib,
                 pilot=calibrate,
+                batch_size=width,
             )
             yield dict(
                 seed=seed,
@@ -97,6 +99,7 @@ def main():
     parser.add_argument("--pilot", action="store_true", help="Also try first-load cache selection")
     parser.add_argument("--probe", action="store_true", help="Time warmed interface actions")
     parser.add_argument("--loads", type=int, default=1)
+    parser.add_argument("--batch-size", type=int, nargs="+", default=[1])
     parser.add_argument("--repeat", type=int, default=3)
     parser.add_argument("--rtol", type=float, default=1e-8)
     parser.add_argument("--maxiter", type=int, default=256)
@@ -115,7 +118,8 @@ def main():
                 write_csv(directory / "schur.csv", rows)
                 print(
                     f"{seed} {row['trial']} {row['origin']} {row['parts']} {row['method']} "
-                    f"{row['policy']} {row['cache_kib']} KiB {row['cold_verified_ms']:.2f} ms {row['steps']} it "
+                    f"{row['policy']} {row['cache_kib']} KiB batch={row['batch_size']} "
+                    f"{row['cold_verified_ms']:.2f} ms {row['steps']} it "
                     f"{'OK' if row['passed'] else 'MISS'}",
                     flush=True,
                 )

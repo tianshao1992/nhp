@@ -22,6 +22,61 @@ def chain(n=8):
 
 
 class SchurTests(unittest.TestCase):
+    def test_independent_panel_repeated_zero_and_scaled_rhs(self):
+        a = chain(45)
+        labels = layer_partition(a, 6)
+        b = np.random.default_rng(23).normal(size=(45, 14))[:, ::2]
+        b[:, 1] = 0
+        b[:, 2] = b[:, 0]
+        b[:, 3] *= 1e-14
+        original = b.copy()
+        expected = np.linalg.solve(a.toarray(), b)
+        for method in ("jacobi", "principal"):
+            for budget in (0, 8, 1024):
+                for z in (None, np.ones((5, 1)), sparse.eye(5, 2, format="csr")):
+                    solver = SchurPCG(
+                        a, labels, preconditioner=method, cache_bytes=budget, coarse=z
+                    )
+                    out = solver.solve(b, rtol=1e-10, batch_size=3)
+                    self.assertTrue(out.converged)
+                    self.assertEqual(out.steps[1], 0)
+                    self.assertEqual(out.steps[0], out.steps[2])
+                    assert_allclose(out.x, expected, rtol=1e-9, atol=0)
+                    assert_array_equal(b, original)
+        zeros = solver.solve(np.zeros_like(b), batch_size=100)
+        self.assertTrue(zeros.converged)
+        assert_array_equal(zeros.steps, 0)
+        for bad in (True, 0, -1, 0.5):
+            with self.assertRaisesRegex(ValueError, "batch_size"):
+                solver.solve(b, batch_size=bad)
+
+    def test_panel_shrinks_and_keeps_per_column_budget(self):
+        a = sparse.block_diag([chain(5), chain(1)], format="csr")
+        solver = SchurPCG(a, [-1] * 5 + [0])
+        b = np.eye(6)[:, [0, 2, 5]]
+        with patch.object(solver, "_action", wraps=solver._action) as apply:
+            out = solver.solve(b, batch_size=3)
+        self.assertTrue(out.converged)
+        assert_array_equal(out.steps, [5, 3, 0])
+        self.assertEqual([c.args[0].shape[1] for c in apply.call_args_list], [2, 2, 2, 1, 1])
+        short = solver.solve(b, batch_size=3, maxiter=3)
+        self.assertFalse(short.converged)
+        assert_array_equal(short.steps, [3, 3, 0])
+        self.assertGreater(short.residual[0], 1e-3)
+        self.assertLess(short.residual[1:].max(), 1e-12)
+
+    def test_panel_can_restart_on_original_and_reject_negative_curvature(self):
+        a = sparse.csr_matrix([[1.0, 1e-13, 0], [0, 1, 0], [0, 0, 2]])
+        b = np.array([[1.0, 0.0], [1.0, 0.0], [1.0, 1.0]])
+        out = SchurPCG(a, [0, -1, 1]).solve(b, rtol=1e-14, batch_size=2)
+        self.assertTrue(out.converged)
+        self.assertGreater(out.restarts[0], 0)
+        self.assertEqual(out.restarts[1], 0)
+        assert_allclose(a @ out.x, b, atol=1e-14, rtol=0)
+        bad = sparse.csr_matrix([[1.0, 2, 0], [2, 1, 0], [0, 0, 2]])
+        with self.assertRaisesRegex(ArithmeticError, "curvature"):
+            SchurPCG(bad, [0, -1, 1]).solve(b, batch_size=2)
+
     def test_profiled_storage_ranking_and_skips(self):
         parts = [SimpleNamespace(trace=range(n)) for n in (0, 1, 3, 2, 12)]
         # With 8 bytes already used the 72-byte block no longer fits.
@@ -136,6 +191,12 @@ class SchurTests(unittest.TestCase):
             self.assertEqual(widths, [24, 24, 5])
 
     def test_cache_benchmark_keeps_controls_unique(self):
+        cases = cache_cases(["Nodal", "Schur"], [0, 1], True, [1, 4])
+        self.assertEqual(len(cases), 6)
+        self.assertEqual([r for r in cases if r[2]], [("Schur", 1, True, 1)])
+        for bad in ([], [0], [1, 1], [4]):
+            with self.assertRaises(ValueError):
+                cache_cases(["Schur"], [1], True, bad)
         for invalid in ([], [-1], [1, 1]):
             with self.assertRaises(ValueError):
                 cache_cases(["Schur"], invalid)
@@ -444,3 +505,9 @@ class SchurTests(unittest.TestCase):
                 if method.startswith("Schur"):
                     self.assertGreater(row["action_us"], 0)
                     self.assertGreater(row["precondition_us"], 0)
+                    multi = measure(
+                        model, labels, modes, 2, method, 1, 1e-10, 400, batch_size=3, cache_kib=64
+                    )
+                    self.assertTrue(multi["passed"])
+                    self.assertEqual(multi["batch_size"], 3)
+                    self.assertLess(multi["forward"], 1e-6)

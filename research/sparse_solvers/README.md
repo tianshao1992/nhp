@@ -36,6 +36,15 @@ python -m research.sparse_solvers.reservoir_schur --seeds 0 --radius 8 --parts 2
 
 `cache_kib` 为请求的 KiB，`cached_bytes` 为已选块的常驻字节数，`cached_domains` 为已选子域数。`trace_columns` 和 `cached_columns` 按子域分别累加，相邻子域共用的界面会重复计数。单次界面作用时间见 `action_us`。用 `total_ms` 或含图分区的 `cold_ms` 评估实际收益，并核对原方程残差及独立观测量。只比较算子时间会漏掉建立成本。全域对照方法不会随预算重复。
 
+### 分批共享三角回代
+
+同一个载荷矩阵上，`--batch-size` 改变每次一起推进的载荷列数，`--loads` 保持不变。每列仍有独立的 PCG 系数和步数预算。与跨右端混合搜索方向的块 PCG 区分开。梁的端点力最多三列，使用 `--manufactured` 可生成更多列。若同时给出 `--pilot`，仅在宽度 1 运行首列校准。整块直接法始终一起回代所有列。各方法分别检查残差、测点和整次时间，`steps` 仍按列累计，不能当作多列矩阵乘法的调用次数。
+
+~~~bash
+python -m research.sparse_solvers.schur --nx 30 --width 5 --parts 5 --manufactured --loads 16 --batch-size 1 4 16 --methods Schur Schur-Sparse SuperLU-Symmetric --cache-kib 0 2048
+python -m research.sparse_solvers.reservoir_schur --seeds 0 --radius 8 --parts 2 --loads 16 --batch-size 1 4 16 --methods Schur-Principal SuperLU-Symmetric --cache-kib 0 8192
+~~~
+
 ### 用首列校准回代成本
 
 加 `--pilot` 后，对每个正预算同时测试按短界面预存的 `shortest` 和[首列校准](../../docs/fem.md)的 `pilot`。给出 0 预算以保留逐次回代的 `none` 对照。直接法与节点块 Jacobi 各运行一次，不重复计为不同预算。

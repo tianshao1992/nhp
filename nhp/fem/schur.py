@@ -327,7 +327,7 @@ class SchurPCG:
             self._base = lu.solve
         else:
             inverse = 1 / d[g]
-            self._base = lambda r: inverse * r
+            self._base = lambda r: (inverse if r.ndim == 1 else inverse[:, None]) * r
         self._t = self._gram = None
         if issparse(coarse):
             self._t, self._st, self._gram = _sparse_coarse(self.boundary, self.domains, coarse)
@@ -404,7 +404,63 @@ class SchurPCG:
         z = self._base(r - self._st @ c)
         return z + self._t @ (c - self._coefficients(self._st.T @ z))
 
-    def _column(self, b, rtol, maxiter):
+    def _condense(self, residual):
+        f = residual[self.interface]
+        for part in self.domains:
+            if len(part.trace):
+                f[part.trace] -= part.coupling.T @ part.factor.solve(residual[part.interior])
+        return f
+
+    def _panel(self, b, rtol, maxiter):
+        """Independent CG recurrences sharing matrix products and triangular solves."""
+
+        def dot(x, y):
+            return np.einsum("ij,ij->j", x, y)
+
+        nb = norm(b, axis=0)
+        ns = norm(self.scale[:, None] * b, axis=0)
+        target = rtol * np.minimum(nb, ns / self.scale[self.interface].max())
+        u = np.zeros((len(self.interface), b.shape[1]))
+        steps = np.zeros(b.shape[1], dtype=int)
+        active = np.flatnonzero(b.any(axis=0))
+        if not len(active):
+            return u, steps
+        bounds = np.finfo(float)
+        if not np.all(
+            (target[active] > np.sqrt(bounds.tiny)) & (target[active] < np.sqrt(bounds.max))
+        ):
+            raise ArithmeticError("Rescale the load before solving")
+        r = self._condense(b[:, active])
+        if self._t is not None:
+            start = self._t @ self._coefficients(self._t.T @ r)
+            u[:, active] = start
+            r -= self._action(start)
+        # Column norms and conjugacy coefficients are independent, even for repeated loads.
+        # 收敛列退出，避免零方向和秩亏。只在最后回到逐列的原方程复核。
+        p = rho = None
+        for _ in range(maxiter):
+            keep = norm(r, axis=0) > target[active]
+            if not keep.all():
+                active, r = active[keep], r[:, keep]
+                if not len(active):
+                    break
+                if p is not None:
+                    p, rho = p[:, keep], rho[keep]
+            z = self._precondition(r)
+            new = dot(r, z)
+            p = z if p is None else z + p * (new / rho)
+            rho = new
+            q = self._action(p)
+            curvature = dot(p, q)
+            if not np.all((rho > 0) & np.isfinite(rho) & (curvature > 0) & np.isfinite(curvature)):
+                raise ArithmeticError("Nonpositive or non-finite Schur curvature")
+            alpha = rho / curvature
+            u[:, active] += p * alpha
+            r -= q * alpha
+            steps[active] += 1
+        return u, steps
+
+    def _column(self, b, rtol, maxiter, initial=None):
         x = np.zeros_like(b)
         if not b.any():
             return x, 0, 0.0, 0.0, 0
@@ -427,18 +483,26 @@ class SchurPCG:
         raw = scaled = 1.0
         while True:
             # Condense the true residual, solve S du = f, then recover all interiors.
-            f = residual[g]
-            for part in self.domains:
-                if len(part.trace):
-                    f[part.trace] -= part.coupling.T @ part.factor.solve(residual[part.interior])
-            start = None if self._t is None else self._t @ self._coefficients(self._t.T @ f)
             previous = steps
-            target = min(atol, 0.1 * norm(f)) if restarts else atol
-            du, info = cg(
-                op, f, x0=start, M=pre, atol=target, rtol=0, maxiter=maxiter - steps, callback=count
-            )
-            if info < 0:
-                raise ArithmeticError(f"Schur PCG breakdown {info}")
+            if initial is not None:
+                du, steps = initial
+                initial = None
+            else:
+                f = self._condense(residual)
+                start = None if self._t is None else self._t @ self._coefficients(self._t.T @ f)
+                target = min(atol, 0.1 * norm(f)) if restarts else atol
+                du, info = cg(
+                    op,
+                    f,
+                    x0=start,
+                    M=pre,
+                    atol=target,
+                    rtol=0,
+                    maxiter=maxiter - steps,
+                    callback=count,
+                )
+                if info < 0:
+                    raise ArithmeticError(f"Schur PCG breakdown {info}")
             updated = x[g] + du
             unchanged = restarts > 0 and np.array_equal(updated, x[g])
             x[g] = updated
@@ -460,8 +524,11 @@ class SchurPCG:
                 return x, steps, raw, scaled, restarts
             restarts += 1
 
-    def solve(self, b, *, rtol=1e-8, maxiter=1500):
-        """Solve a vector or narrow block column by column. 逐列核对原始方程。"""
+    def solve(self, b, *, rtol=1e-8, maxiter=1500, batch_size=1):
+        """Share interface work across up to batch_size independent loads.
+
+        原方程验收、内点恢复、必要的缺陷校正和迭代预算仍逐列处理。
+        """
         b = np.asarray(b)
         if (
             b.ndim not in (1, 2)
@@ -478,11 +545,22 @@ class SchurPCG:
             or maxiter < 1
         ):
             raise ValueError("Expected 0 < rtol < 1 and a positive iteration budget")
+        width = _nonnegative(batch_size, "batch_size")
+        if not width:
+            raise ValueError("Expected a positive batch_size")
         rhs = np.asarray(b, dtype=float).reshape(len(b), -1)
         x = np.empty_like(rhs)
         steps, restarts = np.zeros((2, rhs.shape[1]), dtype=int)
         raw, scaled = np.zeros((2, rhs.shape[1]))
-        for j, load in enumerate(rhs.T):
-            x[:, j], steps[j], raw[j], scaled[j], restarts[j] = self._column(load, rtol, maxiter)
+        for start in range(0, rhs.shape[1], width):
+            panel = rhs[:, start : start + width]
+            if panel.shape[1] > 1:
+                u, count = self._panel(panel, rtol, maxiter)
+            for i, load in enumerate(panel.T):
+                j = start + i
+                initial = (u[:, i], int(count[i])) if panel.shape[1] > 1 else None
+                x[:, j], steps[j], raw[j], scaled[j], restarts[j] = self._column(
+                    load, rtol, maxiter, initial
+                )
         passed = bool(max(raw.max(), scaled.max()) <= rtol)
         return SchurResult(x.reshape(b.shape), steps, raw, scaled, restarts, passed)

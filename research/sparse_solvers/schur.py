@@ -67,15 +67,20 @@ def _probe(solver):
     return micros(solver.operator.matvec), micros(solver._precondition)
 
 
-def cache_cases(methods, budgets, pilot=False):
+def cache_cases(methods, budgets, pilot=False, batch_size=(1,)):
     """Pair each Schur method with each budget, keeping controls unique."""
     if not budgets or min(budgets) < 0 or len(set(budgets)) != len(budgets):
         raise ValueError("Choose distinct nonnegative cache sizes in KiB")
+    if not batch_size or min(batch_size) < 1 or len(set(batch_size)) != len(batch_size):
+        raise ValueError("Choose distinct positive batch sizes")
+    if pilot and 1 not in batch_size:
+        raise ValueError("Include batch size 1 for first-column calibration")
     return [
-        (method, kib, calibrate)
+        (method, kib, calibrate, width)
         for method in methods
         for kib in (budgets if method.startswith("Schur") else (0,))
-        for calibrate in ((False, True) if pilot and kib else (False,))
+        for width in (batch_size if method.startswith("Schur") else (1,))
+        for calibrate in ((False, True) if pilot and kib and width == 1 else (False,))
     ]
 
 
@@ -92,10 +97,13 @@ def measure(
     probe=False,
     cache_kib=0,
     pilot=False,
+    batch_size=1,
 ):
     """Time from assembled inputs. A factorization serves all load columns."""
     if method not in METHODS:
         raise ValueError(f"Unknown method {method}")
+    if pilot and batch_size != 1:
+        raise ValueError("First-column calibration models single-vector actions")
     a, b = system.a, system.b
     factor_nnz = rank = trace_bytes = coarse_nnz = 0
     interior_nnz = largest_nnz = 0
@@ -164,7 +172,9 @@ def measure(
                 solver = solver.with_cache(cache_kib * 1024, actions=forecast)
                 tune = perf_counter() - before
                 calibration = solver.calibration_seconds
-        out = solver.solve(b[:, 1:] if split else b, rtol=rtol, maxiter=maxiter)
+        out = solver.solve(
+            b[:, 1:] if split else b, rtol=rtol, maxiter=maxiter, batch_size=batch_size
+        )
         x = np.column_stack((first.x, out.x)) if split else out.x
         checks.append((out.converged, out.residual.max(), out.scaled_residual.max()))
         steps.extend(out.steps.tolist())
@@ -187,6 +197,7 @@ def measure(
         n=a.shape[0],
         nnz=a.nnz,
         columns=b.shape[1],
+        batch_size=batch_size if method.startswith("Schur") else None,
         parts=parts,
         interface=int((labels == -1).sum()),
         method=method,
@@ -228,7 +239,8 @@ def main():
     parser.add_argument("--nx", type=int, default=24)
     parser.add_argument("--width", type=int, default=4)
     parser.add_argument("--parts", type=int, nargs="+", default=[4])
-    parser.add_argument("--loads", type=int, choices=(1, 2, 3), default=3)
+    parser.add_argument("--loads", type=int, default=3)
+    parser.add_argument("--batch-size", type=int, nargs="+", default=[1])
     parser.add_argument("--methods", choices=METHODS, nargs="+", default=list(DEFAULT_METHODS))
     parser.add_argument("--cache-kib", type=int, nargs="+", default=[0])
     parser.add_argument("--pilot", action="store_true", help="Also try first-load cache selection")
@@ -240,7 +252,9 @@ def main():
     parser.add_argument("--rtol", type=float, default=1e-8)
     parser.add_argument("--maxiter", type=int, default=1500)
     args = parser.parse_args()
-    cases = cache_cases(args.methods, args.cache_kib, args.pilot)
+    cases = cache_cases(args.methods, args.cache_kib, args.pilot, args.batch_size)
+    if args.loads < 1 or (not args.manufactured and args.loads > 3):
+        parser.error("Use 1 to 3 tip loads or --manufactured with a positive count")
     if min(args.parts) < 2 or args.nx < 2 * max(args.parts) or args.width < 1:
         parser.error("Use width >= 1 and 2 <= parts <= nx/2")
     if args.repeat < 1 or args.maxiter < 1 or not 0 < args.rtol < 1:
@@ -258,7 +272,7 @@ def main():
             labels = partition(args.nx, args.width, parts)
             for trial in range(args.repeat + 1):
                 i = trial % len(cases)
-                for method, kib, pilot in cases[i:] + cases[:i]:
+                for method, kib, pilot, width in cases[i:] + cases[:i]:
                     row = measure(
                         system,
                         labels,
@@ -271,11 +285,13 @@ def main():
                         probe=args.probe,
                         cache_kib=kib,
                         pilot=pilot,
+                        batch_size=width,
                     )
                     rows.append(row)
                     write_csv(directory / "schur.csv", rows)
                     print(
-                        f"{parts} {trial} {method:10} {row['policy']} {kib} KiB {row['verified_ms']:9.2f} ms "
+                        f"{parts} {trial} {method:10} {row['policy']} {kib} KiB "
+                        f"batch={row['batch_size']} {row['verified_ms']:9.2f} ms "
                         f"{row['steps']:5} it r={row['residual']:.2e} "
                         f"output={row['output']:.2e} {'OK' if row['passed'] else 'MISS'}",
                         flush=True,
