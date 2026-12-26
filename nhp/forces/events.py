@@ -6,7 +6,7 @@ import numpy as np
 from scipy.optimize import brentq
 
 
-def find_crossings(pairs):
+def find_crossings(pairs, *, slip_rate=False):
     """Return phase cuts, crossing flags, and positive-window flags.
 
     先用 g′(θ) = 0 的候选相位划分区间，再用 Brent 法求异号区间内的 g(θ) = 0。
@@ -38,12 +38,22 @@ def find_crossings(pairs):
     cuts = np.r_[angles, math.tau]
 
     values = np.array([series_value(t) for t in cuts])
+    if slip_rate:
+        # 平坦换向处，重根会分裂成一簇无法稳定判号的驻点。保留两侧的可靠括区。
+        # A flat reversal can split into several cuts with roundoff-sized rates.
+        # Bracket it once, without filtering thin normal-contact windows.
+        reliable = abs(values) > 8 * np.finfo(float).eps * np.abs(pairs).sum()
+        reliable[[0, -1]] = True
+        cuts, values = cuts[reliable], values[reliable]
     crossing_at_cut = np.zeros(len(cuts), dtype=bool)
     midpoints = (cuts[:-1] + cuts[1:]) / 2
     for index in np.flatnonzero(values[:-1] == 0):
         # 异号才算穿越，擦边保留为固定分割点。Opposite signs identify a true crossing.
-        before = series_value(midpoints[index - 1])
-        after = series_value(midpoints[index])
+        if slip_rate:  # Only the fixed period boundary can still be exactly zero.
+            before, after = values[-2], values[1]
+        else:
+            before = series_value(midpoints[index - 1])
+            after = series_value(midpoints[index])
         crossing_at_cut[index] = before < 0 < after or after < 0 < before
     crossing_at_cut[-1] = crossing_at_cut[0]
 

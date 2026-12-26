@@ -81,7 +81,7 @@ def _contact_panels(elastic, limit, windows, whole_period, stick_fraction):
     # Turning points split the offset bounds into monotone arcs.
     turns = {}
     for side, rate in enumerate(rates):
-        phases, moving, _ = find_crossings(rate.detach().cpu().double().numpy())
+        phases, moving, _ = find_crossings(rate.detach().cpu().double().numpy(), slip_rate=True)
         for phase in phases[moving]:
             turns.setdefault(float(phase % math.tau), set()).add(side)
     turns.update({phase + math.tau: sides for phase, sides in turns.items()})

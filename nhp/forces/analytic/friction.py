@@ -53,7 +53,7 @@ def _turns(laws):
         slopes = np.vstack(
             ([0.0, 0.0], np.column_stack((orders * pairs[:, 1], -orders * pairs[:, 0])))
         )
-        phases, crossing, _ = find_crossings(slopes)
+        phases, crossing, _ = find_crossings(slopes, slip_rate=True)
         for phase in phases[crossing]:
             angle = float(phase % tau)
             roots.append((0.0 if min(angle, tau - angle) < 1e-12 else angle, name))

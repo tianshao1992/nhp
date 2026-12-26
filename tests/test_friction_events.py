@@ -7,6 +7,7 @@ from scipy.integrate import quad_vec
 from scipy.optimize import brentq
 
 from nhp.forces import Friction
+from nhp.forces.analytic.friction import prepare
 from nhp.forces.auto.friction import friction_intervals, project_friction
 from nhp.forces.auto.projection import AutoAFT
 
@@ -126,8 +127,14 @@ class FrictionEventsTests(unittest.TestCase):
         self.assertGreater(traction[0, 0].item(), 0.0)
 
     def test_flat_turning_point_still_releases_slip(self):
+        # Changing the phase origin must only rotate the force coefficients.
+        for center in (2.0, 0.0, 0.1946146146146146, 0.5372072072072073, 6.2):
+            with self.subTest(center=center):
+                self._check_flat_reversal(center)
+
+    def _check_flat_reversal(self, center):
         # x = (1 - cos(phase - center))**3 has a fifth-order root of x'.
-        center, cap = 2.0, 0.01
+        cap = 0.01
         amplitudes = (-3.75, 1.5, -0.25)
         displacement = pairs(
             [
@@ -157,6 +164,10 @@ class FrictionEventsTests(unittest.TestCase):
         )
         traction, _ = project_friction(displacement, normal, 1.0, 1.0)
         torch.testing.assert_close(traction, expected, atol=1e-11, rtol=1e-10)
+        law = Friction((0, 1), 1.0, 1.0, cap, 1.0, integration="event")
+        q = torch.stack((displacement, torch.zeros_like(displacement)), dim=-1)
+        manual = prepare(law, q.numpy(), 128).force.reshape(4, 2, 2)[:, :, 0]
+        np.testing.assert_allclose(manual, expected.numpy(), atol=1e-11, rtol=1e-10)
 
     def test_recontact_phase_contributes_to_the_normal_preload_gradient(self):
         displacement = pairs([[0.0, 0.0], [0.0, 1.0]])
