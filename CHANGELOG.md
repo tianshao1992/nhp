@@ -34,6 +34,17 @@ python -m docs.build_pages
 
 </details>
 
+## 2026-12-27 · 弹性多重网格、界面迭代与接触谐波复用
+
+**影响** `PCG` 新增可选的 `elastic` 节点聚合，接受完整 xyz 自由度上的三列或六列候选。新接口 `SchurPCG` 复用子域分解并迭代求解界面，`ContactHarmonics` 在激励或接触参数变化时复用同频率响应列。后两项当前在 CPU 执行。SciPy 下限为 1.12，基准兼容 CuPy 的两种 CG 容差参数名。guenda11m 可单独校验归档候选，未将它们认作实测几何。原有默认预条件器保持不变。
+
+**复核** 按[单卡复测计划](research/benchmarks/gpu_validation/README.md)固定同一个完整提交号。运行 `python -m unittest discover -s tests -v`，再用 `python -m research.sparse_solvers.campaign` 预览阶段。已在本机检查三列 H8 载荷、不同分区、接触缓存开关、自动微分、钢轨多载荷以及原始候选的完整性。复核正式行数、两种残差、端口误差和独立参考解。两台目标机的性能与原始千万阶刚度的多候选收敛性均待验证。仓库只随附代码、下载方式与测试方案。
+
+- [e96d6a1](https://github.com/tianshao1992/nhp/commit/e96d6a1879fd09ec11ddac3dccbc59768d8a0393) Publish the RTX 3090 and A40 validation plan with accuracy, memory and handoff criteria
+- [454931b](https://github.com/tianshao1992/nhp/commit/454931b3f749f0365df2c0329eae043c4edbb045) Pin single-stage sparse benchmarks and distinguish completed runs from measured convergence
+- [e34d44f](https://github.com/tianshao1992/nhp/commit/e34d44f50fd8e1793cf3413c69cb1295849d5d86) Compare nodal elasticity AMG on CPU and CUDA and validate archived Guenda candidates
+- [ccb86a5](https://github.com/tianshao1992/nhp/commit/ccb86a5dc8f934f96b1501b0968130e36f628257) Add subdomain Schur PCG and reusable contact harmonic responses with full-system checks
+
 ## 2026-12-26 · 千万自由度与稀疏求解预算
 
 **影响** 新增 `block_pcg` 共享多列搜索空间，`PCG` 支持 `nodal3` 和按步观察递推残差。`box_solve` 与 `solve_layers` 分别用于可分离七点模板和等截面耦合系统。实正定 CSR 可先用 `pardiso_memory` 估算填充，再以 `pardiso64` 检查预算、复用分解。标准聚合直接读取最细层非零结构，PCG 内部已规整、无显式零的 CSR 可复用存储，需清理时仍复制。默认求解路径不变。M³E 大矩阵通过独立入口按需获取，文件和实测结果只保存在本机。
