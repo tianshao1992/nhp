@@ -1,0 +1,136 @@
+"""同矩阵、同右端 / Warm-library timings with host input and host output."""
+
+from contextlib import contextmanager
+from time import perf_counter
+
+import numpy as np
+from scipy.sparse import linalg
+
+from nhp.fem import _cudss, _pardiso
+from research.sparse_solvers.graph import graph_solver
+from research.sparse_solvers.threaded import threaded
+
+
+def _cg(a, method):
+    """Prepare one fixed preconditioner. 每列从零开始，独立求解。"""
+    gpu = method == "GPU-J"
+    if gpu:
+        import cupy as xp
+        from cupyx.scipy.sparse import csr_matrix
+        from cupyx.scipy.sparse import linalg as ops
+
+        a = csr_matrix(a)
+    else:
+        xp, ops = np, linalg
+    pre = None
+    if method in ("CPU-J", "GPU-J"):
+        inv = 1 / a.diagonal()
+        pre = ops.LinearOperator(a.shape, matvec=lambda r: inv * r, dtype=a.dtype)
+    elif method == "CPU-AMG":
+        import pyamg
+
+        # Fixed symmetric V-cycle. Control PyAMG's random spectral estimates.
+        state = np.random.get_state()
+        try:
+            np.random.seed(42)
+            ml = pyamg.smoothed_aggregation_solver(a, symmetry="symmetric")
+        finally:
+            np.random.set_state(state)
+        pre = ml.aspreconditioner(cycle="V")
+    elif method != "CPU-CG":
+        raise ValueError(method)
+    if gpu:
+        xp.cuda.get_current_stream().synchronize()
+
+    def column(b, rtol, maxiter):
+        steps = 0
+
+        def count(_):
+            nonlocal steps
+            steps += 1
+
+        x, info = ops.cg(
+            a, xp.asarray(b), rtol=rtol, atol=0.0, maxiter=maxiter, M=pre, callback=count
+        )
+        if info < 0:
+            raise ArithmeticError(f"cg breakdown {info}")
+        return (x.get() if gpu else x), steps
+
+    return column
+
+
+@contextmanager
+def backend(a, width, method):
+    if method == "cuDSS":
+        with _cudss.factor(a, width) as solve:
+            yield solve, True
+    elif method.startswith("PARDISO-"):
+        with _pardiso.factor(a, threads=int(method.split("-")[1])) as solve:
+            yield solve, True
+    elif method == "SuperLU":
+        yield linalg.splu(a.tocsc(), permc_spec="MMD_AT_PLUS_A").solve, True
+    elif method == "GPU-Graph":
+        with graph_solver(a) as solve:
+            yield solve, False
+    elif method.startswith("Torch-J-"):
+        with threaded(a, threads=int(method.split("-")[2])) as solve:
+            yield solve, False
+    else:
+        yield _cg(a, method), False
+
+
+def errors(system, x):
+    """Worst RHS per metric, recompute Ax in float64. 真残差独立于递推残差。"""
+    a, b, ref = system.a, system.b, system.reference
+    if x.shape != b.shape or not np.isfinite(x).all():
+        raise ArithmeticError("Invalid solution")
+
+    def norm(v):
+        return np.linalg.norm(v, axis=0)
+
+    r = b - a @ x
+    e = x - ref
+    if np.any(norm(b) == 0) or np.any(norm(ref) == 0):
+        raise ValueError("Use nonzero loads and references for relative errors")
+    energy = np.sum(e * (a @ e), axis=0) / np.sum(ref * b, axis=0)
+    return dict(
+        residual=np.max(norm(r) / norm(b)),
+        forward=np.max(norm(e) / norm(ref)),
+        energy=np.sqrt(np.max(abs(energy))),
+    )
+
+
+def measure(system, method, trial, *, maxiter=1500, rtol=1e-8):
+    a, b = system.a, system.b
+    start = perf_counter()
+    with backend(a, b.shape[1], method) as (solve, direct):
+        ready = perf_counter()
+        steps = []
+        if direct:
+            x = solve(b)
+        else:
+            x = np.empty_like(b)
+            for j in range(b.shape[1]):
+                x[:, j], it = solve(b[:, j], rtol, maxiter)
+                steps.append(it)
+        done = perf_counter()
+    stop = perf_counter()
+    err = errors(system, x)
+    return dict(
+        case=system.name,
+        n=len(b),
+        nnz=a.nnz,
+        columns=b.shape[1],
+        condition=system.condition,
+        method=method,
+        trial=trial,
+        rtol=rtol,
+        maxiter=maxiter,
+        steps=sum(steps),
+        capped=sum(i == maxiter for i in steps),
+        setup_ms=(ready - start) * 1e3,
+        solve_ms=(done - ready) * 1e3,
+        total_ms=(stop - start) * 1e3,
+        **err,
+        passed=bool(err["residual"] <= rtol),
+    )

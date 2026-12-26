@@ -1,0 +1,99 @@
+"""Compare SPD systems. 运行后按真实残差过滤，再比较整轮耗时中位数。"""
+
+import argparse
+from pathlib import Path
+
+import numpy as np
+
+from nhp.tools.Results import write_csv
+from research.sparse_solvers.solvers import measure
+from research.sparse_solvers.systems import clustered, grid, interior, weak_mode
+
+FOLDER = Path(__file__).parent / "results"
+CPU = ["CPU-CG", "CPU-J", "Torch-J-8"]
+
+
+def cases(group):
+    if group == "spectrum":
+        yield clustered()
+        for kind in ("shift", "units", "penalty", "poisson", "near"):
+            yield grid(100, kind=kind)
+    elif group == "fem":
+        for name in ("shroud", "rotor"):
+            yield interior(name)
+    elif group == "scale":
+        for n in (100, 316, 1000):
+            yield grid(n)
+        yield grid(46, 3)
+    elif group == "many":
+        for width in (1, 8):
+            yield grid(316, kind="poisson", columns=width)
+            yield interior("shroud", width)
+    elif group == "large":
+        yield grid(215, 3)
+    elif group == "device":
+        yield grid(100)
+        yield grid(1000)
+        for width in (1, 8):
+            yield grid(316, kind="poisson", columns=width)
+        yield interior("shroud")
+        yield interior("rotor")
+    elif group == "volume":
+        yield grid(68, 3, kind="poisson")
+    elif group == "refined":
+        yield grid(1000, kind="poisson")
+    elif group == "accuracy":
+        yield weak_mode()
+    else:
+        raise ValueError(group)
+
+
+def bench(system, methods, repeat=3, maxiter=1500, rtol=1e-8):
+    if not methods or repeat < 1:
+        raise ValueError("Choose at least one method and one repeat")
+    residual = np.linalg.norm(system.a @ system.reference - system.b, axis=0)
+    if not np.all(residual <= 1e-7 * np.linalg.norm(system.b, axis=0)):
+        raise ArithmeticError(f"Check reference for {system.name}")
+    for trial in range(repeat + 1):
+        j = trial % len(methods)
+        for method in methods[j:] + methods[:j]:
+            r = measure(system, method, trial, maxiter=maxiter, rtol=rtol)
+            print(
+                f"{system.name} x{r['columns']} {trial} {method:<12} {r['total_ms']:9.2f} ms "
+                f"{r['steps']:6} it  r={r['residual']:.2e}  e={r['forward']:.2e}  "
+                f"{'OK' if r['passed'] else 'MISS'}",
+                flush=True,
+            )
+            yield r
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "group",
+        choices=[
+            "spectrum",
+            "scale",
+            "fem",
+            "many",
+            "large",
+            "device",
+            "volume",
+            "accuracy",
+            "refined",
+        ],
+    )
+    parser.add_argument("--methods", nargs="+", default=CPU)
+    parser.add_argument("--repeat", type=int, default=3)
+    parser.add_argument("--maxiter", type=int, default=1500)
+    args = parser.parse_args()
+    rows = []
+    for system in cases(args.group):
+        for tol in (1e-8, 1e-10, 1e-12) if args.group == "accuracy" else (1e-8,):
+            for r in bench(system, args.methods, args.repeat, args.maxiter, tol):
+                rows.append(r)
+                write_csv(FOLDER / f"{args.group}.csv", rows)
+
+
+if __name__ == "__main__":
+    main()

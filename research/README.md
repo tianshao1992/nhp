@@ -17,6 +17,8 @@
 
 ## 从一个问题开始
 
+**稀疏求解器怎样选**　[PCG 与稀疏直接法](sparse_solvers/README.md)从可控谱算例到叶冠与整盘，检查预条件、真实残差、弱模态响应、罚刚度、线程与批量回代。包含可选 PARDISO、cuDSS 和 CUDA Graph 路径。
+
 **有限元计算**　[现有模块、CUDA 加速与 Craig–Bampton](cuda_fem/README.md) 给出 60,912 自由度的 CPU/GPU 对照。[相邻叶冠模型](sector_mesh/README.md) 包含 8 叶盘的两种单元、存档频率对比和 144 扇区模型的几何审核。
 
 | 问题 | 方法来源 | 本项目的检验 |

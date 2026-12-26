@@ -1,0 +1,90 @@
+"""Independent SPD checks. Small tests require no external meshes."""
+
+import unittest
+from importlib.util import find_spec
+
+import numpy as np
+from scipy.sparse.linalg import spsolve
+
+from research.sparse_solvers.penalty import sweep
+from research.sparse_solvers.run import bench
+from research.sparse_solvers.solvers import errors, measure
+from research.sparse_solvers.systems import clustered, grid, weak_mode
+
+
+class SparseSolverTests(unittest.TestCase):
+    def test_force_recovery_for_a_closed_penalty(self):
+        rows = list(sweep(["SuperLU"], side=10))
+        self.assertEqual(len(rows), 8)
+        self.assertLess(rows[0]["force_error"], 1e-12)
+        self.assertLess(rows[0]["balance_error"], 1e-12)
+        self.assertAlmostEqual(rows[-1]["reference"], 1.0, places=10)
+
+    def test_dirichlet_spectrum_and_rank_one_contact(self):
+        for dim in (2, 3):
+            for kind in ("shift", "poisson", "penalty", "near", "units"):
+                with self.subTest(dim=dim, kind=kind):
+                    case = grid(5, dim, kind=kind, columns=3)
+                    x = spsolve(case.a, case.b)
+                    np.testing.assert_allclose(x, case.reference, rtol=1e-7, atol=1e-8)
+                    if case.condition is not None:
+                        eig = np.linalg.eigvalsh(case.a.toarray())
+                        self.assertAlmostEqual(eig[-1] / eig[0] / case.condition, 1.0, places=9)
+
+    def test_two_point_spectrum_and_iteration_limit(self):
+        case = clustered(100)
+        short = measure(case, "CPU-CG", 0, maxiter=1)
+        self.assertEqual(short["capped"], 1)
+        self.assertFalse(short["passed"])
+        exact = measure(case, "CPU-CG", 0)
+        self.assertEqual(exact["steps"], 2)
+        self.assertTrue(exact["passed"])
+        self.assertLess(exact["forward"], 1e-9)
+
+    def test_same_equation_in_different_units(self):
+        normal, scaled = grid(21), grid(21, kind="units")
+        direct = measure(normal, "CPU-J", 0)
+        jacobi = measure(scaled, "CPU-J", 0)
+        self.assertTrue(direct["passed"] and jacobi["passed"])
+        self.assertLess(abs(direct["steps"] - jacobi["steps"]), 4)
+        self.assertFalse(measure(scaled, "CPU-CG", 0, maxiter=100)["passed"])
+
+    def test_residual_does_not_control_weak_mode(self):
+        row = measure(weak_mode(20), "CPU-J", 0)
+        self.assertTrue(row["passed"])
+        self.assertEqual(row["steps"], 1)
+        self.assertGreater(row["forward"], 0.95)
+
+    def test_multiple_rhs_uses_worst_column(self):
+        case = grid(6, columns=3)
+        x = case.reference.copy()
+        x[:, 1] = 0
+        self.assertAlmostEqual(errors(case, x)["residual"], 1.0)
+        rows = list(bench(case, ["CPU-J", "SuperLU"], repeat=1))
+        self.assertEqual(len(rows), 4)
+        self.assertTrue(all(r["passed"] for r in rows))
+
+    @unittest.skipUnless(find_spec("pyamg"), "Optional PyAMG")
+    def test_amg(self):
+        self.assertTrue(measure(grid(20, kind="poisson"), "CPU-AMG", 0)["passed"])
+
+    @unittest.skipUnless(find_spec("cupy"), "Optional CUDA")
+    def test_graph_replays_fresh_right_hand_sides(self):
+        import cupy
+
+        from research.sparse_solvers.graph import graph_solver
+
+        if not cupy.is_available():
+            self.skipTest("No CUDA device")
+        case = grid(8)
+        with self.assertRaises(ValueError), graph_solver(case.a[:, :-1]):
+            pass
+        with graph_solver(case.a) as solve:
+            with self.assertRaises(ValueError):
+                solve(case.b, 1e-8, 1)
+        with self.assertRaises(RuntimeError):
+            solve(case.b[:, 0], 1e-8, 1)
+        for method in ("GPU-J", "GPU-Graph"):
+            row = measure(grid(20, columns=3), method, 0)
+            self.assertTrue(row["passed"])
+            self.assertLess(row["forward"], 1e-7)
