@@ -25,6 +25,17 @@ $$
 
 `adjoint.csv` 中 `solves_passed` 检查路线涉及的全部方程，`passed` 另要求跨载荷最坏端点相对误差不超过 $10^{-6}$。`max_abs` 报告最大分量绝对误差。`trial=0` 为预热。每种路线的 `total_ms` 由一次建层、所需的原方程或伴随求解与复核、输出计算分项相加。计时不含生成制造解、真值比较、写盘和释放。四条路线共用部分测量，不可将各行总时间相加。若已有 $Z$，复用时另看 `primal_ms` 与 `project_ms`。
 
+## 局部凝聚能节省多少回代？
+
+在相同的梁、分区、载荷和预条件下，对照[局部凝聚块缓存](../../docs/fem.md)。预算为 0 时逐次回代。较大的预算容许缓存更多局部块，也会增加建立时间。气藏试验须先准备下文的 M³E 输入。
+
+~~~bash
+python -m research.sparse_solvers.schur --nx 24 --width 4 --parts 4 --methods Schur Schur-Sparse --cache-kib 0 128 512 --probe
+python -m research.sparse_solvers.reservoir_schur --seeds 0 --radius 8 --parts 2 --methods Nodal SuperLU-Symmetric Schur-Principal --loads 4 --cache-kib 0 1024 8192 --probe
+~~~
+
+`cache_kib` 为请求的 KiB，`cached_bytes` 为已选块的常驻字节数，`cached_domains` 为已选子域数。`trace_columns` 和 `cached_columns` 按子域分别累加，相邻子域共用的界面会重复计数。单次界面作用时间见 `action_us`。用 `total_ms` 或含图分区的 `cold_ms` 评估实际收益，并核对原方程残差及独立观测量。只比较算子时间会漏掉建立成本。全域对照方法不会随预算重复。
+
 ## 分区越来越多，界面粗空间要存多大？
 
 [H8 分区对照](schur.py)在每个截面取六个独立刚体方向，固定分区与三列端点力后，比较同一个子空间的两种表示。`Schur-RBM` 用稠密正交化基，`Schur-Sparse` 向 `SchurPCG` 传入稀疏矩阵。需显式选择后者，默认基准沿用原来的方法列表。
@@ -213,7 +224,9 @@ python -m research.sparse_solvers.reservoir_schur --seeds 1908733 --radius 8 --p
 
 `Nodal` 在全域做三分量块 Jacobi PCG。整块直接法有两种设置，`SuperLU` 使用 `MMD_AT_PLUS_A` 排序及默认主元策略，`SuperLU-Symmetric` 采用与局部子域相同的对称模式、零主元阈值和关闭平衡缩放的设置。后者仅用于已校验的实正定问题，用 $(A+A^T)/2$ 分解，最终仍用原始 $A$ 验收。三种全域对照每轮各执行一次。只与默认直接法相比，可能把分解选项带来的差异误归于分区。
 
-另两种方法对每个分区分别测试，`Schur` 用 $\mathrm{diag}(A_{\Gamma\Gamma})$，`Schur-Principal` 额外分解 $A_{\Gamma\Gamma}$ 作为预条件器。两者均通过局部回代应用 Schur 算子。仅比较子域数和界面大小会漏掉内部填充与每步回代成本。可用 `--methods Nodal Schur Schur-Principal` 跳过整块分解。扩大半径前需先核算容量。
+另两种方法对每个分区分别测试，`Schur` 用 $\mathrm{diag}(A_{\Gamma\Gamma})$，`Schur-Principal` 额外分解 $A_{\Gamma\Gamma}$ 作为预条件器。两者默认通过局部回代应用 Schur 算子。仅比较子域数和界面大小会漏掉内部填充与每步回代成本。可用 `--methods Nodal Schur Schur-Principal` 跳过整块分解。扩大半径前需先核算容量。
+
+本入口与 `reservoir` 共用制造解。第 $j$ 列从零计数，随机种子为 $42+j$。旧版 `reservoir_schur` 从一个生成器连续取数，只有第一列能直接和新版对齐。
 
 `schur.csv` 的 `imbalance` 是最大内部节点数与平均值之比。`interior_nnz` 与 `largest_nnz` 是内部 SuperLU 存储计数之和及最大值，`factor_nnz` 还包含可选的界面主块分解。这些计数不等于进程峰值。`cold_ms` 包含从局部矩阵构图、分区与求解器整次计时，不含抽取、生成制造解和外部复核。每批共用一次分解，`steps` 累加各列步数，误差取最坏列。不同载荷数保留相同的第一列。
 

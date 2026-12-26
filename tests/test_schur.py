@@ -2,6 +2,7 @@
 
 import unittest
 from importlib.util import find_spec
+from types import SimpleNamespace
 from unittest.mock import patch
 
 import numpy as np
@@ -10,9 +11,10 @@ from scipy import sparse
 from scipy.sparse.linalg import splu
 
 from nhp.fem import SchurPCG, layer_partition
+from nhp.fem.schur import _factor
 from research.sparse_solvers.reservoir import node_graph
 from research.sparse_solvers.reservoir_schur import study
-from research.sparse_solvers.schur import METHODS, beam, measure, partition
+from research.sparse_solvers.schur import METHODS, beam, cache_cases, measure, partition
 
 
 def chain(n=8):
@@ -20,6 +22,107 @@ def chain(n=8):
 
 
 class SchurTests(unittest.TestCase):
+    def test_cache_budget_selects_whole_local_traces(self):
+        # The largest trace comes first. One disconnected interior has no trace.
+        a = sparse.block_diag([chain(8), chain(1)], format="csr")
+        labels = [9, 9, -1, 1, 1, -1, 8, 8, 20]
+        rhs = np.arange(27.0).reshape(9, 3)
+        rhs[:, 1] = 0
+        expected = np.linalg.solve(a.toarray(), rhs)
+        base = SchurPCG(a, labels)
+        eye = np.eye(len(base.interface))
+        for limit, size in ((0, 0), (7, 0), (8, 8), (47, 16), (48, 48), (1024, 48)):
+            solver = SchurPCG(a, labels, cache_bytes=limit)
+            self.assertEqual(solver.cached_bytes, size)
+            self.assertEqual(solver.factor_nnz, base.factor_nnz)
+            self.assertIsNone(solver.domains[-1].condensed)
+            self.assertEqual(solver.domains[0].condensed is not None, size == 48)
+            assert_allclose(solver.operator @ eye, base.operator @ eye, atol=1e-14)
+            out = solver.solve(rhs, rtol=1e-11)
+            self.assertTrue(out.converged)
+            assert_allclose(out.x, expected, atol=1e-12)
+        for bad in (-1, True, 1.2, None):
+            with self.assertRaisesRegex(ValueError, "cache_bytes"):
+                SchurPCG(a, labels, cache_bytes=bad)
+
+    def test_cached_batches_match_dense_schur_and_sparse_coarse(self):
+        # 53 trace columns span three batches. The correction itself has rank <= 17.
+        rng = np.random.default_rng(42)
+        b = rng.normal(size=(17, 53)) / 20
+        k = np.eye(17) + chain(17).toarray()
+        a = sparse.csr_matrix(np.block([[k, b], [b.T, np.eye(53)]]))
+        labels = [0] * 17 + [-1] * 53
+        z = sparse.eye(53, 30, format="csr")
+        s = np.eye(53) - b.T @ np.linalg.solve(k, b)
+        rhs = rng.normal(size=(70, 3))
+        for basis in (z, z.toarray()):
+            solver = SchurPCG(a, labels, cache_bytes=8 * 53**2, coarse=basis)
+            c = solver.domains[0].condensed
+            assert_array_equal(c, c.T)
+            assert_allclose(c, np.eye(53) - s, atol=1e-14)
+            values = solver._st.toarray() if sparse.issparse(basis) else solver._st
+            assert_allclose(values, s @ solver._t, atol=1e-13)
+            before = rhs.copy()
+            assert_allclose(solver.operator @ rhs[17:], s @ rhs[17:], atol=1e-13)
+            assert_allclose(solver.operator @ rhs[17:, 0], s @ rhs[17:, 0], atol=1e-13)
+            out = solver.solve(rhs, rtol=1e-11)
+            self.assertTrue(out.converged)
+            assert_array_equal(rhs, before)
+            assert_allclose(out.x, np.linalg.solve(a.toarray(), rhs), atol=1e-10)
+
+        widths = []
+
+        def tracked(matrix):
+            lu = _factor(matrix)
+
+            def solve(x):
+                widths.append(x.shape[1])
+                return lu.solve(x)
+
+            return SimpleNamespace(solve=solve, nnz=lu.nnz)
+
+        with patch("nhp.fem.schur._factor", side_effect=tracked):
+            solver = SchurPCG(a, labels, cache_bytes=8 * 53**2)
+            assert_allclose(solver.operator @ rhs[17:], s @ rhs[17:], atol=1e-13)
+            self.assertEqual(widths, [24, 24, 5])
+
+    def test_cache_benchmark_keeps_controls_unique(self):
+        for invalid in ([], [-1], [1, 1]):
+            with self.assertRaises(ValueError):
+                cache_cases(["Schur"], invalid)
+        a = sparse.kron(chain(31), np.eye(3), format="csr")
+        rows = list(
+            study(
+                a,
+                15,
+                6,
+                parts=[3],
+                loads=2,
+                methods=["Nodal", "Schur"],
+                max_nodes=20,
+                repeat=1,
+                rtol=1e-10,
+                maxiter=100,
+                cache_kib=[0, 1],
+                probe=True,
+            )
+        )
+        self.assertEqual(len(rows), 10)
+        self.assertTrue(all(r["passed"] for r in rows))
+        for r in rows:
+            if r["cache_kib"] and r["origin"] == "seed":
+                # From the middle of a chain each cut has two sides, doubling the trace.
+                self.assertEqual(r["cached_domains"], 2)
+                self.assertEqual((r["cached_columns"], r["trace_columns"]), (12, 24))
+                self.assertEqual(r["cached_bytes"], 8 * (6**2 + 6**2))
+            elif r["cache_kib"]:
+                self.assertEqual(r["cached_domains"], 3)
+                self.assertEqual(r["cached_columns"], r["trace_columns"])
+                self.assertEqual(r["cached_bytes"], 8 * (3**2 + 6**2 + 3**2))
+                self.assertGreater(r["action_us"], 0)
+            else:
+                self.assertEqual(r["cached_bytes"], 0)
+
     def test_layer_cuts_preserve_xyz_and_match_explicit_interface(self):
         # One long y-to-z edge only. Permute whole nodes, not the xyz components.
         k = sparse.kron(chain(17), np.eye(3), format="lil")
@@ -193,10 +296,11 @@ class SchurTests(unittest.TestCase):
 
     def test_true_residual_after_roundoff_and_isolated_subdomain(self):
         a = sparse.csr_matrix([[1.0, 1e-13, 0], [0, 1, 0], [0, 0, 2]])
-        out = SchurPCG(a, [0, -1, 1]).solve(np.ones(3), rtol=1e-14)
-        self.assertTrue(out.converged)
-        self.assertGreater(out.restarts[0], 0)
-        assert_allclose(a @ out.x, 1, atol=1e-14, rtol=0)
+        for limit in (0, 8):
+            out = SchurPCG(a, [0, -1, 1], cache_bytes=limit).solve(np.ones(3), rtol=1e-14)
+            self.assertTrue(out.converged)
+            self.assertGreater(out.restarts[0], 0)
+            assert_allclose(a @ out.x, 1, atol=1e-14, rtol=0)
 
     def test_budget_returns_full_solution_and_checks_both_residuals(self):
         a = sparse.block_diag([[[1e12, 1e3], [1e3, 1.0]], [[2.0]]], format="csr")

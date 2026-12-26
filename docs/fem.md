@@ -49,6 +49,26 @@ if not result.converged:
 
 `layer_partition` 按无向图距离选整层为界面，返回原顶点顺序的标签，界面为 −1。默认从首轮最远点重新分层，`peripheral=False` 可直接使用指定起点。不连通或层数不足时会报错。若约束已消去部分分量，应按真实自由度映射标签。参见[气藏主子块的分区对照](../research/sparse_solvers/README.md)。
 
+### 重复求解时，哪些界面值得缓存？
+
+把子域 $i$ 实际接触的界面自由度抽取为 $v_i=R_i v$，内部刚度记为 $A_{ii}$，内部到该界面的耦合块记为 $B_i$。一次界面乘法可以写成
+
+$$
+Sv=A_{\Gamma\Gamma}v-\sum_i R_i^T C_i v_i,
+\qquad C_i=B_i^T A_{ii}^{-1}B_i .
+$$
+
+默认每次利用稀疏分解回代。对同一矩阵的多次载荷，可在创建求解器时给出常驻凝聚块的字节预算，提前算好部分 $C_i$。界面较窄且需要多次回代时才可能有收益。内部恢复和载荷凝聚仍需保留所有局部因子。
+
+~~~python
+solver = SchurPCG(K, np.repeat(tags, 3), preconditioner="principal", cache_bytes=8 * 2**20)
+print(solver.cached_bytes)
+result = solver.solve(loads, rtol=1e-9)
+print(result.converged, result.residual, result.scaled_residual)
+~~~
+
+每个 $m_i$ 阶局部界面需要 $8m_i^2$ 字节。按 $m_i$ 从小到大选择完整块，相同时优先选因子存储计数较大的子域。未选中的子域保留回代路径。每批最多计算 24 列，检查对称性并对称化，允许局部修正秩亏。预算不含局部因子、界面基和临时工作区。改变刚度、约束或分区后必须重建求解器。
+
 ## 四面体与六面体的统一装配
 
 `assemble_t4` 和 `assemble_h8` 均接受从零开始的节点编号。H8 采用 Abaqus C3D8 的局部节点顺序和八点 Gauss 积分，代码检查每个积分点的 Jacobian 行列式。输入保持原网格，调用时可以切换装配后端。

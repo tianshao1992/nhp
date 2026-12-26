@@ -1,6 +1,6 @@
 """子域内稀疏分解，界面上迭代 / Matrix-free Schur PCG for real SPD systems."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from numbers import Integral
 
 import numpy as np
@@ -10,6 +10,8 @@ from scipy.sparse.csgraph import dijkstra
 from scipy.sparse.linalg import LinearOperator, SuperLU, cg, splu
 
 from .pcg import _coarse
+
+_BATCH = 24
 
 
 def layer_partition(graph, parts, *, seed=0, peripheral=True):
@@ -72,6 +74,34 @@ class _Domain:
     trace: np.ndarray
     coupling: csr_matrix
     factor: SuperLU
+    condensed: np.ndarray | None = None
+
+    def action(self, v):
+        """Apply Bᵀ Aᵢᵢ⁻¹ B to local trace columns. 共用同一局部算子。"""
+        if self.condensed is not None:
+            return self.condensed @ (v.toarray() if issparse(v) else v)
+        rhs = self.coupling @ v
+        if issparse(rhs):
+            rhs = rhs.toarray(order="F")
+        return self.coupling.T @ self.factor.solve(rhs)
+
+    def condense(self):
+        """Cache one symmetric trace block without materializing all interior responses."""
+        b = self.coupling
+        n = len(self.trace)
+        c = np.empty((n, n))
+        for j in range(0, n, _BATCH):
+            stop = min(j + _BATCH, n)
+            cols = slice(j, stop)
+            rhs = b[:, cols].toarray(order="F")
+            c[:, cols] = b.T @ self.factor.solve(rhs)
+            # Only the leading square is complete. 分批配对，避免再复制整个稠密块。
+            lower, upper = c[cols, :stop], c[:stop, cols].T
+            if not np.isfinite(c[:, cols]).all() or norm(lower - upper) > 1e-10 * norm(lower):
+                raise ArithmeticError("Non-finite or asymmetric local Schur correction")
+            lower[:] = 0.5 * lower + 0.5 * upper
+            upper[:] = lower
+        return replace(self, condensed=c)
 
 
 def _factor(a, *, pivot_floor=0.0):
@@ -135,14 +165,12 @@ def _sparse_coarse(boundary, domains, basis):
     # COO sums overlapping interface contributions, even for nonlocal bases.
     rows, columns, values = [], [], []
     for part in domains:
-        t, b = part.trace, part.coupling
+        t = part.trace
         local = z[t]
         active = np.unique(local.indices)
-        # Limit the dense interior workspace to 24 RHS at once.
-        for j in range(0, len(active), 24):
-            cols = active[j : j + 24]
-            rhs = (b @ local[:, cols]).toarray(order="F")
-            block = b.T @ part.factor.solve(rhs)
+        for j in range(0, len(active), _BATCH):
+            cols = active[j : j + _BATCH]
+            block = part.action(local[:, cols])
             i, j_local = np.nonzero(block)
             rows.append(t[i])
             columns.append(cols[j_local])
@@ -178,10 +206,12 @@ class SchurPCG:
     coarse 可选少量界面模态，按升序排列的界面自由度逐行给出。
     Dense columns are energy-orthonormalized. A sparse basis retains its
     local support and uses a sparse solve with the scaled Gram matrix.
-    The Schur complement is never assembled. Each action uses local backsolves.
+    No global Schur assembly. cache_bytes optionally stores local Bᵀ Aᵢᵢ⁻¹ B
+    blocks, shortest traces first. 上限只计常驻凝聚块，因子和临时工作区另计。
+    Interior factors are still needed to condense loads and recover displacements.
     """
 
-    def __init__(self, a, labels, *, preconditioner="jacobi", coarse=None):
+    def __init__(self, a, labels, *, preconditioner="jacobi", coarse=None, cache_bytes=0):
         if (
             not issparse(a)
             or a.ndim != 2
@@ -198,6 +228,12 @@ class SchurPCG:
             raise ValueError("Expected both interior and interface DOFs")
         if preconditioner not in ("jacobi", "principal"):
             raise ValueError("Choose jacobi or principal")
+        if (
+            isinstance(cache_bytes, bool)
+            or not isinstance(cache_bytes, Integral)
+            or cache_bytes < 0
+        ):
+            raise ValueError("Expected a nonnegative integer cache_bytes")
 
         a = csr_matrix(a, dtype=float, copy=True)
         a.sum_duplicates()
@@ -216,6 +252,19 @@ class SchurPCG:
         del defect
 
         self.domains = list(_domains(a, labels, g))
+        if cache_bytes:
+            # Prefer short traces, breaking ties by factor size. Keep the original sum order.
+            remaining = int(cache_bytes)
+            order = sorted(
+                enumerate(self.domains), key=lambda item: (len(item[1].trace), -item[1].factor.nnz)
+            )
+            for index, part in order:
+                size = 8 * len(part.trace) ** 2
+                if size > remaining:
+                    break
+                if size:
+                    self.domains[index] = part.condense()
+                    remaining -= size
         self.boundary = a[g][:, g].tocsr()
         self.factor_nnz = sum(part.factor.nnz for part in self.domains)
         if preconditioner == "principal":
@@ -230,6 +279,11 @@ class SchurPCG:
             self._t, self._st, self._gram = _sparse_coarse(self.boundary, self.domains, coarse)
         elif coarse is not None:
             self._t, self._st = _coarse(self.operator, coarse)
+
+    @property
+    def cached_bytes(self):
+        """Actual storage of dense local corrections only. 仅统计已选中的界面块。"""
+        return sum(p.condensed.nbytes for p in self.domains if p.condensed is not None)
 
     @property
     def trace_bytes(self):
@@ -256,9 +310,9 @@ class SchurPCG:
     def _action(self, v):
         y = self.boundary @ v
         for part in self.domains:
-            b, t = part.coupling, part.trace
+            t = part.trace
             if len(t):
-                y[t] -= b.T @ part.factor.solve(b @ v[t])
+                y[t] -= part.action(v[t])
         if v.ndim == 1 and v.any() and not 0 < v @ y < np.inf:
             raise ArithmeticError("Nonpositive or non-finite Schur curvature")
         return y

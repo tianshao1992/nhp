@@ -7,32 +7,45 @@ import numpy as np
 
 from nhp.fem import layer_partition
 from nhp.tools.Results import write_csv
-from research.sparse_solvers.m3e import matrix
+from research.sparse_solvers.m3e import manufactured, matrix
 from research.sparse_solvers.reservoir import neighborhood, node_graph
 from research.sparse_solvers.run import record
-from research.sparse_solvers.schur import measure
-from research.sparse_solvers.systems import System
+from research.sparse_solvers.schur import cache_cases, measure
 
 METHODS = ("Nodal", "SuperLU", "SuperLU-Symmetric", "Schur", "Schur-Principal")
 
 
-def study(a, seed, radius, *, parts, loads, methods, max_nodes, repeat, rtol, maxiter):
+def study(
+    a,
+    seed,
+    radius,
+    *,
+    parts,
+    loads,
+    methods,
+    max_nodes,
+    repeat,
+    rtol,
+    maxiter,
+    cache_kib=(0,),
+    probe=False,
+):
+    requested = cache_cases(methods, cache_kib)
     block, nodes, cut = neighborhood(a, seed, radius, max_nodes=max_nodes)
-    # Keep the same first column as the single-load reservoir study.
-    x = np.random.default_rng(42).standard_normal((loads, block.shape[0])).T
-    system = System(f"guenda11m-fixed-{seed}-r{radius}", block, block @ x, x)
+    # Match all load columns in reservoir.py, even as the batch grows.
+    system = manufactured(f"guenda11m-fixed-{seed}-r{radius}", block, loads=loads)
     start = int(np.searchsorted(nodes, seed))
-    cases = [(m, 0, "none") for m in methods if not m.startswith("Schur")]
+    cases = [(m, 0, "none", 0) for m, _ in requested if not m.startswith("Schur")]
     cases.extend(
-        (m, p, origin)
+        (m, p, origin, kib)
         for p in parts
         for origin in ("seed", "peripheral")
-        for m in methods
+        for m, kib in requested
         if m.startswith("Schur")
     )
     for trial in range(repeat + 1):
         i = trial % len(cases)
-        for method, count, origin in cases[i:] + cases[:i]:
+        for method, count, origin, kib in cases[i:] + cases[:i]:
             partition_ms = 0.0
             balance = None
             if count:
@@ -46,7 +59,18 @@ def study(a, seed, radius, *, parts, loads, methods, max_nodes, repeat, rtol, ma
                 balance = sizes.max() / sizes.mean()
             else:
                 labels = np.zeros(block.shape[0], dtype=int)
-            row = measure(system, labels, None, count, method, trial, rtol, maxiter)
+            row = measure(
+                system,
+                labels,
+                None,
+                count,
+                method,
+                trial,
+                rtol,
+                maxiter,
+                probe=probe,
+                cache_kib=kib,
+            )
             yield dict(
                 seed=seed,
                 radius=radius,
@@ -66,6 +90,8 @@ def main():
     parser.add_argument("--max-nodes", type=int, default=10000)
     parser.add_argument("--parts", type=int, nargs="+", default=[2, 4])
     parser.add_argument("--methods", nargs="+", choices=METHODS, default=list(METHODS))
+    parser.add_argument("--cache-kib", type=int, nargs="+", default=[0])
+    parser.add_argument("--probe", action="store_true", help="Time warmed interface actions")
     parser.add_argument("--loads", type=int, default=1)
     parser.add_argument("--repeat", type=int, default=3)
     parser.add_argument("--rtol", type=float, default=1e-8)
@@ -85,7 +111,7 @@ def main():
                 write_csv(directory / "schur.csv", rows)
                 print(
                     f"{seed} {row['trial']} {row['origin']} {row['parts']} {row['method']} "
-                    f"{row['cold_ms']:.2f} ms {row['steps']} it "
+                    f"{row['cache_kib']} KiB {row['cold_ms']:.2f} ms {row['steps']} it "
                     f"{'OK' if row['passed'] else 'MISS'}",
                     flush=True,
                 )

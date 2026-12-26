@@ -62,13 +62,27 @@ def _probe(solver):
     return micros(solver.operator.matvec), micros(solver._precondition)
 
 
-def measure(system, labels, modes, parts, method, trial, rtol, maxiter, *, probe=False):
+def cache_cases(methods, budgets):
+    """Pair each Schur method with each budget, keeping controls unique."""
+    if not budgets or min(budgets) < 0 or len(set(budgets)) != len(budgets):
+        raise ValueError("Choose distinct nonnegative cache sizes in KiB")
+    return [
+        (method, kib)
+        for method in methods
+        for kib in (budgets if method.startswith("Schur") else (0,))
+    ]
+
+
+def measure(
+    system, labels, modes, parts, method, trial, rtol, maxiter, *, probe=False, cache_kib=0
+):
     """Time from assembled inputs. A factorization serves all load columns."""
     if method not in METHODS:
         raise ValueError(f"Unknown method {method}")
     a, b = system.a, system.b
     factor_nnz = rank = trace_bytes = coarse_nnz = 0
     interior_nnz = largest_nnz = 0
+    cached_bytes = cached_domains = trace_columns = cached_columns = 0
     start = perf_counter()
     direct = method in ("SuperLU", "SuperLU-Symmetric")
     if direct:
@@ -91,12 +105,18 @@ def measure(system, labels, modes, parts, method, trial, rtol, maxiter, *, probe
                 basis = block_diag(*traces)
             rank = basis.shape[1]
         preconditioner = "principal" if method == "Schur-Principal" else "jacobi"
-        solver = SchurPCG(a, labels, preconditioner=preconditioner, coarse=basis)
+        solver = SchurPCG(
+            a, labels, preconditioner=preconditioner, coarse=basis, cache_bytes=cache_kib * 1024
+        )
         del basis
         factor_nnz = solver.factor_nnz
         sizes = [domain.factor.nnz for domain in solver.domains]
         interior_nnz, largest_nnz = sum(sizes), max(sizes)
         trace_bytes, coarse_nnz = solver.trace_bytes, solver.coarse_factor_nnz
+        cached_bytes = solver.cached_bytes
+        trace_columns = sum(len(d.trace) for d in solver.domains)
+        cached = [len(d.trace) for d in solver.domains if d.condensed is not None]
+        cached_domains, cached_columns = len(cached), sum(cached)
     ready = perf_counter()
 
     steps = []
@@ -136,6 +156,11 @@ def measure(system, labels, modes, parts, method, trial, rtol, maxiter, *, probe
         largest_nnz=largest_nnz,
         coarse_factor_nnz=coarse_nnz,
         trace_bytes=trace_bytes,
+        cache_kib=cache_kib,
+        cached_bytes=cached_bytes,
+        cached_domains=cached_domains,
+        trace_columns=trace_columns,
+        cached_columns=cached_columns,
         action_us=action,
         precondition_us=precondition,
         trial=trial,
@@ -158,6 +183,7 @@ def main():
     parser.add_argument("--parts", type=int, nargs="+", default=[4])
     parser.add_argument("--loads", type=int, choices=(1, 2, 3), default=3)
     parser.add_argument("--methods", choices=METHODS, nargs="+", default=list(DEFAULT_METHODS))
+    parser.add_argument("--cache-kib", type=int, nargs="+", default=[0])
     parser.add_argument(
         "--probe", action="store_true", help="Time separate Schur and preconditioner actions"
     )
@@ -166,6 +192,7 @@ def main():
     parser.add_argument("--rtol", type=float, default=1e-8)
     parser.add_argument("--maxiter", type=int, default=1500)
     args = parser.parse_args()
+    cases = cache_cases(args.methods, args.cache_kib)
     if min(args.parts) < 2 or args.nx < 2 * max(args.parts) or args.width < 1:
         parser.error("Use width >= 1 and 2 <= parts <= nx/2")
     if args.repeat < 1 or args.maxiter < 1 or not 0 < args.rtol < 1:
@@ -182,8 +209,8 @@ def main():
         for parts in args.parts:
             labels = partition(args.nx, args.width, parts)
             for trial in range(args.repeat + 1):
-                i = trial % len(args.methods)
-                for method in args.methods[i:] + args.methods[:i]:
+                i = trial % len(cases)
+                for method, kib in cases[i:] + cases[:i]:
                     row = measure(
                         system,
                         labels,
@@ -194,11 +221,12 @@ def main():
                         args.rtol,
                         args.maxiter,
                         probe=args.probe,
+                        cache_kib=kib,
                     )
                     rows.append(row)
                     write_csv(directory / "schur.csv", rows)
                     print(
-                        f"{parts} {trial} {method:10} {row['total_ms']:9.2f} ms "
+                        f"{parts} {trial} {method:10} {kib} KiB {row['total_ms']:9.2f} ms "
                         f"{row['steps']:5} it r={row['residual']:.2e} "
                         f"output={row['output']:.2e} {'OK' if row['passed'] else 'MISS'}",
                         flush=True,
