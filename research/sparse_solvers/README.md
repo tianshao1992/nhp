@@ -405,6 +405,17 @@ python -m research.sparse_solvers.compliance --spring 0 --nx 40 --amplitude 1e-5
 | `signal`、`corrected`、`passed` | $(L-H_0)/L$ 和 $L$ 的实际相对误差。$H_0$ 或 $L$ 非正时信号留空。通过要求参照、双残差和修正后自柔度均合格。小信号不能排除超限。 |
 | `setup_ms`、`solve_ms`、`linear_ms`、`probe_ms` | 每个预条件器建一次，每列及每个容差解一次。线性指标和每种方向分别从位移独立复核，均含主机补偿残差，不能累加重复的建层与求解时间。 |
 
+**事前校正与独立复核**　在同一命令上加 `--balance`，把六个刚体方向传给 `PCG(..., coarse=...)`，悬臂再加面内弯曲列。原有的 `candidates` 仍然只指导 AMG 插值。`Cycle` 始终单独测基础预条件器作用，`Enriched` 的有限步 PCG 跟随实际求解配置。前者能否识别已被相同插值漏掉的残差，需要另作对照。
+
+```bash
+python -m research.sparse_solvers.compliance --spring 1e-12 --floor 5e-13
+python -m research.sparse_solvers.compliance --spring 1e-12 --floor 5e-13 --balance
+```
+
+`--floor α` 启用[小矩阵独立验算](enclosure.py)。它把已存储的二进制双精度系数按共同的二次幂放大成 Python 整数。先用浮点 Cholesky 为 $A-\alpha I$ 提议一个近似逆三角基 $T$。再用精确整数乘法验证 $T^T(A-\alpha I)T$ 的每行对角元严格大于其余元素绝对值之和。该对称矩阵正定，所以 $T$ 满秩且 $A\succ\alpha I$。任一步失败就拒绝该谱下界。未通过不能推出原矩阵不正定。
+
+对每个参照位移 $u$ 用有理数计算 $r=f-Au$、$h_0=f^Tu+u^Tr$，将 $[h_0,h_0+r^Tr/\alpha]$ 两端转回双精度并各朝外再移一格，记录为 `ref_lower` 和 `ref_upper`。此时 `ref_ok` 还要求下端为正，参照值与两端的相对偏差均不超过目标的 1/100。`passed` 对修正值和区间两端用有理数核验相对误差目标，`corrected` 仍相对于数值参照。区间仅针对存储方程的自柔度，不包括装配、建模、离散化或浮点投影的误差。整数检查使用稠密三次复杂度计算，限制在 512 个自由度内，不进入大规模求解和计时。
+
 ### 同一气藏子块，界面越小越好吗？
 
 [分层分区实验](reservoir_schur.py)在上述固定边界邻域上比较两种出发点。`seed` 直接从选定节点分层，`peripheral` 先找到一个最远节点，再从那里重新分层。两种方法都选择最靠近累计节点数分位点的完整层，并给相邻内部区域各留至少一层。无权图中一条边只可能连接同层或相邻层，因而不会跳过完整界面。层宽不均时，内部节点数不一定均衡。

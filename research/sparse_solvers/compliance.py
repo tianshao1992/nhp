@@ -10,6 +10,7 @@ from scipy.sparse.linalg import splu
 
 from nhp.fem import PCG, accurate_residual, compliance_bounds, rigid_body_modes
 from nhp.tools.Results import write_csv
+from research.sparse_solvers.enclosure import certified_compliance, within_interval_goal
 from research.sparse_solvers.run import record
 from research.sparse_solvers.verification import solid
 
@@ -64,10 +65,10 @@ def specimen(nx, width, spring, amplitude, poisson=0.3):
     return a, modes, physical, loads if amplitude else {"control": hard}
 
 
-def references(a, loads):
+def references(a, loads, floor=None):
     """SuperLU with two defect corrections. 独立记录参照解末次变化及平衡。"""
     lu = splu(a.tocsc())
-    values = {}
+    values, solutions = {}, []
     for name, f in loads.items():
         u = lu.solve(f)
         for _ in range(2):
@@ -81,6 +82,13 @@ def references(a, loads):
             ref_change=abs(previous / h - 1),
             ref_residual=norm(accurate_residual(a, u, f)) / norm(f),
         )
+        if floor is not None:
+            solutions.append(u)
+    if floor is not None:
+        f = np.column_stack(list(loads.values()))
+        intervals = certified_compliance(a, f, np.column_stack(solutions), floor)
+        for ref, (lo, hi) in zip(values.values(), intervals, strict=True):
+            ref.update(ref_lower=lo, ref_upper=hi)
     return values
 
 
@@ -126,11 +134,17 @@ def measure(solver, f, ref, modes, physical, *, rtol, goal, maxiter=1500, extra=
     linear_ms = 1000 * (perf_counter() - start)
     truth = ref["reference"]
     ref_ok = ref["ref_residual"] <= 1e-9 and ref["ref_change"] <= goal / 100
+    if "ref_lower" in ref:
+        lo, hi = ref["ref_lower"], ref["ref_upper"]
+        ref_ok = ref_ok and within_interval_goal(truth, lo, hi, goal / 100)
     for name, check, ms, info in probe(solver, f, x, modes, physical, extra):
         lower = check.lower.item()
         signal = check.gain.item() / lower if check.stationary.item() > 0 and lower > 0 else None
         error = abs(check.stationary.item() / truth - 1)
         corrected = abs(lower / truth - 1)
+        output_ok = corrected <= goal
+        if "ref_lower" in ref:
+            output_ok = within_interval_goal(lower, lo, hi, goal)
         yield dict(
             **ref,
             ref_ok=ref_ok,
@@ -149,7 +163,7 @@ def measure(solver, f, ref, modes, physical, *, rtol, goal, maxiter=1500, extra=
             **info,
             signal=signal,
             corrected=corrected,
-            passed=ref_ok and balanced and corrected <= goal,
+            passed=ref_ok and balanced and output_ok,
         )
 
 
@@ -165,6 +179,8 @@ def main():
     parser.add_argument("--goal", type=float, default=1e-6)
     parser.add_argument("--maxiter", type=int, default=1500)
     parser.add_argument("--extra", type=int, default=4)
+    parser.add_argument("--floor", type=float, help="Prove a spectral floor on at most 512 DOFs")
+    parser.add_argument("--balance", action="store_true", help="Use physical modes in PCG.coarse")
     parser.add_argument("--methods", choices=METHODS, nargs="+", default=list(METHODS))
     parser.add_argument("--repeat", type=int, default=1)
     args = parser.parse_args()
@@ -174,11 +190,15 @@ def main():
         or not all(0 < tol < 1 for tol in [args.goal, *args.rtol])
     ):
         parser.error("Check iteration budgets and tolerances")
+    if args.floor is not None:
+        n = 3 * (args.nx + bool(args.spring)) * (args.width + 1) ** 2
+        if n > 512 or not 0 < args.floor < np.inf:
+            parser.error("Use a positive floor with at most 512 unknowns")
     with record("compliance", vars(args)) as folder:
         a, modes, physical, loads = specimen(
             args.nx, args.width, args.spring, args.amplitude, args.poisson
         )
-        refs = references(a, loads)
+        refs = references(a, loads, args.floor)
         rows = []
         for trial in range(args.repeat + 1):
             i = trial % len(args.methods)
@@ -190,6 +210,7 @@ def main():
                     cuda=args.device == "cuda",
                     preconditioner=method,
                     candidates=modes[:, :count] if count else None,
+                    coarse=physical if args.balance else None,
                 )
                 setup_ms = 1000 * (perf_counter() - start)
                 for case, f in loads.items():
