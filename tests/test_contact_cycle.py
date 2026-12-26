@@ -1,0 +1,123 @@
+"""Event force observables against closed forms and independent time marching."""
+
+import unittest
+from dataclasses import astuple
+from math import acos, pi, sqrt
+from unittest.mock import patch
+
+import numpy as np
+from numpy.testing import assert_allclose
+from scipy.integrate import quad
+
+from nhp.analysis import contact_cycle
+from nhp.fem import ContactHarmonics
+from nhp.forces import Friction
+from research.sparse_solvers.contact_order import study
+
+
+def law(n0):
+    return Friction((0, 1), 2, 1, n0, 0.5, integration="event")
+
+
+class ContactCycleTests(unittest.TestCase):
+    def test_constant_load_jenkins_loop_and_stick(self):
+        for n0 in (1.0, 6.0):
+            result = contact_cycle(law(n0), [[0, 0], [1, 0]])
+            limit = 0.5 * n0
+            self.assertAlmostEqual(result.normal_peak, n0)
+            self.assertAlmostEqual(result.shear_peak, min(2.0, limit))
+            self.assertAlmostEqual(result.loss, 4 * limit * max(1 - limit / 2, 0))
+            self.assertLess(result.normal_tail_rms, 1e-14)
+            if n0 == 6:
+                self.assertEqual(result.sliding_fraction, 0)
+                self.assertLess(result.shear_tail_rms, 1e-14)
+            else:
+                self.assertAlmostEqual(result.sliding_fraction, 2 / 3)
+        self.assertEqual(contact_cycle(law(2), [[0, 0]]).normal_peak, 2)
+        empty = contact_cycle(law(-2), [[0, 0], [2, 1]])
+        self.assertEqual(empty.open_fraction, 1)
+        self.assertEqual(empty.shear_tail_rms + empty.normal_tail_rms + empty.loss, 0)
+
+    def test_half_wave_tail_and_pulse_without_sampling(self):
+        result = contact_cycle(law(0), [[0, 0], [0, 1]])
+        self.assertAlmostEqual(result.normal_peak, 1)
+        self.assertAlmostEqual(result.open_fraction, 0.5)
+        # N = max(cos θ, 0), mean square 1/4, DC 1/π, cosine coefficient 1/2.
+        self.assertAlmostEqual(result.normal_tail_rms, sqrt(1 / 4 - 1 / pi**2 - 1 / 8))
+        n0 = -1.0 + 1e-9
+        angle = acos(-n0)
+        result = contact_cycle(law(n0), [[0, 0], [0, 1]])
+
+        def force(t):
+            return (1.0 + n0) - 2 * np.sin(t / 2) ** 2
+
+        power = quad(lambda t: force(t) ** 2, 0, angle)[0] / pi
+        dc = quad(force, 0, angle)[0] / pi
+        first = 2 * quad(lambda t: force(t) * np.cos(t), 0, angle)[0] / pi
+        assert_allclose(result.normal_tail_rms, sqrt(power - dc**2 - first**2 / 2), rtol=1e-6)
+
+    def test_phase_shift_and_sampled_hysteresis(self):
+        d = np.array([[0, 0], [0.2 - 0.4j, 0.5 + 0.3j], [-0.8j, 1.1], [0.1, -0.6j]])
+        cycle = contact_cycle(law(0.12), d)
+        k = np.arange(len(d))
+        shifted = contact_cycle(law(0.12), np.exp(1.14j * k[:, None]) * d)
+        assert_allclose(astuple(cycle), astuple(shifted), atol=1e-12)
+
+        # March an independent return map for two cycles. Separation resets history.
+        theta = np.arange(32768) * (2 * pi / 32768)
+        phi = np.exp(1j * np.outer(theta, k))
+        x, y = (phi @ d).real.T
+        normal = np.maximum(0.12 + y, 0)
+        shear = np.empty_like(x)
+        last = 0.0
+        for _ in range(2):
+            for i in range(len(x)):
+                bound = normal[i] / 2
+                dx = x[i] - x[i - 1]
+                if normal[i - 1] == 0 and normal[i] > 0:
+                    # Interpolate the zero-load crossing. No spring extension before recontact.
+                    dx *= normal[i] / (y[i] - y[i - 1])
+                last = min(max(last + 2 * dx, -bound), bound)
+                shear[i] = last
+        force = np.column_stack((shear, normal))
+        work = np.pi * 2 * np.mean(force * (phi @ (1j * k[:, None] * d)).real, axis=0)
+        proj = 2 * (phi.conj().T @ force) / len(theta)
+        proj[0] *= 0.5
+        tail = np.sqrt(np.mean((force - (phi @ proj).real) ** 2, axis=0))
+        assert_allclose([cycle.shear_peak, cycle.normal_peak], abs(force).max(axis=0), atol=2e-4)
+        assert_allclose([cycle.loss, cycle.normal_work], work, atol=1e-7)
+        assert_allclose([cycle.shear_tail_rms, cycle.normal_tail_rms], tail, atol=1e-8)
+        self.assertGreater(cycle.loss, 0)
+        self.assertAlmostEqual(cycle.open_fraction, np.mean(normal == 0), delta=1e-4)
+
+    def test_invalid_inputs(self):
+        for d in ([], [1, 2], [[1]], [[1j, 1]], [[np.nan, 0]]):
+            with self.assertRaises(ValueError):
+                contact_cycle(law(1), d)
+        with self.assertRaises(ValueError):
+            contact_cycle(Friction((0, 1), 2, 1, 0, 1), [[0, 0]])
+
+    def test_resolved_equilibrium_can_miss_peak_and_reuse_lower_order_seed(self):
+        args = dict(
+            nodes=4, orders=[1, 3, 7], frequencies=[1.4], preloads=[0.15], compare_starts=True
+        )
+        rows = list(study(**args))
+        self.assertEqual([r["initial_order"] for r in rows], [None, 1, 3])
+        self.assertTrue(all(r["equations_ok"] for r in rows))
+        self.assertLess(rows[1]["start_difference"], 1e-9)
+        self.assertGreater(rows[1]["normal_peak_delta"], 1e-2)
+        self.assertEqual(rows[-1]["port_difference"], 0)
+        self.assertGreater(rows[-1]["normal_tail_rms"], 0)
+        original = ContactHarmonics.solve
+
+        def fail_warm(solver, w, b, *args, **kwargs):
+            if len(b) == 8 and kwargs.get("initial") is not None:
+                raise ArithmeticError("missed reference")
+            return original(solver, w, b, *args, **kwargs)
+
+        with patch.object(ContactHarmonics, "solve", fail_warm):
+            rows = list(study(**args))
+        self.assertFalse(rows[-1]["equations_ok"])
+        self.assertTrue(rows[-1]["cold_ok"])
+        self.assertEqual(rows[-1]["error"], "missed reference")
+        self.assertFalse(any("port_difference" in r for r in rows))

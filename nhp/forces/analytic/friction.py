@@ -342,6 +342,34 @@ class _FrictionProjection:
         self._weights = weights(self.nh)
         self.force, self.jacobian = self._project()
 
+    def panels(self, coordinate):
+        """Yield a complete cycle of physical traction, including zero-force gaps.
+
+        (left, right, law, coefficients, moment). 跨零接触使用连续展开的相位。
+        The normal force includes preload. Treat coefficient and moment arrays as read-only.
+        """
+        blocks = self._blocks[coordinate]
+        if not blocks:
+            yield 0.0, tau, "open", np.zeros_like(self.dc), interval_matrix(self.nh, 0, tau)
+            return
+        for i, (panel, moment) in enumerate(blocks):
+            left, right = panel.left.value, panel.right.value
+            c = self.laws[panel.law].coefficients
+            if panel.offset is not None:
+                c = c + panel.offset.value * self.dc
+            yield left, right, panel.law, c, moment
+            stop = blocks[(i + 1) % len(blocks)][0].left.value
+            if i == len(blocks) - 1:
+                stop += tau
+            if stop > right:
+                yield (
+                    right,
+                    stop,
+                    "open",
+                    np.zeros_like(self.dc),
+                    interval_matrix(self.nh, right, stop),
+                )
+
     def matches(self, force, pairs):
         """Only reuse the same event problem. No tolerance near a switch."""
         return (

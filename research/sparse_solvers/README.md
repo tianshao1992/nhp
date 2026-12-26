@@ -37,6 +37,42 @@ python -m research.sparse_solvers.schur --nx 96 --width 6 --parts 4 8 16 24 48 -
 
 `trace_bytes` 统计两份常驻基数组的字节数，含 CSR 索引，不含初始输入、临时工作区和分解。`factor_nnz` 和 `coarse_factor_nnz` 分别为 SuperLU 报告的局部与粗分解存储计数，不能换算成整个进程的峰值。`--probe` 额外用固定向量预热并分别执行八次算子和预条件器，报告平均 `action_us` 与 `precondition_us`。算子包括本地回代与耦合乘法。探针耗时不计入 `total_ms`。先复核原方程双残差、输出差和总步数，再比较相同分区的建层、求解与存储。扩大规模且不做全局参考解时，增加 `--manufactured` 并明确排除 `SuperLU`。
 
+## 方程已经平衡，峰力和耗散也收敛了吗？
+
+[接触阶次对照](contact_order.py)在同一个两端接触的二维链上逐阶重解。保持频率、预压和力律固定，每次用上次通过验收的端口位移补零作为初值。`--compare-starts` 再从无接触线性响应单独校正，`start_difference` 比较两条解的相对均方根差。不同初值收敛到同一解不能证明唯一性。
+
+~~~bash
+python -m research.sparse_solvers.contact_order --orders 1 3 5 9 15 23 31 --compare-starts
+python -m research.sparse_solvers.contact_order --frequencies 1.4 --preloads 0.15 --orders 1 3 5 --backend ad --compare-starts
+~~~
+
+从 `ContactHarmonics.solve` 返回的端口位移，可直接取得周期量。输入为形状 $(H+1,2)$ 的局部复系数 $a_h-i b_h$，依次为切向和法向，直流行取实数。仅支持耦合的二维事件摩擦力律。求解可用自动微分或解析微分，后处理统一按解析事件分段计算。
+
+~~~python
+from nhp.analysis import contact_cycle
+
+cycle = contact_cycle(law, result.displacement)
+print(cycle.normal_peak, cycle.shear_peak, cycle.loss, cycle.shear_tail_rms)
+~~~
+
+法向峰值包含预压，平衡方程中的法向力已扣除正预压。切向取绝对峰。峰值候选包括各段端点、粘着时切向位移的驻点和滑移时法向位移的驻点。耗散是每周期的切向恢复力功
+
+$$
+W_t=\oint T\,dx=\pi\sum_{h=1}^H h\,\mathrm{Im}(\overline{x_h}T_h).
+$$
+
+由于速度只有保留阶次，高阶接触力对这条给定位移的功积分为零。增加 $H$ 后位移本身可以变化，仍需重新求解。`normal_work` 检查单值弹性法向力的周期功是否接近零。
+
+力谱截断量以力为单位。对物理力 $F$ 及其前 $H$ 阶投影 $F_H$，在每个开离、粘着、滑移区间计算
+
+$$
+\eta_H^2=\frac{1}{2\pi}\int_0^{2\pi}(F-F_H)^2\,d\theta .
+$$
+
+直接用分段 Fourier 区间矩积分差值平方。极窄擦碰区间里，若二次型有明显消去风险，改用同一事件区间内的 Gauss–Legendre 求积。`normal_tail_rms` 和 `shear_tail_rms` 衡量给定轨道下遗漏的力谱，不是位移误差上界。
+
+`orders.csv` 按工况保存。`equations_ok` 要求重算的保留阶力残差、端口失配和周期能量平衡误差均不超过 $10^{-8}$。`cold_ok` 只检查独立初值的力残差和端口失配。`port_difference` 和各 `_delta` 字段分别给出相对最高阶的端口相对均方根差及物理量绝对差。最高阶仅作有限阶参照，若未通过则留空。应按所需峰值、耗散和接触时长精度分别判断。
+
 ## 接触扫频时，哪些结果可以复用？
 
 [接触基准](contact_harmonics.py)独立控制两种复用。第一种针对固定的线性结构和端口方向，跨工况保留同一数值频率 $\nu=h\omega$ 的响应列。第二种仅在一次端口 Levenberg–Marquardt 校正内生效。残差与切线连续请求完全相同的谐波系数时，`reuse_state=True` 允许复用最近一次力投影和微分图。它要求力律在该次求解中确定且参数固定，默认关闭。系数变化、下一次求解或全阶验收都要重新计算。复用不会将相近频率或接触状态合并。
