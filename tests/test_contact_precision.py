@@ -1,13 +1,26 @@
 """Exact H1 friction and separation, then an unreduced chain with fixed external loading."""
 
 import unittest
+from types import SimpleNamespace
 from unittest.mock import patch
 
 from nhp.fem import ContactHarmonics
-from research.sparse_solvers.contact_precision import manufactured, study
+from research.sparse_solvers.contact_precision import _ramp, manufactured, study
 
 
 class ContactPrecisionTests(unittest.TestCase):
+    def test_log_steps_preserve_failed_attempts_budget_and_direction(self):
+        def attempt(k, seed, polish):
+            passed = seed is None or 0.25 <= k / seed <= 4
+            return {"passed": passed}, SimpleNamespace(displacement=k) if passed else None
+
+        rows = list(_ramp([1, 16, 1], attempt, substeps=2))
+        self.assertEqual([r["k"] for r in rows], [1, 16, 4, 16, 1, 4, 1])
+        self.assertEqual([r["seed_k"] for r in rows], [None, 1, 1, 4, 16, 16, 4])
+        short = list(_ramp([1, 16], attempt, substeps=1))
+        self.assertTrue(short[-1]["passed"])
+        self.assertNotEqual(short[-1]["k"], short[-1]["target"])
+
     def test_open_sliding_orbit_with_common_motion(self):
         for backend in ("analytic", "ad"):
             rows = list(manufactured([10.0, 2.0**54], [0.0, 1.5], backend))

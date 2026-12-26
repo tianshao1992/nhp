@@ -124,6 +124,14 @@ $$
 
 `passed` 要求混合方程通过，整周期及逐阶功缺陷不超过 $10^{-8}$，制造解还要求 `exact_error` 不超过 $10^{-8}$。`field_passed` 仅看全场重投影的相对残差，未求出混合解时留空。另查 `reaction_gap`、`field_loss` 和 `field_open`。大共同载荷会使相对总残差偏小。再次提高阶次、改变起步点并检查分支，才能判断窄脉冲峰值和滑移功是否可靠。
 
+### 目标刚度之间增加过渡点
+
+~~~bash
+python -m research.sparse_solvers.contact_precision --harmonics 7 --frequencies 1.4 --preloads 0.15 --substeps 8
+~~~
+
+单独使用 `--substeps N` 时，只跑带小步校正的 `ramp` 路径。若目标刚度 $k_b$ 失败，先尝试从上次合格刚度 $k_a$ 走到 $\sqrt{k_a k_b}$，成功后再试原目标。每个目标至多增加 $N$ 次求解，保留全部失败记录。只有同一工况下 `passed=True` 且 `k=target` 才计为到达该目标。中间点只能用来更新初值。此过程固定频率、按参数推进，遇到折返或分支跳跃仍需另作弧长延拓和分支辨认。
+
 ## 方程已经平衡，峰力和耗散也收敛了吗？
 
 [接触阶次对照](contact_order.py)在同一个两端接触的二维链上逐阶重解。保持频率、预压和力律固定，每次用上次通过验收的端口位移补零作为初值。`--compare-starts` 再从无接触线性响应单独校正，`start_difference` 比较两条解的相对均方根差。不同初值收敛到同一解不能证明唯一性。

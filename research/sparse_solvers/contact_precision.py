@@ -1,6 +1,7 @@
 """High normal penalty. Separate mixed equilibrium, field recovery and harmonic work."""
 
 import argparse
+from math import sqrt
 from time import perf_counter
 
 import numpy as np
@@ -104,6 +105,29 @@ def manufactured(stiffness, common, backend="analytic", port_atol=2e-10):
             yield dict(k=k, common=shift, **row)
 
 
+def _ramp(stiffness, attempt, substeps):
+    """Retry a failed positive parameter step in log space. Keep every attempt."""
+    previous = seed = None
+    for target in stiffness:
+        pending = [target]
+        for trial in range(substeps + 1):
+            k = pending[-1]
+            row, out = attempt(k, seed, True)
+            yield dict(k=k, target=target, trial_index=trial, seed_k=previous, path="ramp", **row)
+            if row["passed"]:
+                previous, seed = k, out.displacement
+                pending.pop()
+                if not pending:
+                    break
+            elif previous is None:
+                break
+            else:
+                middle = sqrt(previous) * sqrt(k)
+                if not min(previous, k) < middle < max(previous, k):
+                    break
+                pending.append(middle)
+
+
 def study(
     stiffness,
     frequencies,
@@ -114,6 +138,7 @@ def study(
     backend="analytic",
     port_atol=2e-10,
     compare_starts=False,
+    substeps=0,
 ):
     """Compare LM and polishing from the same last accepted stiffness on a two-axis chain."""
     fe, v, loads = chain(nodes)
@@ -123,17 +148,23 @@ def study(
     b[1] = [1.0, -1j]
     for w in frequencies:
         for preload in preloads:
+
+            def attempt(k, initial, polish):
+                law = Friction((0, 1), 2, k, preload, 0.3, integration="event")
+                return _measure(solver, fe, v, loads, w, b, law, cfg, initial, polish, port_atol)
+
+            if substeps:
+                for row in _ramp(stiffness, attempt, substeps):
+                    yield dict(omega=w, preload=preload, **row)
+                continue
             seed = previous = None
             for k in stiffness:
-                law = Friction((0, 1), 2, k, preload, 0.3, integration="event")
                 paths = [("lm", seed, False), ("polish", seed, True)]
                 if compare_starts and seed is not None:
                     paths.append(("free", None, True))
                 accepted = None
                 for name, initial, polish in paths:
-                    row, out = _measure(
-                        solver, fe, v, loads, w, b, law, cfg, initial, polish, port_atol
-                    )
+                    row, out = attempt(k, initial, polish)
                     if name == "polish" and row["passed"]:
                         accepted = out.displacement
                     if name == "free" and row["passed"] and accepted is not None:
@@ -162,11 +193,16 @@ def main():
     parser.add_argument("--frequencies", nargs="+", type=float, default=[1.4])
     parser.add_argument("--preloads", nargs="+", type=float, default=[0, 0.15, 0.5, 5])
     parser.add_argument("--compare-starts", action="store_true")
+    parser.add_argument(
+        "--substeps", type=int, default=0, help="Extra log-step attempts per target"
+    )
     parser.add_argument("--backend", choices=["ad", "analytic"], default="analytic")
     parser.add_argument("--port-atol", type=float, default=2e-10)
     args = parser.parse_args()
     if not all(0 < k < np.inf for k in args.stiffness):
         parser.error("Choose positive finite stiffnesses")
+    if args.substeps < 0 or (args.substeps and (args.compare_starts or args.common is not None)):
+        parser.error("Use nonnegative --substeps on the chain only, without --compare-starts")
     if args.common is not None:
         settings = {k: vars(args)[k] for k in ("stiffness", "common", "backend", "port_atol")}
         series = manufactured(**settings)
@@ -178,7 +214,7 @@ def main():
         for row in series:
             rows.append(row)
             print(row["k"], row.get("path", "exact"), row["error"] or row["passed"], flush=True)
-            if row["k"] == args.stiffness[-1]:
+            if row.get("target", row["k"]) == args.stiffness[-1]:
                 fields = dict.fromkeys(k for r in rows for k in r)
                 write_csv(folder / "precision.csv", [fields | r for r in rows])
 
