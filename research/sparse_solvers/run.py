@@ -31,7 +31,20 @@ def record(label, settings):
     folder = Path(mkdtemp(dir=parent, prefix=f"{now:%Y%m%dT%H%M%SZ}-{label}-"))
     print(f"Run: {folder}", flush=True)
     packages = {}
-    for name in ("numpy", "scipy", "torch", "pyamg", "cupy-cuda13x", "nvidia-cudss-cu13"):
+    for name in (
+        "numpy",
+        "scipy",
+        "torch",
+        "pyamg",
+        "scikit-fem",
+        "indexed-bzip2",
+        "cupy",
+        "cupy-cuda12x",
+        "cupy-cuda13x",
+        "nvmath-python",
+        "nvidia-cudss-cu12",
+        "nvidia-cudss-cu13",
+    ):
         try:
             packages[name] = version(name)
         except PackageNotFoundError:
@@ -103,7 +116,7 @@ def cases(group):
         raise ValueError(group)
 
 
-def bench(system, methods, repeat=3, maxiter=1500, rtol=1e-8, *, cooldown=0.0):
+def bench(system, methods, repeat=3, maxiter=1500, rtol=1e-8, *, cooldown=0.0, modes=None):
     if not methods or repeat < 1:
         raise ValueError("Choose at least one method and one repeat")
     if not 0 <= cooldown < np.inf:
@@ -114,7 +127,7 @@ def bench(system, methods, repeat=3, maxiter=1500, rtol=1e-8, *, cooldown=0.0):
     for trial in range(repeat + 1):
         j = trial % len(methods)
         for method in methods[j:] + methods[:j]:
-            r = measure(system, method, trial, maxiter=maxiter, rtol=rtol)
+            r = measure(system, method, trial, maxiter=maxiter, rtol=rtol, modes=modes)
             print(
                 f"{system.name} x{r['columns']} {trial} {method:<12} {r['total_ms']:9.2f} ms "
                 f"{r['steps']:6} it  r={r['residual']:.2e}  e={r['forward']:.2e}  "

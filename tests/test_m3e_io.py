@@ -5,6 +5,7 @@ import csv
 import hashlib
 import tarfile
 import unittest
+from importlib.util import find_spec
 from io import BytesIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -25,6 +26,56 @@ def coo(entries=ENTRIES):
 
 
 class M3EStreamTests(unittest.TestCase):
+    @unittest.skipUnless(find_spec("pyamg"), "Optional PyAMG")
+    def test_candidate_diagnostic_reports_actual_method(self):
+        a = m3e_io.read_coo(BytesIO(coo()), SHAPE)
+        args = SimpleNamespace(
+            loads=1, direct=None, methods=["CPU-V"], rtol=1e-8, maxiter=10, interval=1, pause=0
+        )
+        with TemporaryDirectory() as tmp:
+            m3e.diagnose(m3e.manufactured("demo", a), args, Path(tmp), np.eye(3))
+            with (Path(tmp) / "diagnostic.csv").open(encoding="utf-8-sig") as file:
+                row = next(csv.DictReader(file))
+            self.assertEqual(row["method"], "CPU-Elastic3")
+            self.assertEqual(row["passed"], "True")
+
+    def test_archive_candidate_cache_and_invalid_records(self):
+        u = np.array([[-0.5, 2, 3], [0.5, 4, 6]], dtype="<f8")
+        rows = np.vstack([np.column_stack((np.eye(3), np.cross(x, np.eye(3)))) for x in u])
+
+        def encode(b):
+            return (
+                "6 6\n" + "".join("".join(f"{v:20.12e}" for v in row) + "\n" for row in b)
+            ).encode()
+
+        raw = encode(rows)
+        with TemporaryDirectory() as tmp:
+            path = Path(tmp) / "demo.tar.bz2"
+            with tarfile.open(path, "w:bz2") as tar:
+                member = tarfile.TarInfo("guenda11m/guenda11m.rbm")
+                member.size = len(raw)
+                tar.addfile(member, BytesIO(raw))
+            digest = hashlib.sha256(path.read_bytes()).hexdigest()
+            with (
+                patch.object(industrial_data, "FOLDER", Path(tmp)),
+                patch.dict(m3e.CASES, {"guenda11m": (path.name, (6, 6), digest)}),
+                patch.object(m3e, "RBM_SHA", hashlib.sha256(u).hexdigest()),
+            ):
+                np.testing.assert_array_equal(m3e.guenda_coefficients(), u)
+                with patch.object(m3e, "read_rbm", side_effect=AssertionError):
+                    np.testing.assert_array_equal(m3e.guenda_coefficients(), u)
+                next(Path(tmp).glob("*.f64")).write_bytes(b"corrupt")
+                with self.assertRaisesRegex(ValueError, "SHA-256"):
+                    m3e.guenda_coefficients()
+        for bad in (raw[:-1], raw + b"!", raw.replace(b"6 6", b"6 5")):
+            with self.assertRaises(ValueError):
+                m3e_io.read_rbm(BytesIO(bad), 6)
+        for index in (0, 3, 4):
+            bad = rows.copy()
+            bad[0, index] = 17
+            with self.assertRaises(ValueError):
+                m3e_io.read_rbm(BytesIO(encode(bad)), 6)
+
     def test_shared_setup_and_load_seeds_for_diagnostics(self):
         a = m3e_io.read_coo(BytesIO(coo()), SHAPE)
         args = SimpleNamespace(

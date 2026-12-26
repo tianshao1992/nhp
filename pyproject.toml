@@ -7,7 +7,7 @@ name = "nhp"
 version = "0.2.0"
 description = "Nonlinear_Harmonic_pytorch — harmonic balance and continuation in PyTorch"
 requires-python = ">=3.11"
-dependencies = ["numpy", "scipy", "torch"]
+dependencies = ["numpy", "scipy>=1.12", "torch"]
 
 [project.urls]
 Repository = "https://github.com/tianshao1992/nhp"

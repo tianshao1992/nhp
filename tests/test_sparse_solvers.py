@@ -2,6 +2,7 @@
 
 import unittest
 from importlib.util import find_spec
+from unittest.mock import patch
 
 import numpy as np
 from scipy.sparse.linalg import spsolve
@@ -13,6 +14,16 @@ from research.sparse_solvers.systems import clustered, grid, weak_mode
 
 
 class SparseSolverTests(unittest.TestCase):
+    def test_legacy_cg_tolerance_keyword(self):
+        from scipy.sparse.linalg import cg
+
+        def legacy(a, b, *, tol, **kwargs):
+            self.assertEqual(tol, 1e-9)
+            return cg(a, b, rtol=tol, **kwargs)
+
+        with patch("scipy.sparse.linalg.cg", legacy):
+            self.assertTrue(measure(grid(8), "CPU-J", 1, rtol=1e-9)["passed"])
+
     def test_manufactured_box_and_matrix_restriction(self):
         for kind in ("shift", "poisson"):
             case = grid(13, 3, kind=kind, manufactured=True)

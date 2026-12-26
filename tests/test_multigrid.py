@@ -19,6 +19,48 @@ def poisson(side):
 
 @unittest.skipUnless(find_spec("pyamg"), "Optional PyAMG")
 class MultigridTests(unittest.TestCase):
+    def test_nodal_requires_complete_xyz_and_three_or_six_columns(self):
+        for n, k in ((99, 1), (100, 3), (99, 4)):
+            with self.assertRaisesRegex(ValueError, "xyz"):
+                multigrid(sparse.eye(n, format="csr"), candidates=np.ones((n, k)), nodal=True)
+
+    @unittest.skipUnless(find_spec("skfem"), "Optional scikit-fem")
+    def test_elastic_modes_and_independent_tip_displacement(self):
+        from research.sparse_solvers.schur import beam
+        from research.sparse_solvers.solvers import measure
+
+        system, modes = beam(8, 2, 3, False)
+        before = system.a.copy()
+        for k in (3, 6):
+            method = f"CPU-Elastic{k}"
+            row = measure(system, method, 1, modes=modes)
+            self.assertTrue(row["passed"])
+            self.assertLess(row["output"], 1e-6)
+            self.assertFalse(measure(system, method, 1, modes=modes, maxiter=1)["passed"])
+        self.assertEqual((before - system.a).nnz, 0)
+        with self.assertRaises(ValueError):
+            measure(system, "CPU-Elastic6", 1, modes=modes[:, :3])
+
+    @unittest.skipUnless(find_spec("cupy") and find_spec("skfem"), "Optional CUDA H8")
+    def test_nodal_device_matches_host(self):
+        import cupy as cp
+
+        from nhp.fem import PCG
+        from research.sparse_solvers.schur import beam
+
+        if not cp.is_available():
+            self.skipTest("No CUDA device")
+        system, modes = beam(8, 2, 1, True)
+        b = system.b[:, 0]
+        for k in (3, 6):
+            options = dict(preconditioner="elastic", candidates=modes[:, :k])
+            cpu = PCG(system.a, **options)
+            gpu = PCG(system.a, cuda=True, **options)
+            assert_allclose(gpu.apply(cp.asarray(b)).get(), cpu.apply(b), rtol=1e-10, atol=1e-10)
+            out = gpu.solve(b)
+            self.assertTrue(out.converged)
+            assert_allclose(out.x, cpu.solve(b).x, rtol=1e-5, atol=1e-5)
+
     def test_exact_small_system_and_invalid_inputs(self):
         a = poisson(4)
         m = multigrid(a)

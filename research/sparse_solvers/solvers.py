@@ -1,6 +1,7 @@
 """同矩阵、同右端 / Warm-library timings with host input and host output."""
 
 from contextlib import contextmanager
+from inspect import signature
 from time import perf_counter
 
 import numpy as np
@@ -13,6 +14,7 @@ from research.sparse_solvers.threaded import threaded
 PRECONDITIONER = {"Checked": "jacobi", "V": "amg", "Nodal": "nodal3"}
 CHECKED = {f"{device}-{name}" for name in PRECONDITIONER for device in ("CPU", "GPU")}
 BLOCK = {"CPU-Block", "GPU-Block"}
+ELASTIC = {f"{device}-Elastic{k}": k for device in ("CPU", "GPU") for k in (3, 6)}
 
 
 def _cg(a, method):
@@ -45,6 +47,8 @@ def _cg(a, method):
         raise ValueError(method)
     if gpu:
         xp.cuda.get_current_stream().synchronize()
+    # CuPy 13 uses tol, newer versions follow SciPy's rtol.
+    tolerance = "rtol" if "rtol" in signature(ops.cg).parameters else "tol"
 
     def column(b, rtol, maxiter):
         steps = 0
@@ -54,7 +58,7 @@ def _cg(a, method):
             steps += 1
 
         x, info = ops.cg(
-            a, xp.asarray(b), rtol=rtol, atol=0.0, maxiter=maxiter, M=pre, callback=count
+            a, xp.asarray(b), **{tolerance: rtol}, atol=0.0, maxiter=maxiter, M=pre, callback=count
         )
         if info < 0:
             raise ArithmeticError(f"cg breakdown {info}")
@@ -64,7 +68,7 @@ def _cg(a, method):
 
 
 @contextmanager
-def backend(a, width, method):
+def backend(a, width, method, *, modes=None):
     if method == "cuDSS":
         with _cudss.factor(a, width) as solve:
             yield solve, True
@@ -76,10 +80,14 @@ def backend(a, width, method):
     elif method == "GPU-Graph":
         with graph_solver(a) as solve:
             yield solve, False
-    elif method in CHECKED:
+    elif method in CHECKED or method in ELASTIC:
+        count = ELASTIC.get(method)
+        if count and (modes is None or modes.ndim != 2 or modes.shape[1] < count):
+            raise ValueError(f"{method} requires {count} displacement candidates")
         solver = PCG(
             a,
-            preconditioner=PRECONDITIONER[method.split("-")[1]],
+            preconditioner="elastic" if count else PRECONDITIONER[method.split("-")[1]],
+            candidates=modes[:, :count] if count else None,
             cuda=method.startswith("GPU-"),
         )
 
@@ -127,7 +135,7 @@ def errors(system, x):
     )
 
 
-def measure(system, method, trial, *, maxiter=1500, rtol=1e-8):
+def measure(system, method, trial, *, maxiter=1500, rtol=1e-8, modes=None):
     a, b = system.a, system.b
     steps = []
     accepted = True
@@ -148,7 +156,7 @@ def measure(system, method, trial, *, maxiter=1500, rtol=1e-8):
         x = box_solve(b.reshape((side,) * 3), shift=shift, cuda=method == "GPU-DST").reshape(-1, 1)
         done = perf_counter()
     else:
-        with backend(a, b.shape[1], method) as (solve, direct):
+        with backend(a, b.shape[1], method, modes=modes) as (solve, direct):
             ready = perf_counter()
             if direct:
                 x = solve(b)
@@ -179,6 +187,6 @@ def measure(system, method, trial, *, maxiter=1500, rtol=1e-8):
         passed=bool(
             accepted
             and err["residual"] <= rtol
-            and (method not in CHECKED | BLOCK or err["scaled_residual"] <= rtol)
+            and (method not in CHECKED | BLOCK | ELASTIC.keys() or err["scaled_residual"] <= rtol)
         ),
     )

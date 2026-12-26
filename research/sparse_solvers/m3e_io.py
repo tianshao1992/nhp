@@ -94,3 +94,34 @@ def read_coo(stream, shape, *, progress=None):
     a = csr_matrix((data, indices, ptr), shape=(n, n), copy=False)
     _check_symmetry(a)
     return a
+
+
+def read_rbm(stream, n):
+    """Verify guenda11m.rbm and retain the three independent skew coefficients.
+
+    Each node provides [I₃ | −[u]×]. These coefficients encode the source
+    file's candidate space. 不能在缺少网格坐标时把它们当成真实几何坐标。
+    """
+    if n < 3 or n % 3 or tuple(map(int, stream.readline(128).split())) != (n, 6):
+        raise ValueError("Expected six candidates and complete xyz triples")
+    record = np.dtype([("fields", "S20", (6,)), ("lf", "S1")])
+    out = np.empty((n // 3, 3))
+    for start in range(0, len(out), 1 << 15):
+        batch = out[start : start + (1 << 15)]
+        size = 3 * len(batch) * record.itemsize
+        raw = stream.read(size)
+        if len(raw) != size:
+            raise ValueError("Truncated RBM records")
+        rows = np.frombuffer(raw, dtype=record)
+        if not (rows["lf"] == b"\n").all():
+            raise ValueError("Invalid RBM row delimiters")
+        b = rows["fields"].astype(float).reshape(-1, 3, 6)
+        r = b[:, :, 3:]
+        if not np.isfinite(b).all() or not (b[:, :, :3] == np.eye(3)).all():
+            raise ValueError("Invalid translation columns")
+        if not (r == -r.swapaxes(1, 2)).all():
+            raise ValueError("Invalid skew block")
+        batch[:] = r[:, [1, 2, 0], [2, 0, 1]]
+    if stream.read(1):
+        raise ValueError("Extra RBM records")
+    return out

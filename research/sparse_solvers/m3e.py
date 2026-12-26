@@ -17,15 +17,17 @@ from time import perf_counter, sleep
 import numpy as np
 from scipy import sparse
 
-from nhp.fem import PCG, pardiso64, pardiso_memory
+from nhp.fem import PCG, pardiso64, pardiso_memory, rigid_body_modes
 from nhp.tools.Results import write_csv
 from research.sparse_solvers.industrial_data import verified_input, verify_file
-from research.sparse_solvers.m3e_io import read_coo
+from research.sparse_solvers.m3e_io import read_coo, read_rbm
 from research.sparse_solvers.run import bench, record
 from research.sparse_solvers.solvers import CHECKED, PRECONDITIONER, errors
 from research.sparse_solvers.systems import System
 
 URL = "https://www.dmsa.unipd.it/~janna/Matrices/"
+# SHA-256 of the decoded (nodes, 3) skew coefficients in little-endian float64.
+RBM_SHA = "8fff19cd945393c7bf21ca4ab7ef684fcc94c1b9e87f00e0e1cb43afbe812875"
 CASES = {
     "Utemp20m": (
         "Utemp20m.coo.bz2",
@@ -41,7 +43,7 @@ CASES = {
 
 
 @contextmanager
-def _stream(path, workers):
+def _stream(path, workers, member_name="guenda11m/guenda11m.coo"):
     if workers > 1:
         import indexed_bzip2
 
@@ -52,13 +54,35 @@ def _stream(path, workers):
         if path.name.endswith(".tar.bz2"):
             with tarfile.open(fileobj=stream, mode="r|", bufsize=1 << 20) as archive:
                 for entry in archive:
-                    if entry.isfile() and entry.name == "guenda11m/guenda11m.coo":
+                    if entry.isfile() and entry.name == member_name:
                         with archive.extractfile(entry) as member:
                             yield member
                         return
-                raise ValueError("Missing guenda11m COO member")
+                raise ValueError(f"Missing {member_name}")
         else:
             yield stream
+
+
+def guenda_coefficients(workers=1):
+    """Decode the archive once. Never extract paths supplied by the tar file."""
+    name, (n, _), digest = CASES["guenda11m"]
+    path = verified_input(name, URL + name, digest)
+    cache = path.parent / f"guenda11m-{digest[:12]}-rbm.f64"
+    if not cache.exists():
+        with _stream(path, workers, "guenda11m/guenda11m.rbm") as stream:
+            values = read_rbm(stream, n)
+        with TemporaryDirectory(dir=path.parent) as tmp:
+            file = Path(tmp) / cache.name
+            values.astype("<f8", copy=False).tofile(file)
+            verify_file(file, RBM_SHA)
+            file.replace(cache)
+    verify_file(cache, RBM_SHA)
+    values = np.fromfile(cache, dtype="<f8").reshape(n // 3, 3)
+    # First coordinate is a centered node index. No physical mesh is implied.
+    if not np.array_equal(values[:, 0], np.arange(len(values)) - (len(values) - 1) / 2):
+        raise ValueError("Unexpected guenda11m candidate ordering")
+    print(f"Verified archive candidates for {len(values):,} nodes (index-based first axis)")
+    return values
 
 
 def _prepare(path, cache, shape, workers):
@@ -112,10 +136,12 @@ def manufactured(case, a, shift=0.0, *, seed=42):
     return System(label, a, a @ x, x)
 
 
-def diagnose(system, args, directory):
+def diagnose(system, args, directory, candidates=None):
     """Reuse one factor or hierarchy, one load at a time. Include deliberate pauses."""
     samples, rows = [], []
     method = f"PARDISO64-{args.direct}" if args.direct else args.methods[0]
+    if candidates is not None:
+        method = f"{method[:3]}-Elastic{candidates.shape[1]}"
     file = directory / ("direct.csv" if args.direct else "diagnostic.csv")
 
     def sample(step, residual):
@@ -146,7 +172,10 @@ def diagnose(system, args, directory):
             PCG(
                 system.a,
                 cuda=method.startswith("GPU"),
-                preconditioner=PRECONDITIONER[method.split("-")[1]],
+                preconditioner="elastic"
+                if candidates is not None
+                else PRECONDITIONER[method.split("-")[1]],
+                candidates=candidates,
             )
         )
     with context as solver:
@@ -208,6 +237,11 @@ def diagnose(system, args, directory):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("case", choices=CASES)
+    parser.add_argument(
+        "--basis",
+        choices=("translations", "archive6"),
+        help="Opt-in guenda11m nodal aggregation with 3 or 6 candidates",
+    )
     parser.add_argument("--workers", type=int, default=1, help="Parallel bzip2 decoding only")
     parser.add_argument(
         "--methods",
@@ -232,6 +266,11 @@ def main():
         "--budget-kb", type=int, help="Required internal estimate limit for --direct"
     )
     args = parser.parse_args()
+    if args.basis and not (
+        args.case == "guenda11m"
+        and (args.prepare or (args.trace and args.methods in (["CPU-V"], ["GPU-V"])))
+    ):
+        parser.error("--basis needs guenda11m --prepare or --trace --methods CPU-V or GPU-V")
     if args.case != "guenda11m" and any(m.endswith("-Nodal") for m in args.methods):
         parser.error("Nodal block Jacobi is for the xyz displacement matrix only")
     if min(args.workers, args.maxiter, args.repeat) < 1 or not 0 < args.rtol < 1:
@@ -256,6 +295,8 @@ def main():
         return
     a = matrix(args.case, workers=args.workers)
     print(f"{args.case}: n={a.shape[0]}, nnz={a.nnz}")
+    if args.basis == "archive6":
+        coefficients = guenda_coefficients(args.workers)
     if args.prepare:
         return
     with record("m3e", vars(args)) as output:
@@ -276,7 +317,13 @@ def main():
             return
         system = manufactured(args.case, a, args.shift)
         if args.direct or args.trace:
-            diagnose(system, args, output)
+            candidates = None
+            if args.basis == "translations":
+                candidates = np.tile(np.eye(3), (a.shape[0] // 3, 1))
+            elif args.basis == "archive6":
+                candidates = rigid_body_modes(coefficients)
+                del coefficients
+            diagnose(system, args, output, candidates)
             return
         rows = []
         for row in bench(system, args.methods, args.repeat, args.maxiter, args.rtol):

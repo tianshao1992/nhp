@@ -7,7 +7,7 @@ from scipy.linalg import solve_triangular
 _COARSE = 96
 
 
-def _hierarchy(a, candidates, *, owned=False):
+def _hierarchy(a, candidates, *, owned=False, nodal=False):
     from pyamg import smoothed_aggregation_solver
 
     if not sparse.issparse(a) or a.format != "csr" or a.dtype.kind not in "fiu":
@@ -36,6 +36,13 @@ def _hierarchy(a, candidates, *, owned=False):
             raise ValueError("Expected finite real near-nullspace candidates")
         candidates, width = b.astype(float), b.shape[1]
 
+    if nodal:
+        if n % 3 or width not in (3, 6):
+            raise ValueError("Elastic AMG needs xyz triples and three or six candidates")
+        # Aggregate complete nodes. Keep the fine tentative basis local to its
+        # aggregate: smoothing it explicitly can multiply interpolation storage.
+        a = a.tobsr(blocksize=(3, 3))
+    jacobi = ("jacobi", {"weighting": "local"})
     # 局部行和避免随机谱估计 / PyAMG counts coarse blocks, not scalar unknowns.
     return smoothed_aggregation_solver(
         a,
@@ -43,8 +50,9 @@ def _hierarchy(a, candidates, *, owned=False):
         symmetry="symmetric",
         # Standard aggregation only reads the fine CSR graph (theta=0).
         # 粗层可能采用 BSR，保留按块构图。Skip a second fine strength matrix.
-        strength=[None, "symmetric"],
-        smooth=("jacobi", {"weighting": "local"}),
+        strength="symmetric" if nodal else [None, "symmetric"],
+        smooth=[None, jacobi] if nodal else jacobi,
+        **({"improve_candidates": None} if nodal else {}),
         presmoother=None,
         postsmoother=None,
         max_coarse=_COARSE // width,
@@ -65,10 +73,12 @@ def _coarse_factor(a):
     return solve_triangular(lower, np.eye(n), lower=True)
 
 
-def multigrid(a, *, candidates=None, cuda=False, _fine=None):
+def multigrid(a, *, candidates=None, cuda=False, nodal=False, _fine=None):
     """Return M(r) for float64 NumPy or CuPy residual vectors and column blocks.
 
     调用方保证 A 实对称正定，先消除自由刚体模态。可提供近零空间列 B。
+    nodal=True groups xyz triples and fits 3 or 6 local modes without
+    smoothing the first transfer. Subsequent transfers are smoothed.
     PyAMG builds P and PᵀAP once on CPU. All V-cycle operations stay on one
     device. For W = (4/3) diag(|A| 1)⁻¹, ρ(WA) ≤ ‖WA‖∞ ≤ 4/3 < 2.
     The paired smoothing contribution 2W − WAW is positive definite.
@@ -79,12 +89,12 @@ def multigrid(a, *, candidates=None, cuda=False, _fine=None):
     else:
         xp, csr_matrix = np, sparse.csr_matrix
 
-    hierarchy = _hierarchy(a, candidates, owned=_fine is not None)
+    hierarchy = _hierarchy(a, candidates, owned=_fine is not None, nodal=nodal)
     n = a.shape[0]
     inverse = xp.asarray(_coarse_factor(hierarchy[-1].A))
     levels = []
     for i, level in enumerate(hierarchy[:-1]):
-        matrix = sparse.csr_matrix(level.A)
+        matrix = sparse.csr_matrix(a if i == 0 and _fine is not None else level.A)
         if i:
             matrix = 0.5 * (matrix + matrix.T)  # Galerkin roundoff
         matrix.sort_indices()
