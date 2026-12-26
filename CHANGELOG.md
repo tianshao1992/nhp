@@ -36,10 +36,11 @@ python -m docs.build_pages
 
 ## 2026-12-26 · 千万自由度与稀疏求解预算
 
-**影响** 新增 `block_pcg` 共享多列搜索空间，`PCG` 支持 `nodal3` 和按步观察递推残差。`box_solve` 与 `solve_layers` 分别用于可分离七点模板和等截面耦合系统。实正定 CSR 可先用 `pardiso_memory` 估算填充，再以 `pardiso64` 检查预算、复用分解。默认求解路径不变。M³E 大矩阵通过独立入口按需获取，文件和实测结果只保存在本机。
+**影响** 新增 `block_pcg` 共享多列搜索空间，`PCG` 支持 `nodal3` 和按步观察递推残差。`box_solve` 与 `solve_layers` 分别用于可分离七点模板和等截面耦合系统。实正定 CSR 可先用 `pardiso_memory` 估算填充，再以 `pardiso64` 检查预算、复用分解。标准聚合直接读取最细层非零结构，PCG 内部已规整、无显式零的 CSR 可复用存储，需清理时仍复制。默认求解路径不变。M³E 大矩阵通过独立入口按需获取，文件和实测结果只保存在本机。
 
 **复核** 已运行 `python -m unittest discover -s tests -v`、`ruff check` 与 `ruff format --check`。按[工业测试方案](research/benchmarks/industrial/README.md)和[结构化对照](research/sparse_solvers/README.md)核对双残差、制造解误差与多载荷时序。区分原生和派生算子、分析和分解、暂停与求解时间。限步或中止的记录不能用来推断达标速度。正定试验不覆盖不定或非 Hermitian 动刚度。
 
+- [c57b7d9](https://github.com/tianshao1992/nhp/commit/c57b7d98339228f822551c4900443420b71c8e3c) Share the canonical PCG fine grid and avoid a redundant strength matrix during AMG setup
 - [ef5b98a](https://github.com/tianshao1992/nhp/commit/ef5b98ab690725d0490bf586132b06173fc9b571) Separate long thermal-limited runs from fixed-budget elasticity preconditioner checks
 - [c167a95](https://github.com/tianshao1992/nhp/commit/c167a95ef31033305cf2cb4a5c6ad6a2fafdeaa2) Document ten-million-equation protocols, memory gates and distinct block and structured solvers
 - [48dbdc9](https://github.com/tianshao1992/nhp/commit/48dbdc97d1307f2501012b57d7a9c6fe05f99e88) Stream verified M3E operators and compare budgeted direct solves with residual-checked Krylov reuse
