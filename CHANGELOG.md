@@ -34,6 +34,15 @@ python -m docs.build_pages
 
 </details>
 
+## 2026-12-27 · 弹性 AMG 最细层加法校正与多载荷复用
+
+**影响** [实正定 PCG](docs/fem.md) 支持 `preconditioner="elastic-additive"`，用对角逆与半权粗层校正之和替代最细层的成对平滑，粗层仍用对称 V 循环。原乘法选项不变，循环只在本次调用内部复用临时数组。[梁和气藏邻域](research/sparse_solvers/README.md)的 `--additive` 增加三列、六列加法与单点 Jacobi 对照。气藏邻域支持 `--device cuda` 和 `--loads`，按固定列种子生成制造解，逐列共享一次建立的预条件器。
+
+**复核** 已运行 `python -m unittest discover -s tests -p test_multigrid.py -v` 及 `test_reservoir.py`、`test_m3e_io.py`、`test_*pcg*.py`，检查多层显式公式、块输入保护、CPU 与 CUDA 的一致性及限步退出。本机已对 H8 梁和固定外部位移的气藏子块比较两种设备。应分开核对建层成本、累计步数、真实双残差和末端输出。每步减少两次最细层乘法不保证整次耗时缩短。未在完整气藏上建立数值层级。
+
+- [f17e6fa](https://github.com/tianshao1992/nhp/commit/f17e6fae32a9c89155ae7cc4e97b51893f4259d2) Reuse reservoir hierarchies across matched load columns and verify the coarse V-cycle
+- [a198653](https://github.com/tianshao1992/nhp/commit/a19865355b080c16cb351b7c32fc9b36177b6995) Reduce V-cycle workspace and compare additive fine-grid elasticity corrections
+
 ## 2026-12-27 · 摩擦接触的阶次检验与低阶初值
 
 **影响** `nhp.analysis.contact_cycle` 由二维事件摩擦的局部复位移计算峰力、开离和滑移时间占比、周期功及截断力的均方根。法向峰力含预载。极窄接触下在事件区间内直接积分平方误差。`solve_receptance` 和 `ContactHarmonics.solve` 新增可选的 `seed_order`，复用已有柔度块求低阶解，补零后用全部激励校正目标阶。默认关闭，与 `initial` 互斥。
