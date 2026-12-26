@@ -34,6 +34,14 @@ python -m docs.build_pages
 
 </details>
 
+## 2026-12-27 · 三维气藏的节点聚合和固定边界对照
+
+**影响** [气藏实验](research/sparse_solvers/README.md)新增原始矩阵首层块结构的符号预算，以及以完整 xyz 节点为单位抽取图邻域的对照。保留原始对角和选定节点的归档系数，按子块重建制造载荷。全图模式不进行数值构层，局部模式改变了边界条件，不能据此宣布原方程收敛。
+
+**复核** `python -m unittest discover -s tests -p test_reservoir.py -v` 对照 PyAMG 实际首层存储，并检查整节点抽取、边界、预算与两种入口。已在本机核对原始图的符号计数，按三个种子和三档半径比较节点块 Jacobi、标量 V 循环与两种节点候选。总存储小计未包含工作数组与后续网格，不能替代峰值监测。
+
+- [cdc9e51](https://github.com/tianshao1992/nhp/commit/cdc9e518f4e63187a9c6f173ee59f658f34ca340) Budget Guenda nodal aggregation symbolically and compare fixed exterior graph neighborhoods
+
 ## 2026-12-27 · 接触端口校正的同点复用与分阶段计时
 
 **影响** `ContactHarmonics.solve` 和 `solve_receptance` 新增可选的 `timing_hook` 和 `reuse_state`。同点复用默认关闭，仅用于一次固定力律的 LM 求解。独立的全阶力平衡复核始终重新投影。原有响应列缓存可单独控制。
