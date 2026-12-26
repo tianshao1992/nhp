@@ -195,12 +195,14 @@ python -m research.sparse_solvers.m3e guenda11m --methods CPU-Checked --trace --
 python -m research.sparse_solvers.m3e guenda11m --methods GPU-Checked --trace --interval 8 --maxiter 64 --pause 2
 python -m research.sparse_solvers.m3e guenda11m --methods GPU-Nodal --trace --interval 8 --maxiter 64 --pause 2
 # 继续检查原始刚度的收敛过程，重头计算
-python -m research.sparse_solvers.m3e guenda11m --methods GPU-Nodal --trace --interval 16 --maxiter 1024 --pause 1
+python -m research.sparse_solvers.m3e guenda11m --methods GPU-Nodal --trace --interval 8 --maxiter 1024 --pause 3
+# 大型 V 循环需额外核对建层的内存余量。只使用默认标量候选，未注入实体刚体向量
+python -m research.sparse_solvers.m3e guenda11m --methods GPU-V --trace --interval 4 --maxiter 64 --pause 3
 # 单独的对角移位对照，不能作为原方程的收敛证据
 python -m research.sparse_solvers.m3e guenda11m --methods GPU-Nodal --trace --interval 8 --maxiter 64 --pause 2 --shift 0.5
 ~~~
 
-`-Checked` 为 Jacobi，`-Nodal` 为三方向节点块 Jacobi，`-V` 为对称多重网格。`--trace` 每隔指定步数采样递推残差，并在终点独立复算原方程。`--pause` 是为硬件散热预留的主动暂停秒数，计入 `solve_s` 和 `total_s`，并单列 `paused_s`。自行监测设备和内存，遇降频应中止并单列该批。只有两种相对残差均小于等于 $10^{-8}$ 才通过，另列解误差和能量误差。达到限步仍未收敛时只解释当前工作量的误差。
+`-Checked` 为 Jacobi，`-Nodal` 为三方向节点块 Jacobi，`-V` 为对称多重网格。`--trace` 每隔指定步数采样递推残差，并在终点独立复算原方程。`--pause` 是为硬件散热预留的主动暂停秒数，计入 `solve_s` 和 `total_s`，并单列 `paused_s`。暂停示例不能保证持续负荷下的温度。先用短批次监测设备、内存与时钟，遇降频应中止并单列该批。延长暂停后应从头重算，不拼接两批记录。只有两种相对残差均小于等于 $10^{-8}$ 才通过，另列解误差和能量误差。达到限步仍未收敛时只解释当前工作量的误差。
 
 ### T03　符号分析和直接分解
 
