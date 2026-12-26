@@ -114,15 +114,16 @@ def main():
     parser.add_argument("--seeds", type=int, nargs="+", help="Zero-based node IDs")
     parser.add_argument("--device", choices=("cpu", "cuda"), default="cpu")
     parser.add_argument("--additive", action="store_true", help="Compare additive fine levels")
+    parser.add_argument("--loads", type=int, default=1, help="Sequential loads sharing one setup")
     parser.add_argument("--max-nodes", type=int, default=50000)
     parser.add_argument("--repeat", type=int, default=3)
     parser.add_argument("--maxiter", type=int, default=256)
     parser.add_argument("--rtol", type=float, default=1e-8)
     args = parser.parse_args()
-    if args.full_graph and (args.seeds or args.additive or args.device != "cpu"):
-        parser.error("--seeds, --additive and CUDA select local problems only")
+    if args.full_graph and (args.seeds or args.additive or args.device != "cpu" or args.loads != 1):
+        parser.error("--seeds, --loads, --additive and CUDA select local problems only")
     if (
-        min(args.repeat, args.maxiter, args.max_nodes, *(args.radius or [])) < 1
+        min(args.repeat, args.maxiter, args.max_nodes, args.loads, *(args.radius or [])) < 1
         or not 0 < args.rtol < 1
     ):
         parser.error("Use positive counts and 0 < rtol < 1")
@@ -142,7 +143,7 @@ def main():
             for radius in args.radius:
                 block, nodes, cut = neighborhood(a, seed, radius, max_nodes=args.max_nodes)
                 name = f"guenda11m-fixed-{seed}-r{radius}"
-                system = manufactured(name, block)
+                system = manufactured(name, block, loads=args.loads)
                 # 归档第一轴源自编号。This is a candidate space, not measured geometry.
                 modes = rigid_body_modes(coefficients[nodes])
                 for row in bench(

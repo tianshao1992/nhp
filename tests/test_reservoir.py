@@ -24,6 +24,16 @@ def chain(n):
 
 
 class ReservoirTests(unittest.TestCase):
+    def test_shared_setup_uses_same_columns_as_individual_runs(self):
+        a = chain(17)
+        batch = manufactured("fixed", a, seed=42, loads=4)
+        for j in range(4):
+            single = manufactured("fixed", a, seed=42 + j)
+            assert_array_equal(batch.reference[:, j], single.reference[:, 0])
+            assert_allclose(batch.b[:, j], single.b[:, 0], atol=1e-14)
+        with self.assertRaises(ValueError):
+            manufactured("fixed", a, loads=0)
+
     def test_graph_distance_not_numbering_and_fixed_boundary(self):
         # Each retained node must keep all three components even for a single coupling.
         a = chain(8).tolil()
@@ -77,7 +87,18 @@ class ReservoirTests(unittest.TestCase):
             self.assertEqual(len(rows), 8)
             self.assertEqual({row["case"] for row in rows}, {"guenda11m-fixed-62-r24"})
             self.assertTrue(all(r["n"] == "147" and r["passed"] == "True" for r in rows))
-            args = ["reservoir", "--radius", "24", "--repeat", "1", "--additive", "--maxiter", "1"]
+            args = [
+                "reservoir",
+                "--radius",
+                "24",
+                "--repeat",
+                "1",
+                "--additive",
+                "--maxiter",
+                "1",
+                "--loads",
+                "3",
+            ]
             with patch("sys.argv", args):
                 reservoir.main()
             rows = []
@@ -87,6 +108,7 @@ class ReservoirTests(unittest.TestCase):
             self.assertEqual(len(rows), 4)
             self.assertEqual({r["method"] for r in rows}, {"CPU-Additive3", "CPU-Additive6"})
             self.assertTrue(all(r["passed"] == "False" for r in rows))
+            self.assertTrue(all(r["columns"] == "3" and r["capped"] == "3" for r in rows))
 
     @unittest.skipUnless(find_spec("pyamg"), "Optional PyAMG")
     def test_symbolic_memory_matches_actual_first_level(self):

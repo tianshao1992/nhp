@@ -124,14 +124,19 @@ def matrix(case, *, workers=1):
     return sparse.csr_matrix(tuple(arrays), shape=(shape[0], shape[0]), copy=False)
 
 
-def manufactured(case, a, shift=0.0, *, seed=42):
+def manufactured(case, a, shift=0.0, *, seed=42, loads=1):
     """A + τ diag(A) is a separate conditioning experiment. τ=0 preserves A."""
     if not 0 <= shift < np.inf:
         raise ValueError("Expected a nonnegative diagonal shift")
     if shift:
         a = a.copy()
         a.setdiag((1 + shift) * a.diagonal())
-    x = np.random.default_rng(seed).standard_normal((a.shape[0], 1))
+    if loads < 1:
+        raise ValueError("Expected at least one manufactured load")
+    # Keep every earlier column unchanged when extending a batch. 与逐列诊断同种子。
+    x = np.empty((a.shape[0], loads), order="F")
+    for j in range(loads):
+        np.random.default_rng(seed + j).standard_normal(out=x[:, j])
     label = case if shift == 0 else f"{case}+{shift:g}D"
     return System(label, a, a @ x, x)
 

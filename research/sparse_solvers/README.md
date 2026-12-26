@@ -195,7 +195,10 @@ $$
 ~~~bash
 python -m research.sparse_solvers.elasticity --device cpu --nx 24 --width 4 --loads 3 --additive
 python -m research.sparse_solvers.reservoir --device cpu --seeds 0 1908733 3817465 --radius 16 --additive --repeat 3
+python -m research.sparse_solvers.reservoir --device cpu --seeds 3817465 --radius 16 --loads 4 --additive --repeat 3
 ~~~
+
+气藏邻域可用 `--loads` 一次建立预条件器，逐列独立求解。第 $j$ 列按从零开始的编号取随机种子 $42+j$ 构造参考位移，增加列数时原有列保持不变。载荷、参考位移和返回解均按整批保留，列数应结合主机内存选择。记录中 `steps` 是累计步数，误差分别取最差列。改变列数时优先比较直接实测的整批耗时。
 
 排除第 0 轮。先检查 `passed`、双残差、位移和能量误差，梁还应检查末端输出。对于通过的记录，`solve_ms / steps` 衡量每步平均求解开销，包含外层更新、真实残差检查和必要传输。另比较建立层级的时间与整次时间。若加法优于乘法，再与单点和节点块 Jacobi 比较，才能判断粗层校正本身是否值得。不要把限步失效的短耗时作为加速。
 

@@ -59,6 +59,26 @@ class MultigridTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "xyz"):
             PCG(a, preconditioner="elastic-additive")
 
+    def test_additive_only_at_finest_level(self):
+        a = sparse.kron(poisson(18), np.eye(3), format="csr")
+        modes = np.tile(np.eye(3), (18**2, 1))
+        levels = _hierarchy(a, modes, nodal=True)
+        self.assertGreaterEqual(len(levels), 3)
+        # Explicitly rebuild the coarse symmetric V-cycle, then add once.
+        m = np.linalg.inv(levels[-1].A.toarray())
+        for level in reversed(levels[1:-1]):
+            p = level.P.toarray()
+            k = level.A.toarray()
+            k = (k + k.T) / 2
+            w = np.diag((4 / 3) / np.sum(abs(k), axis=1))
+            q = (np.eye(len(k)) - w @ k) @ p
+            m = 2 * w - w @ k @ w + q @ m @ q.T
+        p = levels[0].P
+        b = np.random.default_rng(16).standard_normal((a.shape[0], 2))
+        expected = b / a.diagonal()[:, None] + 0.5 * (p @ (m @ (p.T @ b)))
+        apply = multigrid(a, candidates=modes, nodal=True, additive=True)
+        assert_allclose(apply(b), expected, atol=1e-12, rtol=1e-12)
+
     @unittest.skipUnless(find_spec("skfem"), "Optional scikit-fem")
     def test_elastic_modes_and_independent_tip_displacement(self):
         from research.sparse_solvers.schur import beam
