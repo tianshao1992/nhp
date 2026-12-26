@@ -44,7 +44,12 @@ python -m research.sparse_solvers.schur --nx 96 --width 6 --parts 4 8 16 24 48 -
 ~~~bash
 python -m research.sparse_solvers.contact_order --orders 1 3 5 9 15 23 31 --compare-starts
 python -m research.sparse_solvers.contact_order --frequencies 1.4 --preloads 0.15 --orders 1 3 5 --backend ad --compare-starts
+python -m research.sparse_solvers.contact_order --frequencies 2.1 --preloads 0.34 0.35 0.36 --orders 17 19 21 23 25 31 --seed-order 3 --compare-starts
 ~~~
+
+**只想求一个较高阶的解时**，可选 `solver.solve(omega, b, law, config, seed_order=3)`。`ContactHarmonics.solve` 和 `solve_receptance` 从已计算的端口柔度取前 $s+1$ 个块，先解 $d_s+G_sF_s(d_s)=g_s$。用 $(d_s,0,\ldots,0)$ 初始化目标阶校正，恢复全部激励并重新计算接触事件。低阶求解只增加端口计算，不增加全阶矩阵分解。要求 $1\leq s<H$，与 `initial` 互斥，默认不启用。低阶方程本身若失败会显式报错。
+
+上面第三行将每个目标阶都从同一个低阶问题起步，便于区分初值和阶次的影响。若激励仅存在于高于 $s$ 的阶次，低阶轨道可能没有预测价值。多解区应结合延拓与独立初值判断分支。
 
 从 `ContactHarmonics.solve` 返回的端口位移，可直接取得周期量。输入为形状 $(H+1,2)$ 的局部复系数 $a_h-i b_h$，依次为切向和法向，直流行取实数。仅支持耦合的二维事件摩擦力律。求解可用自动微分或解析微分，后处理统一按解析事件分段计算。
 

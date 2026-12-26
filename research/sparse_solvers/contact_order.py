@@ -37,10 +37,21 @@ def _work(fe, loads, omega, amplitude, x, cycle):
     return drive, damping, defect / (abs(drive) or 1.0)
 
 
-def study(*, nodes, orders, frequencies, preloads, backend="analytic", compare_starts=False):
+def study(
+    *,
+    nodes,
+    orders,
+    frequencies,
+    preloads,
+    backend="analytic",
+    compare_starts=False,
+    seed_order=None,
+):
     """Hold frequency and law fixed while enriching. Keep failures and distinct roots visible."""
     if not orders or min(orders) < 1 or list(orders) != sorted(set(orders)):
         raise ValueError("Choose strictly increasing positive harmonic orders")
+    if seed_order is not None and not 1 <= seed_order < min(orders):
+        raise ValueError("Choose a seed order below every requested order")
     fe, ports, loads = chain(nodes)
     solver = ContactHarmonics(fe, ports, loads)
     for omega in frequencies:
@@ -52,12 +63,12 @@ def study(*, nodes, orders, frequencies, preloads, backend="analytic", compare_s
                 cfg = HBConfig(order, max(128, 4 * order), backend)
                 b = np.zeros((order + 1, 2), complex)
                 b[1] = [1.0, -1j]
-                initial = None if d is None else _pad(d, len(b))
+                initial = None if d is None or seed_order is not None else _pad(d, len(b))
                 row = dict(
                     omega=omega,
                     preload=preload,
                     order=order,
-                    initial_order=None if d is None else len(d) - 1,
+                    initial_order=seed_order if initial is None else len(d) - 1,
                     equations_ok=False,
                     error=None,
                     start_difference=None,
@@ -66,7 +77,9 @@ def study(*, nodes, orders, frequencies, preloads, backend="analytic", compare_s
                 )
                 rows.append(row)
                 try:
-                    out = solver.solve(omega, b, law, cfg, initial=initial, reuse_state=True)
+                    out = solver.solve(
+                        omega, b, law, cfg, initial=initial, seed_order=seed_order, reuse_state=True
+                    )
                 except (ArithmeticError, SolverError, np.linalg.LinAlgError) as exc:
                     row["error"] = str(exc)
                 else:
@@ -85,7 +98,7 @@ def study(*, nodes, orders, frequencies, preloads, backend="analytic", compare_s
                     if row["equations_ok"]:
                         d = out.displacement
                     del out
-                if compare_starts and initial is not None:
+                if compare_starts and row["initial_order"] is not None:
                     try:
                         cold = solver.solve(omega, b, law, cfg, reuse_state=True)
                         row["cold_ok"] = bool(max(cold.residual, cold.mismatch) <= 1e-8)
@@ -121,6 +134,7 @@ def main():
     parser.add_argument("--preloads", type=float, nargs="+", default=[-1.0, 0.15, 0.5, 3.0])
     parser.add_argument("--backend", choices=["analytic", "ad"], default="analytic")
     parser.add_argument("--compare-starts", action="store_true")
+    parser.add_argument("--seed-order", type=int, help="Solve this order first for every target")
     args = parser.parse_args()
     with record("contact-order", vars(args)) as directory:
         rows = []

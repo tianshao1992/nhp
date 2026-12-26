@@ -99,6 +99,7 @@ class ContactHarmonics:
         config,
         *,
         initial=None,
+        seed_order=None,
         max_err=1e-10,
         rtol=1e-8,
         reuse_state=False,
@@ -109,6 +110,8 @@ class ContactHarmonics:
         force.DOF indexes port coordinates. max_err controls the interface equation.
         Recompute F from recovered x, then require ‖Zx + VF − Lb‖ / ‖Lb‖ ≤ rtol
         over all retained harmonics (absolute residual for zero external forcing).
+        seed_order optionally initializes from a lower-order port solution at the
+        same frequency and preload. It reuses the current response columns.
         reuse_state applies only to identical port states inside this single
         solve with a fixed law. Full verification always reprojects the force.
         """
@@ -133,6 +136,7 @@ class ContactHarmonics:
                 force,
                 config,
                 initial=initial,
+                seed_order=seed_order,
                 max_err=max_err,
                 reuse_state=reuse_state,
                 timing_hook=timing_hook,

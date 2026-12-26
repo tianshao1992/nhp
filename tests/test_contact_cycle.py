@@ -12,6 +12,7 @@ from scipy.integrate import quad
 from nhp.analysis import contact_cycle
 from nhp.fem import ContactHarmonics
 from nhp.forces import Friction
+from research.sparse_solvers.contact_harmonics import chain
 from research.sparse_solvers.contact_order import study
 
 
@@ -20,6 +21,24 @@ def law(n0):
 
 
 class ContactCycleTests(unittest.TestCase):
+    def test_high_order_slip_transition_needs_no_additional_factorization(self):
+        from nhp import HBConfig
+
+        solver = ContactHarmonics(*chain(4))
+        law = Friction((0, 1), 2, 4, 0.35, 0.3, integration="event")
+        b = np.zeros((24, 2), complex)
+        b[1] = [1, -1j]
+        cfg = HBConfig(23, 128, "analytic")
+        result = solver.solve(2.1, b, law, cfg, seed_order=3, reuse_state=True)
+        self.assertEqual(result.factorizations, 24)
+        self.assertLess(result.residual, 1e-10)
+        low = solver.solve(2.1, b[:2], law, HBConfig(1, 128, "analytic"))
+        manual = np.pad(low.displacement, ((0, 22), (0, 0)))
+        check = solver.solve(2.1, b, law, cfg, initial=manual)
+        self.assertEqual(solver.factorizations, 24)
+        assert_allclose(result.x, check.x, atol=1e-10)
+        self.assertAlmostEqual(contact_cycle(law, result.displacement).normal_peak, 0.6318536366)
+
     def test_constant_load_jenkins_loop_and_stick(self):
         for n0 in (1.0, 6.0):
             result = contact_cycle(law(n0), [[0, 0], [1, 0]])

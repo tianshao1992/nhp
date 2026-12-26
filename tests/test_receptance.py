@@ -13,6 +13,22 @@ from nhp.timing import Timings
 
 
 class ReceptanceTests(unittest.TestCase):
+    def test_low_order_seed_retains_high_order_driving_and_validates_options(self):
+        g = np.array([[0.0], [0.8], [0.1j], [0.02]])
+        G = np.full((4, 1, 1), 0.2)
+        force = Cubic([0], 1.2)
+        for backend in ("analytic", "ad"):
+            cfg = HBConfig(3, 32, backend)
+            d, f = solve_receptance(G, g, force, cfg, seed_order=1)
+            ref, _ = solve_receptance(G, g, force, cfg)
+            np.testing.assert_allclose(d, ref, atol=1e-10)
+            np.testing.assert_allclose(d + 0.2 * f, g, atol=1e-10)
+        for bad in (0, 3, 4, True, 1.5):
+            with self.assertRaises(ValueError):
+                solve_receptance(G, g, force, cfg, seed_order=bad)
+        with self.assertRaises(ValueError):
+            solve_receptance(G, g, force, cfg, initial=g, seed_order=1)
+
     def test_reuse_exact_state_only_with_mutable_lm_buffer(self):
         def callbacks(residual, jacobian, x, **kwargs):
             original = residual(x)
