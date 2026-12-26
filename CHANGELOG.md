@@ -34,6 +34,14 @@ python -m docs.build_pages
 
 </details>
 
+## 2026-12-27 · 分区界面的稀疏粗空间
+
+**影响** `SchurPCG` 接受稀疏界面基，按子域选取实际支撑列，分批回代并复用缩放后的粗方程分解。稠密输入与默认对照方法保持原有路径。新增常驻基字节数、粗分解存储计数和可选的独立算子计时。局部支撑决定压缩效果。
+
+**复核** `python -m unittest discover -s tests -p test_schur.py -v` 检查显式 Schur 对照、重叠支撑、双侧投影、尺度差异、分批回代和秩亏。用[分区实验](research/sparse_solvers/README.md)固定载荷与网格，比较相同分区的两种粗空间表示。常驻基字节数不代表进程峰值。
+
+- [63ed80c](https://github.com/tianshao1992/nhp/commit/63ed80ca0ae1accec005243677a4ae8ed8376d62) Keep Schur interface modes sparse and restrict local backsolves to supported columns
+
 ## 2026-12-27 · H8 测点的伴随估计和残差修正
 
 **影响** 新增独立的[伴随试验](research/sparse_solvers/README.md)，在相同正定刚度和测点下对比两档原方程容差、单独使用伴随响应与用原方程真残差修正测点。原位移场、求解器停止条件和双机验证入口均未变。
