@@ -2,6 +2,7 @@
 
 import unittest
 from fractions import Fraction
+from itertools import product
 from unittest.mock import patch
 
 import numpy as np
@@ -9,10 +10,39 @@ from numpy.testing import assert_allclose, assert_array_equal
 from scipy import sparse
 
 from nhp.fem import PCG, SchurPCG, accurate_residual, block_pcg
-from research.sparse_solvers.spring_balance import force_solution, study
+from research.sparse_solvers.spring_balance import (
+    _centered_distance2,
+    force_solution,
+    residual_floor,
+    study,
+)
 
 
 class ResidualTests(unittest.TestCase):
+    def test_centered_distance_matches_all_wraps(self):
+        h = Fraction(3, 7)
+        t = [Fraction(v, 31) for v in (-1, 0, 1, 17, 93, 93)]
+
+        def centered(wrap):
+            v = [x % h + j * h for x, j in zip(t, wrap)]
+            mean = sum(v) / len(v)
+            return sum((x - mean) ** 2 for x in v)
+
+        expected = min(map(centered, product((0, 1), repeat=len(t))))
+        self.assertEqual(_centered_distance2(t, h), expected)
+
+    def test_floor_separates_mixed_and_uniform_loads(self):
+        # Two nodes. The load imbalance cannot be supplied by one rounded spring.
+        self.assertGreater(residual_floor(2**49, [63 / 64, 65 / 64], [0, 1 / 64]), 0.0156)
+        rows = list(study([8, 9], maxiter=24))
+        for row in rows:
+            floor = row["residual_floor"]
+            self.assertLessEqual(floor, row["compensated"])
+            if row["case"] == "soft":
+                self.assertEqual(floor, 0)
+            else:
+                self.assertEqual(floor > 1e-8, row["power"] == 9)
+
     def test_force_form_matches_small_direct_solution(self):
         d = sparse.diags([-1.0, 1.0], [0, 1], shape=(6, 7), format="csr")
         b = np.array([1.0, -1.0, 2.0, 1.0, 2.0, 3.0, 1.0])

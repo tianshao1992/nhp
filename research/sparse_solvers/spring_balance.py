@@ -1,6 +1,8 @@
 """高刚度弹簧链 / Separate loss of equilibrium digits from linear solver failure."""
 
 import argparse
+from fractions import Fraction
+from math import isqrt, nextafter
 
 import numpy as np
 from scipy import sparse
@@ -9,6 +11,56 @@ from nhp.fem import PCG, SchurPCG, accurate_residual
 from nhp.fem.schur import _factor
 from nhp.tools.Results import write_csv
 from research.sparse_solvers.run import record
+
+
+def _root_interval(a):
+    """Rational enclosure of a square root, rounded outwards."""
+    scale = 10**30
+    v = isqrt((a.numerator * scale**2) // a.denominator)
+    return Fraction(v, scale), Fraction(v + 1, scale)
+
+
+def _centered_distance2(t, h):
+    """Squared distance to multiples of h after removing an arbitrary mean."""
+    residues = sorted(v % h for v in t)
+    n = len(residues)
+    total, squares = sum(residues), sum(v * v for v in residues)
+    best = squares - total**2 / n
+    # A nearest choice lies in an interval of width h. Try every cut of the
+    # sorted residues, shifting the prefix by one period before centering.
+    for v in residues:
+        total += h
+        squares += h * (2 * v + h)
+        best = min(best, squares - total**2 / n)
+    return best
+
+
+def residual_floor(k, b, q):
+    """Lower bound on ||b−Ax|| / ||b|| for any binary64 x on this open chain.
+
+    Only for the small manufactured problem, with nonzero load and exact k.
+    按存储的载荷做有理数运算。下界低于容差不能证明存在合格位移。
+    """
+    k = Fraction(float(k))
+    b, q = ([Fraction(float(v)) for v in col] for col in (b, q))
+    n = len(b)
+    t = [f - 1 - u / k for f, u in zip(b, q, strict=True)]
+    dq = [0] + [v - u for u, v in zip(q, q[1:])] + [0]
+    eta = [v - (dq[i] - dq[i + 1]) for i, v in enumerate(t)]
+
+    def upper_norm(u):
+        return _root_interval(sum(v * v for v in u))[1]
+
+    # If any x_i is outside [1/2, 2), use ||A^-1|| = 1.
+    noise = upper_norm(eta)
+    outside = Fraction(1, 2) - upper_norm(q) / k - noise
+    # Inside the interval, k DᵀD x lies on a grid of spacing k·2^(-53).
+    # The inverse on the zero-mean subspace has norm at most alpha.
+    distance = _root_interval(_centered_distance2(t, k / 2**53))[0]
+    alpha = n**2 / (n**2 + 4 * k)
+    inside = (distance - alpha * noise) / (1 + alpha)
+    lower = min(outside, inside) / upper_norm(b)
+    return nextafter(float(lower), 0.0) if lower > 0 else 0.0
 
 
 def force_solution(d, k, b):
@@ -78,11 +130,13 @@ def study(powers, *, maxiter=1500, rtol=1e-8):
             reference = 1 + q / k
             # Avoid forming b from a rounded displacement with nearly identical components.
             b = reference + lap @ q
+            floor = residual_floor(k, b, q)
             for method in ("direct", "refined", "Jacobi", "local", "cached", "forces"):
                 row = dict(
                     case=case,
                     power=power,
                     method=method,
+                    residual_floor=floor,
                     steps=None,
                     corrections=None,
                     csr=None,
