@@ -34,6 +34,15 @@ python -m docs.build_pages
 
 </details>
 
+## 2026-12-27 · Schur 图分层、子域负载和整块分解对照
+
+**影响** `nhp.fem.layer_partition` 从连通稀疏图选择完整的距离层，按原顶点顺序返回 `SchurPCG` 使用的标签。可选从首轮最远点重新分层。分区只近似均衡内部顶点数，不保证因子填充均衡。[气藏分区实验](research/sparse_solvers/README.md)新增界面主块预条件、节点块 PCG、内部与界面因子统计，以及采用同一对称策略的整块 SuperLU。原 H8 默认方法不变。
+
+**复核** `python -m unittest discover -s tests -p test_schur.py -v` 核对跨分量连接、层数不足、显式 Schur 算子、两种预条件与多列右端。已在本机对固定外部位移的气藏邻域比较不同出发点、分区和载荷数。验收使用原始子块，分区成本计入冷启动，分解存储计数不等于进程内存。未分解完整气藏矩阵。
+
+- [331a556](https://github.com/tianshao1992/nhp/commit/331a5564bb7795c2cdb62d42d1753519a53e5f05) Control for symmetric SuperLU settings in whole-block and subdomain comparisons
+- [e56afe3](https://github.com/tianshao1992/nhp/commit/e56afe3163a1885e8ff2768b3320ff773a0a47a6) Partition connected graphs by complete distance layers and benchmark Schur solves on reservoir blocks
+
 ## 2026-12-27 · 三维气藏的节点聚合和固定边界对照
 
 **影响** [气藏实验](research/sparse_solvers/README.md)新增原始矩阵首层块结构的符号预算，以及以完整 xyz 节点为单位抽取图邻域的对照。保留原始对角和选定节点的归档系数，按子块重建制造载荷。全图模式不进行数值构层，局部模式改变了边界条件，不能据此宣布原方程收敛。
