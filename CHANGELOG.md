@@ -40,6 +40,7 @@ python -m docs.build_pages
 
 **复核** 已运行 `python -m unittest discover -s tests -v`、`ruff check` 与 `ruff format --check`。按[工业测试方案](research/benchmarks/industrial/README.md)和[结构化对照](research/sparse_solvers/README.md)核对双残差、制造解误差与多载荷时序。区分原生和派生算子、分析和分解、暂停与求解时间。限步或中止的记录不能用来推断达标速度。正定试验不覆盖不定或非 Hermitian 动刚度。
 
+- [ef5b98a](https://github.com/tianshao1992/nhp/commit/ef5b98ab690725d0490bf586132b06173fc9b571) Separate long thermal-limited runs from fixed-budget elasticity preconditioner checks
 - [c167a95](https://github.com/tianshao1992/nhp/commit/c167a95ef31033305cf2cb4a5c6ad6a2fafdeaa2) Document ten-million-equation protocols, memory gates and distinct block and structured solvers
 - [48dbdc9](https://github.com/tianshao1992/nhp/commit/48dbdc97d1307f2501012b57d7a9c6fe05f99e88) Stream verified M3E operators and compare budgeted direct solves with residual-checked Krylov reuse
 - [89b5c7a](https://github.com/tianshao1992/nhp/commit/89b5c7adc47c8937fee92b8bf88b55a466131033) Add nodal Jacobi for xyz displacements, PCG diagnostics and timed-run cooldowns
