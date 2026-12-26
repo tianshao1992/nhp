@@ -34,6 +34,14 @@ python -m docs.build_pages
 
 </details>
 
+## 2026-12-26 · 公开工业线性系统与频响、传热验证
+
+**影响** [工业算例](research/sparse_solvers/README.md#公开工业模型)增加可校验的 SuiteSparse、FEniCS Rail 和 MAX 机床输入。实正定系统区分原始载荷与制造解，另检查对角缩放残差和观测误差。陀螺复动刚度用逐频复分解对照静刚度预条件 GMRES。机床首小时的四个子结构分开保留因子或预条件器。未改变 NHP 库的默认求解流程。外部数据和试验表保留在本地。
+
+**复核** 本地 `python -m unittest discover -s tests -v` 在含公开输入、oneMKL、PyAMG 及 CUDA 的环境通过 392 项。`ruff check` 与 `ruff format --check` 通过。[Linux 检查](https://github.com/tianshao1992/nhp/actions/runs/51949605867)通过。复算原始稀疏右端的选列、钢轨加密、结构制造解与陀螺检测电极的复响应。失效迭代保留在试验表，参考解同源时须另查独立后端。没有实机测量验证。
+
+- [38e2807](https://github.com/tianshao1992/nhp/commit/38e2807fcd2a81ef019014c133bf120d538121f1) Benchmark public industrial systems, gyro harmonic response and coupled machine-tool heat transfer
+
 ## 2026-12-26 · 固定界面 PARDISO 与稀疏解法验证
 
 **影响** [Craig–Bampton](docs/fem.md) 增加可选 `pardiso_threads`，指定正整数并配置 `MKL_RT` 后，实对称正定内部刚度使用 oneMKL LP64 单次分解。默认仍用 SuperLU，与 `cuda=True` 互斥。[稀疏求解器研究](research/sparse_solvers/README.md)单独比较 CG、Jacobi、AMG、CPU 与 GPU 直接法，包括量纲变化、弱模态激励、多右端及闭合罚弹簧的力恢复。研究中的 PCG 接口不用于非对称或不定系统。
