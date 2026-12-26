@@ -11,14 +11,20 @@ from research.sparse_solvers.run import record
 from research.sparse_solvers.systems import weak_mode
 
 
-def cantilever(nx=24, width=4, *, poisson=0.3):
-    """Dimensionless unit cubes, clamped at x=0. 末节点为自由端的一个角点。"""
+def solid(nx, width, poisson):
+    """Unit H8 cubes before imposing supports. 尚未约束刚体运动。"""
     nodes = np.indices((nx + 1, width + 1, width + 1)).reshape(3, -1).T
     grid = np.arange(len(nodes)).reshape(nx + 1, width + 1, width + 1)
     origins = grid[:-1, :-1, :-1].ravel()
     face = grid[[0, 1, 1, 0], [0, 0, 1, 1], 0]
     cells = origins[:, None] + np.r_[face, face + 1]
     fe = assemble_h8(nodes, cells, young=1.0, poisson=poisson, density=1.0)
+    return fe, nodes
+
+
+def cantilever(nx=24, width=4, *, poisson=0.3):
+    """Dimensionless unit cubes, clamped at x=0. 末节点为自由端的一个角点。"""
+    fe, nodes = solid(nx, width, poisson)
     free = np.flatnonzero(np.repeat(nodes[:, 0] > 0, 3))
     return fe.restrict(free).K, rigid_body_modes(nodes)[free]
 

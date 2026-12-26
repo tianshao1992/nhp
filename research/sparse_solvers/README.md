@@ -379,6 +379,32 @@ for x, check in collocated(solver, case.b, goal=1e-6, maxiter=550):
 
 这里的 `balanced` 只说明原方程的两种残差和各次内层迭代均通过。$\eta_j$ 看不到二次项，可能漏掉弱模态。若只有一列载荷，Galerkin 正交性甚至可能令 $X^TR$ 为零。详见[两自由度反例](../../tests/test_adjoint.py)。校正次数和分流阈值只供试验，必须另查参考解、测点或独立伴随。
 
+### 自柔度漏判与物理方向 / Independent compliance probes
+
+[自柔度试验](compliance.py)在相同的 PCG 位移上比较[二次余项检测](../../docs/fem.md)。固定使用单位 H8 网格，刚度按 $(K+K^T)/2$ 对称化，参照解与所有复核共用同一矩阵。先取 $f_0=Kv/\|Kv\|_2$，$v$ 为固定种子 77 的标准正态向量。再叠加微小的 $a q/\|q\|_2$。下列命令不下载数据，需安装 `[fem,amg]` 可选依赖。
+
+```bash
+python -m research.sparse_solvers.compliance --spring 1e-12 --rtol 1e-4 1e-6 --repeat 3
+python -m research.sparse_solvers.compliance --spring 1e-10 --amplitude 0
+python -m research.sparse_solvers.compliance --spring 0 --nx 40 --amplitude 1e-5 --rtol 1e-3 1e-4 1e-6
+```
+
+- `--spring σ` 为正时每个自由度接地一个线性弹簧，$A=K+\sigma I$。分别对 $x$ 平移和绕 $z$ 转动叠加载荷。支承很软时，量级约为 $a^2/\sigma$ 的柔度增量可能很明显。浮点组装的 $K$ 不保证精确保留六个零模态，不把 $\sigma$ 当作已知谱下界。
+- `--spring 0` 改为固定 $x=0$ 截面。令 $t=x/L$，$y$ 从中性面起算，$\phi(t)=t^2(3-t)/2$。面内载荷沿 $q=(-y\phi'(t)/L,\phi(t),0)$。面外对照只在末端面沿 $z$ 均布。试探空间保留面内形状，故意遗漏独立的面外弯曲。
+- `--amplitude 0` 仅计算 $f_0$。`Jacobi`、`Elastic3`、`Elastic6`、`Block6` 分别用对角、三列平移、六列刚体和六列刚体配节点块平滑。`--device cuda` 只把 PCG 及相应预条件操作移到 GPU。
+
+`compliance.csv` 每个求解对应多行。先用 `trial>0`、`balanced` 和 `ref_ok` 过滤，再统计 `error` 超过 `--goal` 时有多少次 `signal` 同样超过目标。统计求解次数时每个试次、方法、载荷和容差只计一次。
+
+| 字段或方向 | 计算方式 |
+|---|---|
+| `reference`、`ref_ok` | SuperLU 解后补偿残差再校正两次。末次柔度相对变化须不超过目标的 1/100，最终相对残差须不超过 $10^{-9}$。只用于小模型数值对照，未提供严格误差界。 |
+| `balanced`、`raw_error` | 求解器成功且独立复核两种残差达标。另报原始 $f^Tx$ 的相对误差。 |
+| `linear`、`error` | $|x^Tr/H_0|$ 及 $H_0=f^Tx+x^Tr$ 的实际相对误差。前者是对一阶项的比较量。 |
+| `Cycle`、`Rigid3`、`Rigid6`、`Bend` | 单次当前预条件器作用、三平移、六刚体或单个面内弯曲方向。悬臂的刚体列已切去固定截面。 |
+| `Combined`、`Enriched` | 六刚体与可用的面内弯曲形状，加单次预条件方向或增量方程的有限步 PCG 方向。`--extra` 指定增量迭代上限，零则跳过后者。另报其步数和是否收敛，近似方向也可用于投影。 |
+| `signal`、`corrected`、`passed` | $(L-H_0)/L$ 和 $L$ 的实际相对误差。$H_0$ 或 $L$ 非正时信号留空。通过要求参照、双残差和修正后自柔度均合格。小信号不能排除超限。 |
+| `setup_ms`、`solve_ms`、`linear_ms`、`probe_ms` | 每个预条件器建一次，每列及每个容差解一次。线性指标和每种方向分别从位移独立复核，均含主机补偿残差，不能累加重复的建层与求解时间。 |
+
 ### 同一气藏子块，界面越小越好吗？
 
 [分层分区实验](reservoir_schur.py)在上述固定边界邻域上比较两种出发点。`seed` 直接从选定节点分层，`peripheral` 先找到一个最远节点，再从那里重新分层。两种方法都选择最靠近累计节点数分位点的完整层，并给相邻内部区域各留至少一层。无权图中一条边只可能连接同层或相邻层，因而不会跳过完整界面。层宽不均时，内部节点数不一定均衡。
