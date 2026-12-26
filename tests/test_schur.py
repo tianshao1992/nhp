@@ -11,7 +11,7 @@ from scipy import sparse
 from scipy.sparse.linalg import splu
 
 from nhp.fem import SchurPCG, layer_partition
-from nhp.fem.schur import _factor
+from nhp.fem.schur import _costs, _factor, _select_cache
 from research.sparse_solvers.reservoir import node_graph
 from research.sparse_solvers.reservoir_schur import study
 from research.sparse_solvers.schur import METHODS, beam, cache_cases, measure, partition
@@ -22,6 +22,55 @@ def chain(n=8):
 
 
 class SchurTests(unittest.TestCase):
+    def test_profiled_storage_ranking_and_skips(self):
+        parts = [SimpleNamespace(trace=range(n)) for n in (0, 1, 3, 2, 12)]
+        # With 8 bytes already used the 72-byte block no longer fits.
+        # Still consider the 32-byte block, or prefer the large block alone.
+        with patch("nhp.fem.schur._costs") as cost:
+            for budget, count in ((0, 10), (7, 10), (100, 0)):
+                self.assertEqual(_select_cache(parts, budget, count), [])
+            self.assertEqual(_select_cache(parts[-1:], 2000, 0), [])
+            cost.assert_not_called()
+            for gains, expected in (
+                ((8, 10, 3), [1, 3]),
+                ((3, 10, 3), [2]),
+                ((-1, 0, -1), []),
+            ):
+                cost.side_effect = [(2 + g / 8, 1, 8) for g in gains]
+                self.assertEqual(_select_cache(parts, 72, 10), expected)
+            self.assertEqual(cost.call_count, 9)
+
+    def test_cache_after_pilot_reuses_factors_and_preserves_original(self):
+        a = chain(20)
+        labels = [0] * 5 + [-1] + [1] * 6 + [-1] + [2] * 7
+        rhs = np.random.default_rng(72).normal(size=(20, 4))
+        reference = np.linalg.solve(a.toarray(), rhs)
+        for coarse in (None, np.ones((2, 1)), sparse.eye(2, 1, format="csr")):
+            base = SchurPCG(a, labels, preconditioner="principal", coarse=coarse)
+            self.assertTrue(base.solve(rhs[:, 0]).converged)
+            self.assertTrue(all(t >= 0 for t in _costs(base.domains[1])))
+            with (
+                patch("nhp.fem.schur._factor", side_effect=AssertionError("Repeated factor")),
+                patch("nhp.fem.schur._costs", return_value=(4, 1, 8)),
+            ):
+                tuned = base.with_cache(16, actions=100)
+            self.assertEqual(base.cached_bytes, 0)
+            self.assertEqual(tuned.cached_bytes, 16)
+            for left, right in zip(tuned.domains, base.domains, strict=True):
+                self.assertIs(left.factor, right.factor)
+            self.assertIs(tuned._t, base._t)
+            assert_allclose(tuned.operator @ np.eye(2), base.operator @ np.eye(2), atol=1e-14)
+            out = tuned.solve(rhs[:, 1:])
+            self.assertTrue(out.converged)
+            assert_allclose(out.x, reference[:, 1:], atol=1e-12)
+            with self.assertRaisesRegex(ValueError, "uncached"):
+                tuned.with_cache(32, actions=1)
+        for bad in (True, 0.5, -1, None):
+            with self.assertRaisesRegex(ValueError, "actions"):
+                base.with_cache(128, actions=bad)
+            with self.assertRaisesRegex(ValueError, "cache_bytes"):
+                base.with_cache(bad, actions=100)
+
     def test_cache_budget_selects_whole_local_traces(self):
         # The largest trace comes first. One disconnected interior has no trace.
         a = sparse.block_diag([chain(8), chain(1)], format="csr")

@@ -83,6 +83,36 @@ print(result.converged, result.residual, result.scaled_residual)
 
 每个 $m_i$ 阶局部界面需要 $8m_i^2$ 字节。按 $m_i$ 从小到大选择完整块，相同时优先选因子存储计数较大的子域。未选中的子域保留回代路径。每批最多计算 24 列，检查对称性并对称化，允许局部修正秩亏。预算不含局部因子、界面基和临时工作区。改变刚度、约束或分区后必须重建求解器。
 
+### 已经解过一个载荷时
+
+如果第一列对后续载荷有代表性，可用它的步数估计还需多少次界面矩阵向量乘法。先用无缓存版本求解第一列，保留结果，再在两次求解之间调用 `with_cache`。新的对象与原对象共享局部因子和已经构造好的粗空间，原对象仍可用于无缓存对照。以下示例假定每列载荷非零。
+
+~~~python
+base = SchurPCG(K, labels, preconditioner="principal")
+pilot = base.solve(loads[:, 0])
+if not pilot.converged:
+    raise ArithmeticError("Check the first load")
+x = np.empty_like(loads, dtype=float)
+x[:, 0] = pilot.x
+if loads.shape[1] > 1:
+    actions = int(pilot.steps[0]) * (loads.shape[1] - 1)
+    tuned = base.with_cache(8 * 2**20, actions=actions)
+    tail = tuned.solve(loads[:, 1:])
+    if not tail.converged:
+        raise ArithmeticError("Check the remaining loads")
+    x[:, 1:] = tail.x
+~~~
+
+设 $N$ 为预计剩余作用次数，$u_i$ 为一次局部稀疏回代作用的实测时间，$d_i$ 为缓存后稠密乘法的估计时间，$c_i$ 为从首批列估计的构造时间。只考虑能装入预算且 $N$ 大于构造批次数的子域。取
+
+$$
+g_i=0.8N(u_i-d_i)-c_i,\qquad b_i=8m_i^2 .
+$$
+
+用 $g_i/b_i$ 从高到低选择正收益块，装不下的块跳过。再与只选一个收益最高的块比较，保留预计收益更大的组合。0.8 是保守系数。稀疏和稠密乘法各计三次取中位数，稠密抽样最多使用约 8 MiB 的连续行。稠密矩阵超出处理器缓存、分批回代成本不均、首列载荷特殊或系统负载变化都会影响预测。这个选择依赖当前机器，不能保证每次相同。固定选择仍可用构造函数的 `cache_bytes`。
+
+校准会消耗额外时间，未选中任何块时也可能产生开销。`tuned.calibration_seconds` 只包含探测与挑选，`with_cache` 的整次耗时还包括真正构造。用[相同载荷与同一字节上限](../research/sparse_solvers/README.md)比较逐次回代、预先缓存和首列校准的整批耗时，并分别检查每列的原方程残差。
+
 ## 在已有接触轨道上检查新增谐波 / Port predictions
 
 已有低阶位移 $d_H$ 时，可先检验给定的目标阶 $K>H$。设 $V$ 映射端口力到全场，$L$ 映射外载荷，$Z_h=K_\mathrm{FE}-(h\omega)^2M+i h\omega C$。计算 $G_h=V^TZ_h^{-1}V$ 和 $g_h=V^TZ_h^{-1}L b_h$。把**位移**补零到目标阶，在该轨道上重新积分全部反力。直接把旧反力补零会丢掉希望检测的高次项。

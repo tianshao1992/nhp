@@ -1,7 +1,10 @@
 """子域内稀疏分解，界面上迭代 / Matrix-free Schur PCG for real SPD systems."""
 
+from copy import copy
 from dataclasses import dataclass, replace
 from numbers import Integral
+from statistics import median
+from time import perf_counter
 
 import numpy as np
 from scipy.linalg import norm
@@ -86,16 +89,19 @@ class _Domain:
             rhs = rhs.toarray(order="F")
         return self.coupling.T @ self.factor.solve(rhs)
 
+    def panel(self, cols):
+        """Form a few columns of Bᵀ Aᵢᵢ⁻¹ B for calibration or storage."""
+        rhs = self.coupling[:, cols].toarray(order="F")
+        return self.coupling.T @ self.factor.solve(rhs)
+
     def condense(self):
         """Cache one symmetric trace block without materializing all interior responses."""
-        b = self.coupling
         n = len(self.trace)
         c = np.empty((n, n))
         for j in range(0, n, _BATCH):
             stop = min(j + _BATCH, n)
             cols = slice(j, stop)
-            rhs = b[:, cols].toarray(order="F")
-            c[:, cols] = b.T @ self.factor.solve(rhs)
+            c[:, cols] = self.panel(cols)
             # Only the leading square is complete. 分批配对，避免再复制整个稠密块。
             lower, upper = c[cols, :stop], c[:stop, cols].T
             if not np.isfinite(c[:, cols]).all() or norm(lower - upper) > 1e-10 * norm(lower):
@@ -103,6 +109,57 @@ class _Domain:
             lower[:] = 0.5 * lower + 0.5 * upper
             upper[:] = lower
         return replace(self, condensed=c)
+
+
+def _costs(part):
+    """Estimate seconds per backsolve action, dense action and complete local build."""
+    m = len(part.trace)
+    v = np.linspace(0.5, 1.5, m)
+
+    def elapsed(fn):
+        start = perf_counter()
+        fn()
+        return perf_counter() - start
+
+    sparse = median(elapsed(lambda: part.action(v)) for _ in range(3))
+    # Time a real panel, then release it. Sample at most 8 MiB of dense rows.
+    width = min(m, _BATCH)
+    panel = elapsed(lambda: part.panel(slice(0, width)))
+    rows = min(m, max(1, (1 << 20) // m))
+    sample = np.ones((rows, m))
+    dense = median(elapsed(lambda: sample @ v) for _ in range(3)) * m / rows
+    return sparse, dense, panel * m / width
+
+
+def _select_cache(domains, budget, actions):
+    """Compare positive savings per byte with the best single affordable block."""
+    choices = []
+    for i, part in enumerate(domains):
+        m = len(part.trace)
+        size = 8 * m**2
+        if not 0 < size <= budget or actions <= (m + _BATCH - 1) // _BATCH:
+            continue
+        sparse, dense, build = _costs(part)
+        # 留出估算余量。This is a timing heuristic, not a guarantee.
+        saving = 0.8 * actions * (sparse - dense) - build
+        if saving > 0:
+            choices.append((i, size, saving))
+    if not choices:
+        return []
+    best, _, gain = max(choices, key=lambda item: item[2])
+    selected, total = [], 0.0
+    for i, size, saving in sorted(choices, key=lambda item: -item[2] / item[1]):
+        if size <= budget:
+            selected.append(i)
+            total += saving
+            budget -= size
+    return selected if total >= gain else [best]
+
+
+def _nonnegative(value, name):
+    if isinstance(value, bool) or not isinstance(value, Integral) or value < 0:
+        raise ValueError(f"Expected a nonnegative integer {name}")
+    return int(value)
 
 
 def _factor(a, *, pivot_floor=0.0):
@@ -229,12 +286,7 @@ class SchurPCG:
             raise ValueError("Expected both interior and interface DOFs")
         if preconditioner not in ("jacobi", "principal"):
             raise ValueError("Choose jacobi or principal")
-        if (
-            isinstance(cache_bytes, bool)
-            or not isinstance(cache_bytes, Integral)
-            or cache_bytes < 0
-        ):
-            raise ValueError("Expected a nonnegative integer cache_bytes")
+        cache_bytes = _nonnegative(cache_bytes, "cache_bytes")
 
         a = csr_matrix(a, dtype=float, copy=True)
         a.sum_duplicates()
@@ -253,9 +305,10 @@ class SchurPCG:
         del defect
 
         self.domains = list(_domains(a, labels, g))
+        self.calibration_seconds = 0.0
         if cache_bytes:
             # Prefer short traces, breaking ties by factor size. Keep the original sum order.
-            remaining = int(cache_bytes)
+            remaining = cache_bytes
             order = sorted(
                 enumerate(self.domains), key=lambda item: (len(item[1].trace), -item[1].factor.nnz)
             )
@@ -280,6 +333,27 @@ class SchurPCG:
             self._t, self._st, self._gram = _sparse_coarse(self.boundary, self.domains, coarse)
         elif coarse is not None:
             self._t, self._st = _coarse(self.operator, coarse)
+
+    def with_cache(self, cache_bytes, *, actions):
+        """Return a solver sharing factors, with selected local corrections cached.
+
+        Call between solves on an uncached solver. Estimate the remaining number
+        of Schur matvecs, e.g. from a representative load. Selection depends on
+        local timings. The original solver and coarse preconditioner stay fixed.
+        仅限制持久凝聚块。校准与分批构造另需临时内存。
+        """
+        budget = _nonnegative(cache_bytes, "cache_bytes")
+        count = _nonnegative(actions, "actions")
+        if self.cached_bytes:
+            raise ValueError("Start from an uncached solver")
+        tuned = copy(self)
+        tuned.domains = self.domains.copy()
+        start = perf_counter()
+        selected = _select_cache(self.domains, budget, count)
+        tuned.calibration_seconds = perf_counter() - start
+        for i in selected:
+            tuned.domains[i] = self.domains[i].condense()
+        return tuned
 
     @property
     def cached_bytes(self):
