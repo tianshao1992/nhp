@@ -160,3 +160,66 @@ for order, methods in [
 - 计时包含准备、分解或预条件、求解与主机传输。第 0 轮只预热。完整静态计划应有 78 组配置、302 条含预热记录和 224 条正式记录。用算例、右端列数、参考方法、解法、容差、迭代上限和轮次查重与查缺。保留限步失败，单轮测量只做诊断，不做稳定排名。
 - 每次工业命令的输出放在 `research/sparse_solvers/results/runs/` 下的独立目录。`run.json` 记录参数、版本与线程环境，完成时才写 `finished`。缺结束标记的批次单列。静态表为 `static.csv`，复频响为 `gyro.csv`，机床另有 `max_stand.csv` 和 `max_stand_reference.csv`。使用相同数值矩阵才可直接复用因子。
 - 记录硬件、驱动、运行库、可用内存与散热状态。输入和输出均由 Git 忽略，公开复现依靠下载清单及上述方案。
+
+## 06　千万级原生矩阵 T01–T04
+
+[M³E Matrix Collection](https://www.dmsa.unipd.it/~janna/Matrices/) 的两组大文件单独按需获取，不包含在 `industrial all` 中。见[文件名、校验摘要与驱动](../../sparse_solvers/m3e.py)、[分块读取器](../../sparse_solvers/m3e_io.py)。摘要用于固定本方案使用的版本。访问与复用按来源网站条款执行。
+
+| 输入 | 原始方程数 | COO 存储条目 | 物理背景 |
+|---|---:|---:|---|
+| [Utemp20m](https://www.dmsa.unipd.it/~janna/Matrices/Utemp20m.coo.bz2) | 20,113,744 | 242,765,052 | 非均质地层的温度扩散，标量场 |
+| [guenda11m](https://www.dmsa.unipd.it/~janna/Matrices/guenda11m.tar.bz2) | 11,452,398 | 512,484,300 | 气藏地质力学，3,817,466 节点，22,665,896 个线性四面体，每节点三个方向 |
+
+### T01　输入与内存
+
+压缩文件合计约 7 GB，另需 CSR 缓存与临时空间。安装 `indexed_bzip2` 可选用 `--workers 4`，默认用标准库串行解压。仅读取指定 COO 流，核对维度、行列顺序、正对角、两三角系数和文件完整性，清除显式零后保存 CSR。第一次成功转换后，可从已校验的本机只读缓存复算。若哈希不符，请检查源文件和本机缓存，不应自行替换清单中的摘要。
+
+~~~bash
+python -m research.sparse_solvers.m3e Utemp20m --download
+python -m research.sparse_solvers.m3e Utemp20m --prepare
+python -m research.sparse_solvers.m3e guenda11m --download
+python -m research.sparse_solvers.m3e guenda11m --prepare
+~~~
+
+为处理导出时的末位差异，导入要求 $\|A-A^T\|_F/\|A\|_F\leq 10^{-12}$ 且 $\max_{ij}|a_{ij}-a_{ji}|/\sqrt{a_{ii}a_{jj}}\leq 10^{-12}$。第一项限制总体缺陷，第二项防止大刚度掩盖局部错误。接近零的耦合项以两端对角刚度定标。输入保留原始数值。若两侧有轻微差异，PCG 的迭代算子采用 $(A+A^T)/2$，PARDISO 按上三角工作，验收始终重算原始 $b-Ax$。对称性和正对角并不证明正定性。
+
+两例均取固定随机种子的标准正态参考解 $x_*$，由原始 CSR 构造 $b=Ax_*$，不使用未知的现场载荷。文件中的刚体候选向量也不能当作实际外力。记录维数和实际非零数，含独立对角行的系统请另报耦合方程规模。原矩阵默认 `--shift 0`。非零 `--shift` 产生 $A+\tau\,\mathrm{diag}(A)$，只用于条件敏感性对照。
+
+### T02　相同步数预算和等精度对照
+
+~~~bash
+python -m research.sparse_solvers.m3e Utemp20m --methods CPU-Checked GPU-Checked --maxiter 64 --repeat 1
+python -m research.sparse_solvers.m3e Utemp20m --methods CPU-V --trace --interval 8 --maxiter 250
+python -m research.sparse_solvers.m3e Utemp20m --methods GPU-V --trace --interval 8 --maxiter 250 --pause 2
+python -m research.sparse_solvers.m3e guenda11m --methods CPU-Checked --trace --interval 8 --maxiter 64
+python -m research.sparse_solvers.m3e guenda11m --methods GPU-Checked --trace --interval 8 --maxiter 64 --pause 2
+python -m research.sparse_solvers.m3e guenda11m --methods GPU-Nodal --trace --interval 8 --maxiter 64 --pause 2
+# 继续检查原始刚度的收敛过程，重头计算
+python -m research.sparse_solvers.m3e guenda11m --methods GPU-Nodal --trace --interval 16 --maxiter 1024 --pause 1
+# 单独的对角移位对照，不能作为原方程的收敛证据
+python -m research.sparse_solvers.m3e guenda11m --methods GPU-Nodal --trace --interval 8 --maxiter 64 --pause 2 --shift 0.5
+~~~
+
+`-Checked` 为 Jacobi，`-Nodal` 为三方向节点块 Jacobi，`-V` 为对称多重网格。`--trace` 每隔指定步数采样递推残差，并在终点独立复算原方程。`--pause` 是为硬件散热预留的主动暂停秒数，计入 `solve_s` 和 `total_s`，并单列 `paused_s`。自行监测设备和内存，遇降频应中止并单列该批。只有两种相对残差均小于等于 $10^{-8}$ 才通过，另列解误差和能量误差。达到限步仍未收敛时只解释当前工作量的误差。
+
+### T03　符号分析和直接分解
+
+~~~bash
+python -m research.sparse_solvers.m3e Utemp20m --analyze 8
+python -m research.sparse_solvers.m3e guenda11m --analyze 8
+~~~
+
+先按[分解预算](../../../docs/fem.md)复核 `symbolic.csv` 的 `peak_kb`、可用 RAM 及额外工作区。若估算已超过预算，停止于这里。若容量允许，在 Bash 里把 `BUDGET_KB` 设为可分配给求解器内部的 KB 数，再单独运行如下命令。符号分析的结果不能当作完成了数值分解。
+
+~~~bash
+python -m research.sparse_solvers.m3e Utemp20m --direct 8 --budget-kb "$BUDGET_KB"
+~~~
+
+### T04　同矩阵多次求解
+
+~~~bash
+python -m research.sparse_solvers.m3e Utemp20m --direct 8 --budget-kb "$BUDGET_KB" --loads 3
+python -m research.sparse_solvers.m3e Utemp20m --trace --methods GPU-V --interval 8 --pause 2 --maxiter 250 --loads 3
+~~~
+
+三次请求的种子依次为 42、43、44，迭代从零起步。`direct.csv` 或 `diagnostic.csv` 每行是一列新载荷。首行含一次准备，直接法末行含释放。按行累加 `total_s`，不含生成和外部复核。该模式按单次诊断记录，无预热。全程复用同一组数值因子或层级，仅适用于矩阵数值不变的情况。改变频率、接触状态或切线刚度后应重新判断复用条件。

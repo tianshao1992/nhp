@@ -53,6 +53,23 @@ python -m research.sparse_solvers.gyro --methods Fresh-8 Reuse-8 Shifted-8 --max
 
 频响对照的 `Fresh-8` 逐频完整分析和分解，`Reuse-8` 只复用符号分析。`Shifted-8` 在首频点分解一次，根据原方程残差逐点扩展共用基。此时 `--maxiter` 限制整段基维数，`steps` 是本频点新增的回代次数，`basis_size` 是累计维数。内部残差检查计入计时，外部统一复核另计。选择频点顺序会改变扩基时机。保留 `MISS`，并用 `output_error` 和 `phase_error_deg` 另行验收。
 
+## 千万自由度的对照
+
+以下三组按**方程数**分档。下载、验收和容量检查按[工业测试方案](../benchmarks/industrial/README.md)执行。先在较小矩阵上验证 CPU、GPU 与 oneMKL 后端。`--cooldown` 是单次 GPU 测量结束后暂停的秒数，独立于 `total_ms`。长时间满载还需单独监测温度和可用容量。
+
+~~~bash
+python -m research.sparse_solvers.run ten --methods CPU-DST GPU-DST GPU-Checked CPU-Checked --maxiter 100 --repeat 3
+python -m research.sparse_solvers.run ten-poisson --methods CPU-DST GPU-DST GPU-Checked --maxiter 60 --repeat 3 --cooldown 6
+python -m research.sparse_solvers.layered --section 1265537 --layers 8 --threads 8 --methods GPU-V CPU-V --repeat 3
+python -m research.sparse_solvers.industrial rail-79841 --width 7 --reference PARDISO-8 --methods CPU-Block CPU-V GPU-Block GPU-V --maxiter 130 --repeat 3
+~~~
+
+1. **规则网格**。$219^3$ 个内部未知量，零 Dirichlet 七点模板，比较 $A$ 与 $A+I$。相同随机参考解，分别由完整 CSR 构造右端。[DST-I](../../nhp/fem/separable.py)用三方向特征值之和直接求逆，GPU 以奇延拓的实 FFT 实现。它利用了已知网格结构，不读 CSR。移除单位阵会降低最小特征值。限步结果只说明给定预算下的误差。
+2. **派生钢轨**。由 [FEniCS Rail](https://doi.org/10.5281/zenodo.5113560) 的 $K=S+M_\Gamma$、质量矩阵 $M$ 与 7 个原始输入构造 [8 层导热系统](layered.py)。$A=I\otimes K+L\otimes D$，$L$ 为两端绝热的路径图 Laplacian，$D=\gamma\,\mathrm{diag}(M\mathbf 1)$，$\gamma=s(\mathbf 1^TK\mathbf 1)/(\mathbf 1^TM\mathbf 1)$，无量纲参数 `--strength` 默认 $s=1$。各层循环取一列，合成一个右端。[分层直接法](../../nhp/fem/layers.py)沿层做 DCT-II，求 $K+4\sin^2(j\pi/(2m))D$，$j=0,\dots,m-1$。指定 `--threads` 后复用 PARDISO 符号分析，逐层重做数值分解。PCG 用完整耦合 CSR，预条件器在各层独立复用同一截面 V 循环。核对原方程、总热量平衡和全部测点矩阵的 Frobenius 相对差。耦合为人为构造，不能当作原作者发布的三维模型。
+3. **原生工业矩阵**。参见 [M³E 入口](m3e.py)。分别检查制造解、内存上限、单载荷、重复载荷与误差随步数的变化。静力正定结果不能外推到不定的动刚度或非线性外迭代。
+
+`CPU-Block`、`GPU-Block` 共用一个预条件器和块 Krylov 空间。与逐列求解对照时，应按同一批右端的总时间和最差列误差比较。块步数不能直接除以逐列累计步数得到加速比。
+
 ## 怎样读数
 
 实对称正定系统 $Ax=b$ 使用正定的 $M$ 近似 $A$。PCG 对应的谱为 $S=M^{-1/2}AM^{-1/2}$。令 $\kappa=\lambda_{\max}(S)/\lambda_{\min}(S)$，有经典上界

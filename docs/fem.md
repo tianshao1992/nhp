@@ -109,6 +109,40 @@ $$
 
 每次准备退出都用原始矩阵重算 $r=b-Ax$，同时检查 $\|r\|/\|b\|$ 和 $\|D^{-1/2}r\|/\|D^{-1/2}b\|$，其中 $D=\mathrm{diag}(A)$。若递推值过早达标则从真实残差重启，`out.restarts` 记录次数。达到上限时须检查 `out.converged`。当 $e_i=(v_i^Tr)/\lambda_i$ 且 $\lambda_i$ 极小时，两项残差都可能掩盖显著位移误差。另核验传感器、接触相对位移和反力。
 
+### 多右端与实体位移 / Two kinds of blocks
+
+一个节点按 $x,y,z$ 连续编号、每个节点保留三个方向时，`PCG(A, preconditioner="nodal3")` 使用节点块 Jacobi。取 $D_i=A[3i:3i+3,3i:3i+3]$，每步对三个分量一起施加 $D_i^{-1}$。它保留局部方向耦合，不能处理跨节点的长波软模态。删除部分方向约束后须重新检查编号。
+
+另一个问题是 $AX=B$ 的多列激励。可复用同一个 `PCG` 逐列求解，或使用[块 PCG](../nhp/fem/block.py)同时更新。令 $P^TAP=I$，更新为 $X\gets X+P(P^TR)$，$R\gets R-(AP)(P^TR)$。小型能量 Gram 矩阵通过特征分解剔除线性相关搜索方向，逐列保留原始载荷并检查两种真残差。块步数与逐列累计步数的计算量不同。GPU 在判秩时与主机同步。
+
+~~~python
+from nhp.fem import PCG, block_pcg
+
+solver = PCG(A, preconditioner="amg", cuda=False)
+out = block_pcg(solver, B, rtol=1e-8)
+if not out.converged:
+    print(out.residual, out.scaled_residual)
+~~~
+
+单列时可用 `solver.solve(b, callback=lambda step, rel: history.append((step, rel)))` 记录递推残差。最终验收用返回值的 `residual` 和 `scaled_residual`。
+
+### 分解前估算内存 / Symbolic analysis
+
+输入 CSR 的下标可以放入 32 位，填充后的因子仍可能超限。[独立的 64 位入口](../nhp/fem/_pardiso.py)保留 LP64 运行库，调用 `pardiso_64`，仅接受原始规模和非零数在 int32 范围内的双精度实正定 CSR。
+
+~~~python
+from nhp.fem import pardiso64, pardiso_memory
+
+# 可单独执行符号分析，查看一次估计。正式求解也会在分解前检查限额。
+info = pardiso_memory(K, threads=8)
+print(info.factor_nnz, info.peak_kb)
+with pardiso64(K, threads=8, max_peak_kb=budget_kb) as solve:
+    x1 = solve(b1)
+    x2 = solve(b2)
+~~~
+
+按 [Intel C 接口](https://www.intel.com/content/www/us/en/docs/onemkl/developer-reference-c/2025-2/pardiso-iparm-parameter.html)的零基数组，内部峰值估算为 $\max(p_{14},p_{15}+p_{16})$ KB。$p_{17}$ 是报告的因子非零数。阶段 11 本身会分配内存，不能确认正定性。`budget_kb` 由用户根据可用内存留足余量后指定，只对估算值生效，不限制进程总内存。超限则释放分析结果，跳过阶段 22。数值分解后可在上下文中多次回代，每次都应检查原方程。见 [千万级测试方案](../research/benchmarks/industrial/README.md)。
+
 ### 复动刚度与扫频 / Dynamic stiffness
 
 一般阻尼用 $Z(\omega)=K+i\omega C-\omega^2 M$。配置上文的 `MKL_RT`，用双精度完整 CSR。以下 `Z0`、`Z1` 是两个频点的 `complex128` 矩阵。
