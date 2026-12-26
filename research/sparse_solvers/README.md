@@ -126,6 +126,27 @@ python -m research.sparse_solvers.industrial rail-79841 --width 7 --reference PA
 
 `CPU-Block`、`GPU-Block` 共用一个预条件器和块 Krylov 空间。与逐列求解对照时，应按同一批右端的总时间和最差列误差比较。块步数不能直接除以逐列累计步数得到加速比。
 
+### 气藏弹性矩阵的首层存储与局部对照
+
+先按[工业测试方案](../benchmarks/industrial/README.md)下载并校验 M³E 的 `guenda11m`。安装可选依赖 `pyamg` 后运行[节点邻域实验](reservoir.py)。两个入口均读取本机校验过的原始矩阵，输出到独立目录。
+
+~~~bash
+python -m research.sparse_solvers.reservoir --full-graph
+python -m research.sparse_solvers.reservoir --seeds 0 1908733 3817465 --radius 8 12 --repeat 3
+~~~
+
+**全图只做符号计算**。按完整 xyz 节点分块读入 CSR，将各个非空 $3\times3$ 块压成一条布尔连接。使用与节点聚合相同的零强度阈值和标准聚合，得到布尔映射 $T$。对 $k=3,6$ 统计首层 $A,P,R,RA,(RA)P$ 的块结构，后两项来自布尔乘积 $T^T G$ 和 $(T^T G)T$，其中 $G$ 为节点连接矩阵。若块尺寸为 $r\times c$，共有 $m$ 个块行、$s$ 个非空块，则双精度、32 位索引的 BSR 字节数为
+
+$$
+S=(8rc+4)s+4(m+1).
+$$
+
+`symbolic.csv` 的 `subtotal_bytes` 只合计上述五个数组的结构预算。单份最细 CSR 和单份候选另列。数值消去、近对称矩阵的对称化、底层工作区、更粗层平滑、格式转换以及主机与设备副本都会影响实际峰值。不能据此直接批准全尺寸构层。
+
+**局部只求固定外部位移的派生问题**。使用从零开始的节点号，按连接图距离逐圈扩张，保留整组三个分量。令 $I$ 为保留自由度，求 $A_{II}x_I=b_I$，外部位移取零。保留原对角，重新生成 $b_I=A_{II}x_I^*$，记录被截断的 $A_{I\bar I}$ 非零数 `cut_nnz`。半径按图距离计，与物理长度无关。超过 `--max-nodes` 会停止，不会截取半圈。固定边界可显著改变低频模态，局部迭代步数不能预测原方程的收敛。
+
+`local.csv` 对照节点块 Jacobi、标量 V 循环、节点三列平移与六列归档候选。归档第一轴来自节点编号，六列仅作代数候选。排除预热轮，逐项核对原始子块的两种真实残差、前向误差和能量误差，保留未通过记录。全尺寸原方程另见 [M³E 入口](m3e.py)。
+
 ## 怎样读数
 
 实对称正定系统 $Ax=b$ 使用正定的 $M$ 近似 $A$。PCG 对应的谱为 $S=M^{-1/2}AM^{-1/2}$。令 $\kappa=\lambda_{\max}(S)/\lambda_{\min}(S)$，有经典上界
