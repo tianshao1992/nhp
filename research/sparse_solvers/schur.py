@@ -10,6 +10,7 @@ from scipy.sparse import csr_matrix
 from scipy.sparse.linalg import splu, spsolve
 
 from nhp.fem import PCG, SchurPCG
+from nhp.fem.schur import _factor
 from nhp.tools.Results import write_csv
 from research.sparse_solvers.run import record
 from research.sparse_solvers.solvers import errors
@@ -17,7 +18,7 @@ from research.sparse_solvers.systems import System
 from research.sparse_solvers.verification import cantilever
 
 DEFAULT_METHODS = ("SuperLU", "Jacobi", "Schur", "Schur-RBM")
-METHODS = (*DEFAULT_METHODS, "Schur-Sparse", "Schur-Principal", "Nodal")
+METHODS = (*DEFAULT_METHODS, "Schur-Sparse", "Schur-Principal", "Nodal", "SuperLU-Symmetric")
 
 
 def partition(nx, width, parts):
@@ -69,8 +70,13 @@ def measure(system, labels, modes, parts, method, trial, rtol, maxiter, *, probe
     factor_nnz = rank = trace_bytes = coarse_nnz = 0
     interior_nnz = largest_nnz = 0
     start = perf_counter()
-    if method == "SuperLU":
-        solver = splu(a.tocsc(), permc_spec="MMD_AT_PLUS_A")
+    direct = method in ("SuperLU", "SuperLU-Symmetric")
+    if direct:
+        # Match the local Schur factors on verified SPD cases. Check the original A below.
+        if method == "SuperLU-Symmetric":
+            solver = _factor((a + a.T) * 0.5)
+        else:
+            solver = splu(a.tocsc(), permc_spec="MMD_AT_PLUS_A")
         factor_nnz = solver.nnz
     elif method in ("Jacobi", "Nodal"):
         solver = PCG(a, preconditioner="nodal3" if method == "Nodal" else "jacobi")
@@ -95,7 +101,7 @@ def measure(system, labels, modes, parts, method, trial, rtol, maxiter, *, probe
 
     steps = []
     accepted = True
-    if method == "SuperLU":
+    if direct:
         x = solver.solve(b)
     elif method in ("Jacobi", "Nodal"):
         x = np.empty_like(b)
@@ -165,7 +171,7 @@ def main():
     if args.repeat < 1 or args.maxiter < 1 or not 0 < args.rtol < 1:
         parser.error("Use positive counts and 0 < rtol < 1")
 
-    if not args.manufactured or "SuperLU" in args.methods:
+    if not args.manufactured or any(m.startswith("SuperLU") for m in args.methods):
         print("This run includes global sparse factorization", flush=True)
     if "Schur-RBM" in args.methods:
         size = 8 * 3 * (args.width + 1) ** 2 * 6 * (max(args.parts) - 1) ** 2

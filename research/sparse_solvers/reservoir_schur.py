@@ -13,7 +13,7 @@ from research.sparse_solvers.run import record
 from research.sparse_solvers.schur import measure
 from research.sparse_solvers.systems import System
 
-METHODS = ("Nodal", "SuperLU", "Schur", "Schur-Principal")
+METHODS = ("Nodal", "SuperLU", "SuperLU-Symmetric", "Schur", "Schur-Principal")
 
 
 def study(a, seed, radius, *, parts, loads, methods, max_nodes, repeat, rtol, maxiter):

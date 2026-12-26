@@ -156,7 +156,9 @@ python -m research.sparse_solvers.reservoir_schur --seeds 0 1908733 3817465 --ra
 python -m research.sparse_solvers.reservoir_schur --seeds 1908733 --radius 8 --parts 2 4 --loads 3 --repeat 3
 ~~~
 
-`Nodal` 在全域做三分量块 Jacobi PCG，`SuperLU` 在整个子块直接分解。两者每轮各执行一次。另两种方法对每个分区分别测试，`Schur` 用 $\mathrm{diag}(A_{\Gamma\Gamma})$，`Schur-Principal` 额外分解 $A_{\Gamma\Gamma}$ 作为预条件器。两者均通过局部回代应用 Schur 算子。仅比较子域数和界面大小会漏掉内部填充与每步回代成本。可用 `--methods Nodal Schur Schur-Principal` 跳过整块分解。扩大半径前需先核算容量。
+`Nodal` 在全域做三分量块 Jacobi PCG。整块直接法有两种设置，`SuperLU` 使用 `MMD_AT_PLUS_A` 排序及默认主元策略，`SuperLU-Symmetric` 采用与局部子域相同的对称模式、零主元阈值和关闭平衡缩放的设置。后者仅用于已校验的实正定问题，用 $(A+A^T)/2$ 分解，最终仍用原始 $A$ 验收。三种全域对照每轮各执行一次。只与默认直接法相比，可能把分解选项带来的差异误归于分区。
+
+另两种方法对每个分区分别测试，`Schur` 用 $\mathrm{diag}(A_{\Gamma\Gamma})$，`Schur-Principal` 额外分解 $A_{\Gamma\Gamma}$ 作为预条件器。两者均通过局部回代应用 Schur 算子。仅比较子域数和界面大小会漏掉内部填充与每步回代成本。可用 `--methods Nodal Schur Schur-Principal` 跳过整块分解。扩大半径前需先核算容量。
 
 `schur.csv` 的 `imbalance` 是最大内部节点数与平均值之比。`interior_nnz` 与 `largest_nnz` 是内部 SuperLU 存储计数之和及最大值，`factor_nnz` 还包含可选的界面主块分解。这些计数不等于进程峰值。`cold_ms` 包含从局部矩阵构图、分区与求解器整次计时，不含抽取、生成制造解和外部复核。每批共用一次分解，`steps` 累加各列步数，误差取最坏列。不同载荷数保留相同的第一列。
 

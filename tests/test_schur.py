@@ -73,7 +73,7 @@ class SchurTests(unittest.TestCase):
         a = sparse.kron(chain(31), np.eye(3), format="csr")
         options = dict(
             parts=[2, 3],
-            methods=["Nodal", "SuperLU", "Schur", "Schur-Principal"],
+            methods=["Nodal", "SuperLU", "SuperLU-Symmetric", "Schur", "Schur-Principal"],
             max_nodes=20,
             loads=2,
             repeat=1,
@@ -81,7 +81,7 @@ class SchurTests(unittest.TestCase):
             maxiter=100,
         )
         rows = list(study(a, 15, 6, **options))
-        self.assertEqual(len(rows), 20)
+        self.assertEqual(len(rows), 22)
         for r in rows:
             self.assertEqual((r["n"], r["columns"]), (39, 2))
             self.assertTrue(r["passed"])
