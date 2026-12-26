@@ -25,7 +25,7 @@ CPU = ["CPU-CG", "CPU-J", "Torch-J-8"]
 @contextmanager
 def record(label, settings):
     """One output directory per experiment. 中断时保留已完成的行和未完成标记。"""
-    parent = FOLDER / "runs"
+    parent = Path(os.environ.get("NHP_RUN_PARENT", FOLDER / "runs"))
     parent.mkdir(parents=True, exist_ok=True)
     now = datetime.now(UTC)
     folder = Path(mkdtemp(dir=parent, prefix=f"{now:%Y%m%dT%H%M%SZ}-{label}-"))
