@@ -34,6 +34,15 @@ python -m docs.build_pages
 
 </details>
 
+## 2026-12-26 · 端口柔度求解与叶盘逐阶复核
+
+**影响** 新增 [solve_receptance](nhp/harmonic/receptance.py)，用预计算的复柔度求定频接触平衡，支持解析切线与自动微分。采用余弦系数减去虚数单位乘正弦系数的约定，允许零柔度块，容差为位移绝对误差。[18 叶行波算例](docs/rotor_fem.md)在固定时间阶数下核验空间降阶，再单独增加时间谐波数。原有整环计时默认配置保留。
+
+**复核** 本地 `python -m unittest discover -s tests -v` 通过 362 项。运行 `python -m research.cuda_fem.harmonics` 及带 `--cuda` 的版本，核对六个离散频点、两档摩擦系数下的位移、反力、开闭与滑移时长、功平衡，并比较四种采样网格。CUDA 只参与构造降阶基。完整扇区参照仍假设调谐同步行波，人工接头未经过实物验证。
+
+- [4475cbc](https://github.com/tianshao1992/nhp/commit/4475cbccfc72aaa8569ab9db7a84a19aa22e1202) 比较完整扇区与整盘降阶的接触响应，隔离相位错位与谐波截断误差。
+- [168ac77](https://github.com/tianshao1992/nhp/commit/168ac77ee13a340a58db0aa11121569b550437ea) 直接用复柔度块组装端口平衡，核对原方程与零柔度情形。
+
 ## 2026-12-26 · 自动检查与核心包依赖边界
 
 **影响** [检查工作流](.github/workflows/quality.yml)在主分支推送及拉取请求上核对格式、包外导入、CPU 回归和文档。Ruff 拦截从 `nhp` 反向导入仓库算例或测试的代码。仅改本日志的提交还会核对完整历史。工作流只读仓库内容，不发布构建产物。
