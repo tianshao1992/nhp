@@ -1,6 +1,7 @@
 """公开工业矩阵 / Verify published inputs before loading. No implicit downloads."""
 
 import hashlib
+import os
 from pathlib import Path
 from shutil import copyfileobj
 from tempfile import NamedTemporaryFile
@@ -11,7 +12,11 @@ import numpy as np
 from scipy import sparse
 from scipy.io import loadmat, mmread
 
-FOLDER = Path(__file__).parent / "results" / "industrial"
+# External inputs outlive individual runs. 可只读挂载同一份已校验数据。
+FOLDER = Path(
+    os.getenv("NHP_INDUSTRIAL_DATA")
+    or Path(__file__).parents[1] / "benchmarks" / "industrial" / "inputs"
+)
 SUITE = {
     "ct20stif": "Boeing",
     "pwtk": "Boeing",

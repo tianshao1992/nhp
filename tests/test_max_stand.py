@@ -58,7 +58,7 @@ class MaxStandTests(unittest.TestCase):
             patch.object(stand, "backend", wraps=stand.backend) as backend,
             patch.object(stand, "splu", wraps=stand.splu) as lu,
         ):
-            rows = list(stand.bench(["CPU-J", "SuperLU"], steps=3, repeat=1))
+            rows = list(stand.bench(["CPU-J", "SuperLU"], steps=3, repeat=1, output=stand.FOLDER))
             self.assertEqual(load.call_count, 1)
             self.assertEqual(backend.call_count, 2 * 4)  # once per part per trial
             self.assertEqual(lu.call_count, 3 * 4)  # independent reference plus two trials

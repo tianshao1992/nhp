@@ -1,5 +1,8 @@
 """无需网络和大型矩阵 / Reduced fixtures for the industrial benchmark."""
 
+import json
+import re
+import shlex
 import tempfile
 import unittest
 from pathlib import Path
@@ -8,12 +11,52 @@ from unittest.mock import patch
 import numpy as np
 from scipy import sparse
 
+from research.sparse_solvers import industrial, run
 from research.sparse_solvers import industrial_data as data
 from research.sparse_solvers.industrial import columns, problem
 from research.sparse_solvers.solvers import errors
 
 
 class IndustrialTests(unittest.TestCase):
+    def test_documented_static_plan_without_data_or_devices(self):
+        # Parse the published commands using the real CLI. 只展开配置，不启动求解。
+        plan = Path(__file__).parents[1] / "research/benchmarks/industrial/README.md"
+        commands = re.findall(r"^# S\d\d\n(python .+)$", plan.read_text(encoding="utf8"), re.M)
+        self.assertEqual(len(commands), 9)
+        groups = set()
+        rows = 0
+        with (
+            tempfile.TemporaryDirectory() as tmp,
+            patch.object(run, "FOLDER", Path(tmp)),
+            patch.object(industrial, "measurements", return_value=[]) as solve,
+        ):
+            for command in commands:
+                exe, flag, module, *args = shlex.split(command)
+                self.assertEqual((exe, flag, module), ("python", "-m", industrial.__name__))
+                with patch("sys.argv", [module, *args]):
+                    industrial.main()
+                cfg = solve.call_args.kwargs
+                for key in cfg["cases"]:
+                    for part in range(4 if key == "max" else 1):
+                        for method in cfg["methods"]:
+                            groups.add(
+                                (key, part, method, cfg["width"], cfg["rtol"], cfg["maxiter"])
+                            )
+                            rows += cfg["repeat"] + 1
+            self.assertEqual((len(groups), rows), (78, 302))
+            self.assertEqual({g[0] for g in groups}, set(industrial.CASES))
+            manifests = list(Path(tmp).glob("runs/*/run.json"))
+            self.assertEqual(len(manifests), 9)
+            self.assertTrue(all("finished" in json.loads(p.read_text()) for p in manifests))
+
+    def test_interrupted_run_is_isolated(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(run, "FOLDER", Path(tmp)):
+            with self.assertRaises(InterruptedError), run.record("test", {}) as first:
+                raise InterruptedError
+            with run.record("test", {}) as second:
+                self.assertNotEqual(first, second)
+            self.assertNotIn("finished", json.loads((first / "run.json").read_text()))
+
     def test_cache_integrity_before_loading(self):
         with tempfile.TemporaryDirectory() as tmp, patch.object(data, "FOLDER", Path(tmp)):
             with self.assertRaises(ValueError):

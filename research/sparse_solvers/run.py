@@ -1,7 +1,15 @@
 """Compare SPD systems. 运行后按真实残差过滤，再比较整轮耗时中位数。"""
 
 import argparse
+import json
+import os
+import platform
+import subprocess
+from contextlib import contextmanager
+from datetime import UTC, datetime
+from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
+from tempfile import mkdtemp
 
 import numpy as np
 
@@ -11,6 +19,50 @@ from research.sparse_solvers.systems import clustered, grid, interior, weak_mode
 
 FOLDER = Path(__file__).parent / "results"
 CPU = ["CPU-CG", "CPU-J", "Torch-J-8"]
+
+
+@contextmanager
+def record(label, settings):
+    """One output directory per experiment. 中断时保留已完成的行和未完成标记。"""
+    parent = FOLDER / "runs"
+    parent.mkdir(parents=True, exist_ok=True)
+    now = datetime.now(UTC)
+    folder = Path(mkdtemp(dir=parent, prefix=f"{now:%Y%m%dT%H%M%SZ}-{label}-"))
+    print(f"Run: {folder}", flush=True)
+    packages = {}
+    for name in ("numpy", "scipy", "torch", "pyamg", "cupy-cuda13x", "nvidia-cudss-cu13"):
+        try:
+            packages[name] = version(name)
+        except PackageNotFoundError:
+            pass
+    try:
+        revision = subprocess.check_output(
+            ["git", "rev-parse", "HEAD"],
+            cwd=Path(__file__).parent,
+            text=True,
+            stderr=subprocess.DEVNULL,
+        ).strip()
+    except (OSError, subprocess.CalledProcessError):
+        revision = None
+    info = dict(
+        started=now.isoformat(),
+        task=label,
+        settings=settings,
+        git=revision,
+        python=platform.python_version(),
+        platform=platform.system(),
+        packages=packages,
+        threads={
+            name: os.getenv(name)
+            for name in ("OMP_NUM_THREADS", "MKL_NUM_THREADS", "OPENBLAS_NUM_THREADS")
+        },
+    )
+    path = folder / "run.json"
+    path.write_text(json.dumps(info, indent=2), encoding="utf8")
+    yield folder
+    # Completion says nothing about convergence. 每条记录单独验收。
+    info["finished"] = datetime.now(UTC).isoformat()
+    path.write_text(json.dumps(info, indent=2), encoding="utf8")
 
 
 def cases(group):

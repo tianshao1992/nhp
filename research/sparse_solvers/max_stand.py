@@ -13,7 +13,6 @@ from contextlib import ExitStack
 from dataclasses import dataclass
 from hashlib import sha256
 from io import BytesIO
-from pathlib import Path
 from time import perf_counter
 from urllib.request import urlopen
 
@@ -23,9 +22,10 @@ from scipy.io import loadmat
 from scipy.sparse.linalg import splu
 
 from nhp.tools.Results import write_csv
+from research.sparse_solvers.industrial_data import FOLDER
+from research.sparse_solvers.run import record
 from research.sparse_solvers.solvers import backend
 
-FOLDER = Path(__file__).parent / "results" / "max_stand"
 URL = "https://zenodo.org/api/records/10039696/files"
 FILES = {
     "maxStandSA1_n25872m10q10.mat": "c89e42d8c9a82f1f4548b610a6327998326761c5e0f1b9155f41a8724972f4b1",
@@ -193,7 +193,7 @@ def _history(rows):
     )
 
 
-def bench(methods, steps=360, repeat=3, *, rtol=1e-8, maxiter=1500):
+def bench(methods, steps=360, repeat=3, *, rtol=1e-8, maxiter=1500, output=None):
     """Trial 0 warms each backend. 计时包含耦合步进、真残差复算和释放。
 
     Excludes loading, the separate SuperLU trajectory and comparison to it.
@@ -205,7 +205,8 @@ def bench(methods, steps=360, repeat=3, *, rtol=1e-8, maxiter=1500):
     ref = list(_advance(parts, steps, "SuperLU", rtol, maxiter, {}))
     if max(row[3] for row in ref) > 1e-11:
         raise ArithmeticError("Check MAX stand reference")
-    write_csv(FOLDER.parent / "max_stand_reference.csv", [_reference_row(*row) for row in ref])
+    if output is not None:
+        write_csv(output / "max_stand_reference.csv", [_reference_row(*row) for row in ref])
     ref_inputs, ref_outputs = _history(ref)
     for trial in range(repeat + 1):
         j = trial % len(methods)
@@ -229,7 +230,7 @@ def bench(methods, steps=360, repeat=3, *, rtol=1e-8, maxiter=1500):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--download", action="store_true")
+    parser.add_argument("--download", action="store_true", help="Fetch and verify inputs only")
     parser.add_argument("--methods", nargs="+", default=["SuperLU"])
     parser.add_argument("--steps", type=int, default=360)
     parser.add_argument("--repeat", type=int, default=3)
@@ -238,15 +239,17 @@ def main():
     args = vars(parser.parse_args())
     if args.pop("download"):
         download()
-    rows = []
-    for row in bench(**args):
-        print(
-            f"{row['method']} {row['trial']}  {row['total_ms']:.2f} ms  "
-            f"r={row['residual']:.2e}  dT={row['sensor_error_k']:.2e} K",
-            flush=True,
-        )
-        rows.append(row)
-        write_csv(FOLDER.parent / "max_stand.csv", rows)
+        return
+    with record("max_stand", args) as output:
+        rows = []
+        for row in bench(**args, output=output):
+            print(
+                f"{row['method']} {row['trial']}  {row['total_ms']:.2f} ms  "
+                f"r={row['residual']:.2e}  dT={row['sensor_error_k']:.2e} K",
+                flush=True,
+            )
+            rows.append(row)
+            write_csv(output / "max_stand.csv", rows)
 
 
 if __name__ == "__main__":

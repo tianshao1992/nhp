@@ -2,7 +2,7 @@
 
 # nhp · 非线性振动的谐波平衡求解器
 
-**Nonlinear Harmonic Balance in PyTorch**　[English](README.en.md) · [更新日志](CHANGELOG.md) · [四本入门教程](demo/tutorials/README.md) · [14 本基础算例](demo/basics/README.md) · [叶冠摩擦与 CPU/GPU 实测](research/benchmarks/README.md) · [算例解析](docs/showcase.md) · [图解入门](docs/README.md) · [八个数值实验](docs/methods/README.md) · [论文逐图对照](papers/README.md) · [探索中的算例](research/README.md)
+**Nonlinear Harmonic Balance in PyTorch**　[English](README.en.md) · [更新日志](CHANGELOG.md) · [四本入门教程](demo/tutorials/README.md) · [14 本基础算例](demo/basics/README.md) · [叶冠摩擦与 CPU/GPU 实测](research/benchmarks/README.md) · [工业算例下载与测试](research/benchmarks/industrial/README.md) · [算例解析](docs/showcase.md) · [图解入门](docs/README.md) · [八个数值实验](docs/methods/README.md) · [论文逐图对照](papers/README.md) · [探索中的算例](research/README.md)
 
 **同一套方程，70 Hz 和 80 Hz 都有三个周期解。为什么沿主支扫频，在 70 Hz 只能找到一个？**
 

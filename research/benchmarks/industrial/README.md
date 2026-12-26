@@ -1,0 +1,142 @@
+# 工业线性系统 · 下载与测试方案
+
+从仓库根目录运行。这里仅维护公开输入的获取方式、试验条件与判据。原始文件、参考解和计时表均留在本机。[求解器原理](../../sparse_solvers/README.md) · [矩阵下载清单](../../sparse_solvers/industrial_data.py) · [机床模型清单](../../sparse_solvers/max_stand.py)
+
+## 01　获取数据
+
+Python 3.11 及以上。首次建议只用 NASA 小矩阵检查读取和求解。
+
+~~~bash
+python -m pip install -e .
+python -m research.sparse_solvers.industrial nasa4704 --download
+python -m research.sparse_solvers.industrial nasa4704 --verify
+python -m research.sparse_solvers.industrial nasa4704 --methods CPU-J --rtol 1e-10 --maxiter 15000 --repeat 1
+~~~
+
+按需把 `nasa4704` 换成下表中的一个或多个输入名。完整数据约 1 GB，由 8 个 SuiteSparse MAT 文件、3 个钢轨 ZIP 和 4 个机床 MAT 组成。以下两条命令均不启动求解。
+
+~~~bash
+python -m research.sparse_solvers.industrial all --download
+python -m research.sparse_solvers.industrial all --verify
+~~~
+
+- 默认缓存为 `research/benchmarks/industrial/inputs/`。在命令执行前设置环境变量 `NHP_INDUSTRIAL_DATA` 可改用已有目录，15 个文件直接放在该目录下。旧版缓存可从 `research/sparse_solvers/results/industrial/` 取 MAT、ZIP，从 `results/max_stand/` 取四个 MAT，保留原文件名。不要复制 CSV。
+- `--download` 只下载缺失文件，按代码清单逐个验证 SHA-256。校验失败时保留原文件，核对来源后换空目录重新下载。`--verify` 只读本地文件，逐个校验摘要、加载矩阵、检查输入与观测维度。`all` 只允许用于这两种操作。
+- 访问和复用遵循各来源条款。SuiteSparse 从佛罗里达大学 HTTPS 镜像读取对应组的 MAT 文件。钢轨模型由 J. Saak 和 M. Behr 提供，MAX 由 CRC/TR 96 提供，两套 Zenodo 数据均按 CC BY 4.0 发布。
+
+| 输入名 | 方程规模 | 工况与核验目标 |
+|---|---:|---|
+| [nasa4704](https://sparse.tamu.edu/Nasa/nasa4704) | 4,704 | NASA 结构，原始右端，检查 CPU 求解链路 |
+| [gyro](https://sparse.tamu.edu/Oberwolfach/gyro) | 17,361 | Butterfly 陀螺，静力输入 B，另核验 12 路检测位移的复频响 |
+| [BenElechi1](https://sparse.tamu.edu/BenElechi/BenElechi1) | 245,874 | Arcelor 公开系统，比较单列与 8 列回代。原始 40,543 列先切片再转稠密 |
+| [rail-79841、rail-317377、rail-1265537](https://zenodo.org/records/5113560) | 79,841 至 1,265,537 | 钢轨稳态冷却，7 个原始输入和 6 路输出，检查加密与预条件 |
+| [max](https://zenodo.org/records/10039696) | 25,872 / 39,527 / 13,551 / 4,813 | 机床底座、立柱、电机和主轴，比较首步与连续换热 |
+| [ct20stif](https://sparse.tamu.edu/Boeing/ct20stif)、[pwtk](https://sparse.tamu.edu/Boeing/pwtk) | 52,329 / 217,918 | 缸体、加压风洞，检查小残差和大解误差能否同时出现 |
+| [crankseg_1、bmw7st_1、audikw_1](https://sparse.tamu.edu/GHS_psdef) | 52,804 / 141,347 / 943,695 | 曲轴局部、车身、大曲轴，检查量纲、填充和迭代预算 |
+
+最后两行共五个系统只有刚度。取 `default_rng(42)` 生成标准正态制造解 $x_*$，令 $b=A x_*$。这里的解误差仅用于检验代数求解器。其余十个系统使用发布方给出的右端或输入模型。均不代替实机试验。
+
+## 02　分层验证
+
+| 层级 | 何时运行 | 检查内容 |
+|---|---|---|
+| 离线回归 | 每次修改读取、装配或求解代码 | 临时生成小型 MAT、Matrix Market 和 ZIP，独立稠密解、实块复方程、端口换热与限步失败 |
+| 小型实数据 | 修改依赖或更换计算机 | 先跑第 01 节 NASA，再按需要取 `gyro`、`max`、`rail-79841`，检查物理输出 |
+| 完整静态对照 | 新增求解器或预条件器 | S01–S09，固定矩阵和右端，对比真残差、解误差、内存和时间 |
+| 频率与时间序列 | 改动分解复用或模型输入 | D01–D04，核对复幅相、多通道响应、时序与能量交换方向 |
+
+~~~bash
+python -m unittest discover -s tests -p "test_industrial*.py" -v
+python -m unittest discover -s tests -p "test_gyro_response.py" -v
+python -m unittest discover -s tests -p "test_max_stand.py" -v
+~~~
+
+没有真实输入时，依赖外部文件的用例跳过，其他测试不联网。硬件速度不作为 CI 断言。
+
+## 03　静态对照 S01–S09
+
+完整配置需 `python -m pip install -e ".[fem,cuda]" pyamg`、支持的 NVIDIA 环境及 [oneMKL LP64 配置](../../../docs/fem.md)。启动前将 `OMP_NUM_THREADS`、`MKL_NUM_THREADS`、`OPENBLAS_NUM_THREADS` 设为 1。`Torch-J-8` 与 `PARDISO-8` 分别请求 8 线程。每次只运行选定的一组，避免并发占用。大曲轴需先确认因子填充、可用内存和显存。监控温度、频率与热降频标记，出现降频时停止该批并单列，不与常规计时合并。
+
+| 组 | 目的 | 解法配置数 | 预热后轮数 |
+|---|---|---:|---:|
+| S01 | 结构单列和四个机床部件首步 | 50 | 3 |
+| S02 / S03 | 同一 Arcelor 矩阵的单列和 8 列，比较一次分解与回代 | 5 / 2 | 3 |
+| S04 | 收紧缸体残差门槛，诊断弱方向误差 | 1 | 1 |
+| S05 / S06 | 大曲轴的短预算与延长迭代 | 3 / 1 | 1 |
+| S07 / S08 / S09 | 三档钢轨单通道，加密时比较 Jacobi 与 AMG | 6 / 6 / 4 | 3 |
+
+~~~bash
+# S01
+python -m research.sparse_solvers.industrial nasa4704 gyro ct20stif bmw7st_1 crankseg_1 pwtk max --methods Torch-J-8 GPU-J GPU-Graph PARDISO-8 cuDSS --maxiter 2000
+# S02
+python -m research.sparse_solvers.industrial BenElechi1 --reference PARDISO-8 --methods Torch-J-8 GPU-J GPU-Graph PARDISO-8 cuDSS --maxiter 2000
+# S03
+python -m research.sparse_solvers.industrial BenElechi1 --reference PARDISO-8 --methods PARDISO-8 cuDSS --width 8 --maxiter 2000
+# S04
+python -m research.sparse_solvers.industrial ct20stif --methods GPU-Graph --rtol 1e-12 --maxiter 25000 --repeat 1
+# S05
+python -m research.sparse_solvers.industrial audikw_1 --methods PARDISO-8 cuDSS GPU-J --maxiter 2000 --repeat 1
+# S06
+python -m research.sparse_solvers.industrial audikw_1 --methods GPU-J --maxiter 10000 --repeat 1
+# S07
+python -m research.sparse_solvers.industrial rail-79841 --methods Torch-J-8 GPU-J GPU-Graph PARDISO-8 cuDSS CPU-AMG --maxiter 5000
+# S08
+python -m research.sparse_solvers.industrial rail-317377 --reference PARDISO-8 --methods GPU-J GPU-Graph CPU-AMG PARDISO-8 cuDSS Torch-J-8 --maxiter 5000
+# S09
+python -m research.sparse_solvers.industrial rail-1265537 --reference PARDISO-8 --methods GPU-J CPU-AMG PARDISO-8 cuDSS --maxiter 12000
+~~~
+
+## 04　动态与多通道校核 D01–D04
+
+- **D01 陀螺五点计时**。取 1800、2300、2384、2398.8、2600 Hz。用逐频复 SuperLU 核验 GMRES 复用静刚度分解。每轮按方法合计五个频点的 `total_ms`，再比较三轮中位数。初始分解计入第一点。
+- **D02 机床首小时**。按发布方停机工况，步长 10 秒。每部件复用一次准备，逐步重算真残差，检查 69 个温升通道和全部接触热流相对 SuperLU 轨迹的最大绝对差。步末温升决定下一步施加的换热通量。
+- **D03 钢轨全部通道**。分别解 $KX=B$，$K=S+M_\Gamma$，对每列重算相对残差，比较两解法的 $CX$。核对 $K\mathbf{1}\approx3484.8 B\mathbf{1}$ 及 $3484.8X\mathbf{1}\approx\mathbf{1}$。该比例来自输入归一化，不调整原始载荷。
+- **D04 陀螺加密**。2250–2550 Hz 每 5 Hz 一点，另含 2384 和 2398.8 Hz。固定 `det1pUX` 对照幅相，检查全部 12 个通道的复向量差。使用复动刚度 $Z=(1+i\omega\,10^{-6})K-\omega^2M$，不能直接调用 PCG。
+
+~~~bash
+# D01
+python -m research.sparse_solvers.gyro --methods SuperLU PARDISO-8 cuDSS
+# D02
+python -m research.sparse_solvers.max_stand --methods PARDISO-8 cuDSS GPU-Graph --steps 360
+~~~
+
+D03 和 D04 为独立精度校核。在项目根目录的 Python 环境执行，按资源条件分开运行。
+
+~~~python
+# D03
+import numpy as np
+from research.sparse_solvers.industrial import systems
+from research.sparse_solvers.solvers import backend
+
+for n in (79841, 317377, 1265537):
+    case, = systems(f"rail-{n}", 7, "PARDISO-8")
+    k, b, c = case.a, case.b, case.observer
+    with backend(k, 7, "cuDSS") as (solve, _):
+        x = solve(b)
+    np.testing.assert_allclose(k @ np.ones(n), 3484.8 * b.sum(axis=1), atol=1e-16)
+    for u in (case.reference, x):
+        r = np.linalg.norm(k @ u - b, axis=0) / np.linalg.norm(b, axis=0)
+        assert r.max() <= 1e-8
+        assert np.max(abs(3484.8 * u.sum(axis=1) - 1)) <= 1e-7
+    assert np.linalg.norm(c @ (x - case.reference)) <= 1e-7 * np.linalg.norm(c @ case.reference)
+~~~
+
+~~~python
+# D04
+from research.sparse_solvers.gyro import sweep
+from research.sparse_solvers.industrial_data import suite
+
+hz = sorted(set(range(2250, 2551, 5)) | {2384, 2398.8})
+rows = list(sweep(suite("gyro"), ("cuDSS",), hz=hz))
+assert len(rows) == 2 * len(hz)
+assert all(r["passed"] and r["info"] == 0 and r["output_error"] <= 1e-6 for r in rows)
+for r in rows:
+    print(r["method"], r["hz"], r["det1pUX_amplitude"], r["det1pUX_deg"])
+~~~
+
+## 05　验收与记录
+
+- 默认使用 FP64。`passed` 仅表示各列真残差 $\|b-Ax\|_2/\|b\|_2$ 都达到相应容差，通常为 $10^{-8}$。另查对角缩放残差、能量误差、解误差和输出误差。制造解相对误差超过 $10^{-3}$ 时标记复查，工程阈值按目标量另定。PARDISO 同源对照不能证明独立精度。
+- 计时包含准备、分解或预条件、求解与主机传输。第 0 轮只预热。完整静态计划应有 78 组配置、302 条含预热记录和 224 条正式记录。用算例、右端列数、参考方法、解法、容差、迭代上限和轮次查重与查缺。保留限步失败，单轮测量只做诊断，不做稳定排名。
+- 每次工业命令的输出放在 `research/sparse_solvers/results/runs/` 下的独立目录。`run.json` 记录参数、版本与线程环境，完成时才写 `finished`。缺结束标记的批次单列。静态表为 `static.csv`，复频响为 `gyro.csv`，机床另有 `max_stand.csv` 和 `max_stand_reference.csv`。使用相同数值矩阵才可直接复用因子。
+- 记录硬件、驱动、运行库、可用内存与散热状态。输入和输出均由 Git 忽略，公开复现依靠下载清单及上述方案。

@@ -61,13 +61,7 @@ python -m research.sparse_solvers.penalty CPU-CG CPU-J GPU-J PARDISO-8 cuDSS
 
 ## 公开工业模型
 
-[输入清单与 SHA-256](industrial_data.py)和[机床数据清单](max_stand.py)只在显式请求时下载。执行前查看出处、许可和数据量。模型与 CSV 均在忽略目录 `results/` 下，允许复用已有文件。工业模型包含简化几何和公开离散系统，未提供独立测量时，交叉核验的范围限于给定方程的数值解。
-
-~~~bash
-python -m research.sparse_solvers.industrial nasa4704 gyro --download
-python -m research.sparse_solvers.industrial nasa4704 gyro --methods CPU-J SuperLU --maxiter 2000
-python -m research.sparse_solvers.gyro --methods SuperLU
-~~~
+[工业算例下载与测试方案](../benchmarks/industrial/README.md)包含缓存位置、下载命令、静态分组和频响、传热验收步骤。只在显式请求时下载。[矩阵清单](industrial_data.py)与[机床清单](max_stand.py)按 SHA-256 校验。每次运行写入 `results/runs/` 下的独立目录。工业模型包含简化几何和公开离散系统，未提供独立测量时，交叉核验限于给定方程的数值解。
 
 | 输入名 | 来源与计算边界 | 右端或输出 |
 |---|---|---|
@@ -81,17 +75,7 @@ python -m research.sparse_solvers.gyro --methods SuperLU
 
 [静态试验](industrial.py)为最后两行设 $x_* \sim \mathcal N(0,I)$，随机种子 42，令 $b=A x_*$。这可以识别低刚度方向的误差，不能预测实际载荷下的位移。含载荷的系统默认使用 SuperLU 对称排序、零主元阈值的独立参考，仅适用于这里核实的正定基准。大型系统建议显式用 `--reference PARDISO-8`，并用第二种后端交叉验证。被测方法与参考方法相同得到的解差不能作为独立证据。
 
-除了原始相对残差，还记录 $D=\mathrm{diag}(A)$ 对应的 $\|D^{-1/2}r\|_2/\|D^{-1/2}b\|_2$ 和输出相对差 $\|C(x-x_*)\|_2/\|Cx_*\|_2$。多列分别取最差值，不能用残差达标替代输出验收。以下命令需要可选依赖。每个静态 CSV 由算例、列数、步数和容差命名，相同设置再次运行会更新该表。大曲轴原文件约 530 MB，直接分解前需单独检查内存。
-
-~~~bash
-python -m research.sparse_solvers.industrial ct20stif pwtk bmw7st_1 crankseg_1 --download
-python -m research.sparse_solvers.industrial ct20stif pwtk bmw7st_1 crankseg_1 --methods Torch-J-8 GPU-J GPU-Graph PARDISO-8 cuDSS --maxiter 2000
-python -m research.sparse_solvers.industrial max BenElechi1 rail-79841 --download
-python -m research.sparse_solvers.industrial BenElechi1 --reference PARDISO-8 --methods PARDISO-8 cuDSS --width 8 --maxiter 2000
-python -m research.sparse_solvers.industrial rail-79841 --methods GPU-J CPU-AMG PARDISO-8 cuDSS --maxiter 5000
-python -m research.sparse_solvers.max_stand --methods PARDISO-8 cuDSS --steps 360
-python -m research.sparse_solvers.gyro --methods SuperLU PARDISO-8 cuDSS
-~~~
+除了原始相对残差，还记录 $D=\mathrm{diag}(A)$ 对应的 $\|D^{-1/2}r\|_2/\|D^{-1/2}b\|_2$ 和输出相对差 $\|C(x-x_*)\|_2/\|Cx_*\|_2$。多列分别取最差值，不能用残差达标替代输出验收。大曲轴原文件约 530 MB，直接分解前需单独检查内存。
 
 [机床首小时](max_stand.py)按原始静止工况以 10 s 步进，各部件内部后向 Euler，部件间按上一步的温升差显式换热。每个部件独立保留一个分解或预条件器。`max_stand.csv` 的总耗时包括耦合反馈、载荷更新、求解、端口读出和真残差复核。`max_stand_reference.csv` 记录 SuperLU 的步末温升与该步施加的通量，首小时后的进给和摩擦热未建模。
 

@@ -7,8 +7,8 @@ from scipy import sparse
 from scipy.sparse.linalg import splu
 
 from nhp.tools.Results import write_csv
-from research.sparse_solvers.industrial_data import FOLDER, RAIL, SUITE, rail, source, suite
-from research.sparse_solvers.run import bench
+from research.sparse_solvers.industrial_data import RAIL, SUITE, rail, source, suite
+from research.sparse_solvers.run import bench, record
 from research.sparse_solvers.solvers import backend
 from research.sparse_solvers.systems import System
 
@@ -61,53 +61,88 @@ def problem(name, matrix, load=None, sensor=None, *, width=1, reference="SuperLU
     return System(name, a, b, np.asfortranarray(ref), observer=sensor)
 
 
-def systems(key, width, reference):
-    options = dict(width=width, reference=reference)
+def inputs(key):
+    """Read one model without factorization. 可单独检查网格与载荷。"""
     if key == "max":
         from research.sparse_solvers import max_stand
 
-        for args in max_stand.systems():
-            yield problem(*args, **options)
+        yield from max_stand.systems()
     elif key.startswith("rail-"):
-        yield problem(key, *rail(int(key[5:])), **options)
+        yield key, *rail(int(key[5:]))
     else:
         data = suite(key)
         if key == "gyro":
             aux = data["aux"]
-            yield problem(key, data["A"], aux["B"], aux["C"], **options)
+            yield key, data["A"], aux["B"], aux["C"]
         else:
-            yield problem(key, data["A"], data.get("b"), **options)
+            yield key, data["A"], data.get("b"), None
+
+
+def systems(key, width, reference):
+    for args in inputs(key):
+        yield problem(*args, width=width, reference=reference)
+
+
+def measurements(
+    cases, methods, *, width=1, reference="SuperLU", repeat=3, maxiter=1500, rtol=1e-8
+):
+    for key in cases:
+        for system in systems(key, width, reference):
+            for row in bench(system, methods, repeat, maxiter, rtol):
+                row["reference"] = "manufactured" if key in NO_LOAD else reference
+                yield row
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("cases", choices=CASES, nargs="+")
+    parser.add_argument("cases", choices=[*CASES, "all"], nargs="+")
     parser.add_argument("--methods", nargs="+", default=["CPU-J"])
     parser.add_argument("--reference", choices=["SuperLU", "PARDISO-8", "cuDSS"], default="SuperLU")
     parser.add_argument("--width", type=int, default=1)
     parser.add_argument("--repeat", type=int, default=3)
     parser.add_argument("--maxiter", type=int, default=1500)
     parser.add_argument("--rtol", type=float, default=1e-8)
-    parser.add_argument("--download", action="store_true", help="Fetch inputs only, then exit")
+    action = parser.add_mutually_exclusive_group()
+    action.add_argument("--download", action="store_true", help="Fetch and verify inputs only")
+    action.add_argument("--verify", action="store_true", help="Read and check local inputs offline")
     args = parser.parse_args()
+    if "all" in args.cases:
+        if len(args.cases) != 1 or not (args.download or args.verify):
+            parser.error("Use all only with --download or --verify")
+        args.cases = CASES
+    if args.verify:
+        for key in args.cases:
+            for name, a, b, c in inputs(key):
+                n = a.shape[0]
+                if (
+                    a.shape != (n, n)
+                    or (name in NO_LOAD) != (b is None)
+                    or (b is not None and b.shape[0] != n)
+                    or (c is not None and c.shape[1] != n)
+                ):
+                    raise ValueError(f"Inconsistent dimensions or missing load: {name}")
+                rhs = "manufactured" if b is None else str(b.shape)
+                print(f"{name}: n={n} nnz={a.nnz} RHS={rhs}")
+        return
     if args.maxiter < 1 or not 0 < args.rtol < 1:
         parser.error("Use a positive iteration limit and 0 < rtol < 1")
-    for key in args.cases:
-        if args.download:
+    options = vars(args)
+    options.pop("verify")
+    if options.pop("download"):
+        for key in args.cases:
             if key == "max":
                 from research.sparse_solvers import max_stand
 
                 max_stand.download()
             else:
                 source(key.replace("rail-", "fenics_rail_"), download=True)
-            continue
-        for system in systems(key, args.width, args.reference):
-            rows = []
-            tag = f"{system.name}-x{args.width}-{args.maxiter}-{args.rtol:g}"
-            for row in bench(system, args.methods, args.repeat, args.maxiter, args.rtol):
-                row["reference"] = "manufactured" if key in NO_LOAD else args.reference
-                rows.append(row)
-                write_csv(FOLDER / f"{tag}.csv", rows)
+            print(f"SHA-256 OK: {key}")
+        return
+    with record("industrial", options) as output:
+        rows = []
+        for row in measurements(**options):
+            rows.append(row)
+            write_csv(output / "static.csv", rows)
 
 
 if __name__ == "__main__":

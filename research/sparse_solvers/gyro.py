@@ -6,7 +6,6 @@ The ANSYS benchmark models structural forcing only. With exp(iωt),
 """
 
 import argparse
-from pathlib import Path
 from time import perf_counter
 
 import numpy as np
@@ -14,6 +13,7 @@ from numpy.linalg import norm
 from scipy.sparse import linalg
 
 from nhp.tools.Results import write_csv
+from research.sparse_solvers.run import record
 from research.sparse_solvers.solvers import backend
 
 HZ = (1800, 2300, 2384, 2398.8, 2600)
@@ -151,12 +151,14 @@ def main():
 
     from research.sparse_solvers.industrial_data import suite
 
-    problem = suite("gyro")
+    with record("gyro", vars(args)) as output:
+        benchmark(suite("gyro"), output, **vars(args))
+
+
+def benchmark(problem, output, methods, hz=HZ, repeat=3, rtol=1e-8, maxiter=60):
     rows = []
-    for trial in range(args.repeat + 1):
-        for row in sweep(
-            problem, args.methods, args.hz, trial=trial, maxiter=args.maxiter, rtol=args.rtol
-        ):
+    for trial in range(repeat + 1):
+        for row in sweep(problem, methods, hz, trial=trial, maxiter=maxiter, rtol=rtol):
             rows.append(row)
             print(
                 f"{trial} {row['method']:<17} {row['hz']:7.1f} Hz {row['total_ms']:9.2f} ms "
@@ -164,7 +166,7 @@ def main():
                 f"{'OK' if row['passed'] else 'MISS'}",
                 flush=True,
             )
-        write_csv(Path(__file__).parent / "results" / "gyro.csv", rows)
+        write_csv(output / "gyro.csv", rows)
 
 
 if __name__ == "__main__":
