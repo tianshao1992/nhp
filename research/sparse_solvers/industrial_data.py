@@ -43,10 +43,10 @@ DIGEST = {
 }
 
 
-def _verify(path, key):
+def verify_file(path, sha256):
     with path.open("rb") as file:
-        if hashlib.file_digest(file, "sha256").hexdigest() != DIGEST[key]:
-            raise ValueError(f"SHA-256 mismatch for {key}")
+        if hashlib.file_digest(file, "sha256").hexdigest() != sha256:
+            raise ValueError(f"SHA-256 mismatch for {path.name}")
 
 
 def source(key, *, download=False):
@@ -60,6 +60,10 @@ def source(key, *, download=False):
     else:
         name = f"{key}.zip"
         url = f"https://zenodo.org/api/records/5113560/files/{name}/content"
+    return verified_input(name, url, DIGEST[key], download=download)
+
+
+def verified_input(name, url, sha256, *, download=False):
     path = FOLDER / name
     if download and not path.exists():
         FOLDER.mkdir(parents=True, exist_ok=True)
@@ -68,12 +72,12 @@ def source(key, *, download=False):
         try:
             with urlopen(url, timeout=180) as response, tmp.open("wb") as file:
                 copyfileobj(response, file)
-            _verify(tmp, key)
+            verify_file(tmp, sha256)
             tmp.replace(path)
         finally:
             tmp.unlink(missing_ok=True)
     else:
-        _verify(path, key)
+        verify_file(path, sha256)
     return path
 
 
