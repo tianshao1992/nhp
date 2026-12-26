@@ -23,23 +23,27 @@ def _host(a):
     return a if isinstance(a, np.ndarray) else a.get()
 
 
-def _directions(solver, p):
-    """Normalize P in the A inner product, removing only dependent directions."""
-    q = solver.a @ p
-    # Only the small energy Gram matrix moves to the CPU for rank detection.
-    h = _host(p.T @ q)
+def _energy_basis(h):
+    """Return C with Cᵀ H C = I on the independent energy directions."""
     d = h.diagonal()
     if not np.isfinite(h).all() or (d < 0).any():
-        raise ArithmeticError("Block PCG breakdown: check positive definiteness")
+        raise ArithmeticError("Energy Gram breakdown: check positive definiteness")
     scale = np.sqrt(np.where(d > 0, d, 1.0))
     h = h / scale[:, None] / scale
     w, v = np.linalg.eigh((h + h.T) * 0.5)
     cutoff = 1e-12 * w[-1]
     if w[-1] <= 0 or w[0] < -cutoff:
-        raise ArithmeticError("Block PCG breakdown: check matrix and preconditioner")
+        raise ArithmeticError("Energy Gram breakdown: check matrix and directions")
     # 截断的是本步搜索方向，所有原始载荷仍各自保留残差。
     keep = w > cutoff
-    c = solver.xp.asarray(v[:, keep] / np.sqrt(w[keep]) / scale[:, None])
+    return v[:, keep] / np.sqrt(w[keep]) / scale[:, None]
+
+
+def _directions(solver, p):
+    """Normalize P in the A inner product, removing only dependent directions."""
+    q = solver.a @ p
+    # Only the small energy Gram matrix moves to the CPU for rank detection.
+    c = solver.xp.asarray(_energy_basis(_host(p.T @ q)))
     return p @ c, q @ c
 
 

@@ -321,6 +321,35 @@ $$
 
 每次准备退出都用原始矩阵重算 $r=b-Ax$，同时检查 $\|r\|/\|b\|$ 和 $\|D^{-1/2}r\|/\|D^{-1/2}b\|$，其中 $D=\mathrm{diag}(A)$。若递推值过早达标则从真实残差重启，`out.restarts` 记录次数。达到上限时须检查 `out.converged`。当 $e_i=(v_i^Tr)/\lambda_i$ 且 $\lambda_i$ 极小时，两项残差都可能掩盖显著位移误差。另核验传感器、接触相对位移和反力。
 
+### 同位静柔度的二次余项 / Static compliance bounds
+
+当测点与载荷同位且同向，目标是 $H=F^T A^{-1}F$。设 $A$ 为实对称正定矩阵，$X$ 是少数几列近似位移。只看 $X^T R$ 可能漏掉弱模态，尤其是从零开始的 Galerkin 迭代。用补偿残差 $R=F-AX$ 可以得到
+
+$$
+H_0=F^T X+X^T R,\qquad H-H_0=R^T A^{-1}R.
+$$
+
+给定试探方向 $Z$，在其张成的空间中近似解 $AY=R$。先对 $Z^TAZ$ 按对角缩放，再截去不超过最大特征值 $10^{-12}$ 倍的方向。用实际算出的 $Y$ 重新计算 $S=R-AY$，即使投影不精确，仍有
+
+$$
+Y\approx Z(Z^TAZ)^\dagger Z^T R,\qquad
+L=H_0+Y^TR+S^TY,\qquad H-L=S^T A^{-1}S.
+$$
+
+若有独立依据保证 $A\succeq\alpha I$ 且 $\alpha>0$，则 $L\preceq H\preceq L+S^TS/\alpha$。最小 Ritz 值通常高估最小特征值，不能直接代入。未提供下界时 `upper` 返回 `None`。
+
+```python
+from nhp.fem import compliance_bounds
+
+# A is a symmetric SPD CSR matrix. F and X have matching columns.
+check = compliance_bounds(A, F, X, directions=B)
+print(check.stationary, check.gain, check.rank, check.lower)
+```
+
+`directions` 接受实向量、窄矩阵或接收二维主机残差并返回试探方向的函数。可传入已知的软模态，或用已有 V 循环生成方向。预条件器本身未必给出下界。函数逐列用补偿求和复核，适合抽查关键端口，调用成本需单独计时。它不改变位移和求解器停止条件。
+
+当 $(H_0)_{jj}>0$ 且 $L_{jj}>(H_0)_{jj}$，比值 $(L_{jj}-(H_0)_{jj})/L_{jj}$ 是 $H_0$ 第 $j$ 个自柔度相对误差的下界。超过目标可以预警，小值不能证明合格。此结论针对 $H_0$，原始 $F^T X$ 还含一阶误差。矩阵不等式只约束实载荷组合的二次型，不逐项约束交叉柔度。界在精确算术下成立，浮点计算没有严格区间保证。调用方须确认正定性与谱下界。输入必须严格对称，若对组装结果作了对称化，参考解也须基于同一改造矩阵。复动刚度和未约束的自由体不适用。见[弱模态反例](../tests/test_compliance.py)。
+
 ### 大刚度下的平衡复核 / Cancellation in the equilibrium check
 
 当多个大内力抵消时，即使已经从原矩阵重算，普通浮点乘加也可能给出零残差。令 $\epsilon$ 为双精度机器精度，$D=\mathrm{diag}(A)$。`PCG`、`block_pcg` 和 `SchurPCG` 在主机验收时逐列检查

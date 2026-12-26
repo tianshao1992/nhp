@@ -6,6 +6,7 @@ from .abaqus import read_abaqus
 from .ansys import read_ansys
 from .assembly import assemble_h8, assemble_t4
 from .block import BlockPCGResult, block_pcg
+from .compliance import ComplianceBounds, compliance_bounds
 from .contact_harmonics import ContactHarmonics, ContactResult
 from .layers import solve_layers
 from .matrices import FEMatrices
@@ -19,6 +20,7 @@ from .shifted import ShiftedKrylov, ShiftedResult
 
 __all__ = [
     "BlockPCGResult",
+    "ComplianceBounds",
     "ContactHarmonics",
     "ContactResult",
     "FEMatrices",
@@ -35,6 +37,7 @@ __all__ = [
     "assemble_t4",
     "block_pcg",
     "box_solve",
+    "compliance_bounds",
     "craig_bampton",
     "layer_partition",
     "pardiso64",
