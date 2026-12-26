@@ -143,6 +143,21 @@ python -m research.sparse_solvers.contact_prediction --orders 3 7 23 --frequenci
 
 无新增外载时，冻结预报的新增位移为 $-G_h F_h$。力谱大并不保证位移大，接触切线反馈还会改变原有阶次。单看能量残差无法判断截断误差。对开离和全粘要用耗散绝对差，避免除以近零值。若想用预报作初值，应把一次预报的代价也计入，并用 `start_distance` 核对分支。
 
+### 耗散变化来自哪一阶？
+
+用 `nhp.analysis.harmonic_work(out.displacement, out.reaction)` 分解一周期的有符号功，两个输入都采用 $a-ib$ 约定，形状为 $(H+1,p)$ 或单个方向的 $(H+1,)$。每个方向 $j$、每阶 $h$ 的功为 $\pi h\,\mathrm{Im}(\overline{d_{hj}}F_{hj})$。这里用平衡方程左侧的恢复力，除以周期才是平均功率。单阶贡献可以为负。
+
+若刚度与质量为实对称矩阵，本算例只有基频外载，逐阶验算
+
+$$
+W_{t,h}+W_{n,h}+\pi h^2\omega\,\mathrm{Re}(x_h^* C x_h)
+=\delta_{h1}W_\mathrm{in}.
+$$
+
+两种阶次实验都检查 `harmonic_defect`，即各阶功失配绝对值的最大值除以基频输入功绝对值，输入功为零时只看绝对值。它与全周期的 `work_defect` 同时要求不超过 $10^{-8}$。逐阶验收可发现不同频率的误差相互抵消，仍须检查力平衡。
+
+在 `predictions.csv` 中，`solved_retained_work - low_loss` 是加阶后原有各阶的切向功变化，`solved_added_work` 是新增各阶的切向功。两项相加等于总耗散变化。用 `solved_first_work` 单独查看基频。新增频带没有外力，切向功、`solved_added_normal` 和 `solved_added_damping` 之和应接近零。非线性接触可以在谐波之间传递能量，不能把每项的绝对值当成耗散相加。
+
 ## 接触扫频时，哪些结果可以复用？
 
 [接触基准](contact_harmonics.py)独立控制两种复用。第一种针对固定的线性结构和端口方向，跨工况保留同一数值频率 $\nu=h\omega$ 的响应列。第二种仅在一次端口 Levenberg–Marquardt 校正内生效。残差与切线连续请求完全相同的谐波系数时，`reuse_state=True` 允许复用最近一次力投影和微分图。它要求力律在该次求解中确定且参数固定，默认关闭。系数变化、下一次求解或全阶验收都要重新计算。复用不会将相近频率或接触状态合并。

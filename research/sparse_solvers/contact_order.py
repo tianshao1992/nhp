@@ -7,7 +7,7 @@ from math import pi
 import numpy as np
 
 from nhp import HBConfig
-from nhp.analysis import contact_cycle
+from nhp.analysis import contact_cycle, harmonic_work
 from nhp.fem import ContactHarmonics
 from nhp.forces import Friction
 from nhp.local import SolverError
@@ -29,12 +29,31 @@ def _distance(d, ref):
     return rms(_pad(d, len(ref)) - ref) / (rms(ref) or 1.0)
 
 
-def _work(fe, loads, omega, amplitude, x, cycle):
+def _work(fe, loads, omega, amplitude, out, cycle, *, split=None):
+    """The chain is driven only at h=1. Check energy exchange before summing."""
+    x = out.x
     drive = pi * np.vdot(loads @ amplitude, 1j * x[1]).real
     rate = 1j * np.arange(len(x))[:, None] * x
-    damping = pi * omega * np.vdot(rate, (fe.C @ rate.T).T).real
-    defect = abs(drive - damping - cycle.loss - cycle.normal_work)
-    return drive, damping, defect / (abs(drive) or 1.0)
+    damping = pi * omega * np.einsum("hi,ih->h", rate.conj(), fe.C @ rate.T).real
+    work = harmonic_work(out.displacement, out.reaction)
+    balance = damping + work.sum(axis=1)
+    balance[1] -= drive
+    scale = abs(drive) or 1.0
+    metrics = dict(
+        drive=drive,
+        damping=damping.sum(),
+        work_defect=abs(drive - damping.sum() - cycle.loss - cycle.normal_work) / scale,
+        harmonic_defect=np.max(abs(balance)) / scale,
+    )
+    if split is not None:
+        metrics.update(
+            first_work=work[1, 0],
+            retained_work=work[:split, 0].sum(),
+            added_work=work[split:, 0].sum(),
+            added_normal=work[split:, 1].sum(),
+            added_damping=damping[split:].sum(),
+        )
+    return metrics
 
 
 def study(
@@ -84,16 +103,20 @@ def study(
                     row["error"] = str(exc)
                 else:
                     cycle = contact_cycle(law, out.displacement)
-                    drive, damping, defect = _work(fe, loads, omega, b[1], out.x, cycle)
+                    energy = _work(fe, loads, omega, b[1], out, cycle)
+                    checks = [
+                        out.residual,
+                        out.mismatch,
+                        energy["work_defect"],
+                        energy["harmonic_defect"],
+                    ]
                     row.update(
                         port=out.displacement,
                         **asdict(cycle),
                         residual=out.residual,
                         mismatch=out.mismatch,
-                        drive=drive,
-                        damping=damping,
-                        work_defect=defect,
-                        equations_ok=bool(np.max([out.residual, out.mismatch, defect]) <= 1e-8),
+                        **energy,
+                        equations_ok=bool(np.max(checks) <= 1e-8),
                     )
                     if row["equations_ok"]:
                         d = out.displacement

@@ -3,17 +3,18 @@
 import unittest
 from dataclasses import astuple
 from math import acos, pi, sqrt
+from types import SimpleNamespace
 from unittest.mock import patch
 
 import numpy as np
 from numpy.testing import assert_allclose
 from scipy.integrate import quad
 
-from nhp.analysis import contact_cycle
+from nhp.analysis import contact_cycle, harmonic_work
 from nhp.fem import ContactHarmonics
 from nhp.forces import Friction
 from research.sparse_solvers.contact_harmonics import chain
-from research.sparse_solvers.contact_order import study
+from research.sparse_solvers.contact_order import _work, study
 
 
 def law(n0):
@@ -21,6 +22,29 @@ def law(n0):
 
 
 class ContactCycleTests(unittest.TestCase):
+    def test_work_by_harmonic_sign_order_and_phase(self):
+        d = np.array([1.0, 1.0, -2j])
+        f = np.array([7.0, 1j, -0.25])
+        # cos θ against −sin θ and 2 sin 2θ against −cos 2θ / 4.
+        expected = np.array([0.0, pi, -pi])
+        assert_allclose(harmonic_work(d, f), expected)
+        phase = np.exp(0.94j * np.arange(3))
+        values = harmonic_work(np.c_[d, d * phase], np.c_[f, f * phase])
+        assert_allclose(values, np.c_[expected, expected], atol=1e-14)
+        for bad in ([], [1j, 2, 3], f[:2], f[:, None], f * np.nan):
+            with self.assertRaises(ValueError):
+                harmonic_work(d, bad)
+
+    def test_opposite_work_errors_can_cancel_in_the_cycle_total(self):
+        # Deliberately unbalanced pair. The two individual work errors sum to zero.
+        d = np.array([[0.0], [1.0], [-2j]])
+        out = SimpleNamespace(x=d, displacement=d, reaction=np.array([[0.0], [1j], [-0.25]]))
+        fe = SimpleNamespace(C=np.zeros((1, 1)))
+        cycle = SimpleNamespace(loss=0, normal_work=0)
+        metrics = _work(fe, np.eye(1), 1, np.ones(1), out, cycle)
+        self.assertEqual(metrics["work_defect"], 0)
+        self.assertAlmostEqual(metrics["harmonic_defect"], pi)
+
     def test_high_order_slip_transition_needs_no_additional_factorization(self):
         from nhp import HBConfig
 

@@ -75,6 +75,19 @@ class PortPredictionTests(unittest.TestCase):
         self.assertLess(row["start_distance"], 1e-10)
         self.assertEqual(row["solved_factors"] + row["warm_factors"], 0)
 
+    def test_new_harmonics_return_work_while_total_friction_loss_grows(self):
+        (row,) = study(nodes=4, orders=[3, 7], frequencies=[0.7], preloads=[0.5])
+        self.assertTrue(row["solved_ok"])
+        self.assertLess(row["solved_harmonic_defect"], 1e-12)
+        self.assertGreater(row["solved_loss"], row["low_loss"])
+        self.assertLess(row["solved_added_work"], 0)
+        self.assertAlmostEqual(
+            row["solved_retained_work"] + row["solved_added_work"], row["solved_loss"]
+        )
+        self.assertAlmostEqual(
+            row["solved_added_work"] + row["solved_added_normal"] + row["solved_added_damping"], 0
+        )
+
     def test_singular_tangent_retains_frozen_step_and_reports_low_defect(self):
         G = np.array([[[-1 / 3]], [[0.0]]])
         cfg = HBConfig(1, 16, "ad")

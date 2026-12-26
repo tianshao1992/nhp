@@ -42,7 +42,7 @@ def _correct(row, label, solver, fe, loads, omega, b, law, cfg, initial):
             omega, b, law, cfg, initial=initial, reuse_state=True, timing_hook=timings
         )
         cycle = contact_cycle(law, out.displacement)
-        _, _, defect = _work(fe, loads, omega, b[1], out.x, cycle)
+        energy = _work(fe, loads, omega, b[1], out, cycle, split=row["order"] + 1)
     except _FAILURES as exc:
         row[label + "_error"] = str(exc)
         return None
@@ -52,9 +52,10 @@ def _correct(row, label, solver, fe, loads, omega, b, law, cfg, initial):
     row[label + "_tangents"] = stages.get("port.tangent", (0,))[0]
     row[label + "_residual"] = out.residual
     row[label + "_mismatch"] = out.mismatch
-    row[label + "_work_defect"] = defect
+    row.update({label + "_" + name: value for name, value in energy.items()})
     _observables(row, label, cycle)
-    if not np.max([out.residual, out.mismatch, defect]) <= 1e-8:
+    checks = [out.residual, out.mismatch, energy["work_defect"], energy["harmonic_defect"]]
+    if not np.max(checks) <= 1e-8:
         row[label + "_error"] = "Balance, port mismatch or cycle work exceeds tolerance"
         return None
     row[label + "_ok"] = True

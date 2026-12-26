@@ -24,6 +24,27 @@ class ContactCycle:
     shear_tail_rms: float
 
 
+def harmonic_work(displacement, force):
+    """Signed work per harmonic and coordinate over one fundamental period.
+
+    Coefficients use a − i b with shape (H+1,) or (H+1, n). The DC row is real.
+    W[h,j] = πh Im(conj(d[h,j]) F[h,j]). 单阶可为负，求和后才是周期净功。
+    """
+    d, f = np.asarray(displacement), np.asarray(force)
+    if (
+        d.ndim not in (1, 2)
+        or not d.size
+        or d.shape != f.shape
+        or any(
+            z.dtype.kind not in "fiuc" or not np.isfinite(z).all() or z[0].imag.any()
+            for z in (d, f)
+        )
+    ):
+        raise ValueError("Expected matching finite Fourier coefficients with real DC")
+    h = np.arange(len(d)) if d.ndim == 1 else np.arange(len(d))[:, None]
+    return pi * h * (d.astype(complex, copy=False).conj() * f).imag
+
+
 def _turns(pairs):
     # d(a cos hθ + b sin hθ)/dθ = h(b cos hθ − a sin hθ).
     h = np.arange(len(pairs))
@@ -74,11 +95,7 @@ def contact_cycle(law, displacement):
     cycle = prepare(law, pairs, samples=None)
     traction = cycle.force.copy()
     traction[0, 0, 1] += max(cycle.parameter_values[2], 0.0)
-    # Work with respect to displacement over one revolution, not power.
-    h = np.arange(len(d))
-    work = pi * np.sum(
-        h[:, None] * (d.conj() * (traction[:, 0] - 1j * traction[:, 1])).imag, axis=0
-    )
+    work = harmonic_work(d, traction[:, 0] - 1j * traction[:, 1]).sum(axis=0)
 
     # Slip traction follows ±μN. Only the two displacement series need stationary phases.
     stationary = [_turns(pairs[:, :, axis]) for axis in range(2)]
