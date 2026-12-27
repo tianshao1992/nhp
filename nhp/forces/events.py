@@ -6,10 +6,45 @@ import numpy as np
 from scipy.optimize import brentq
 
 
+def _bounded_cuts(pairs, orders):
+    """Bracket simple zeros with a curvature bound. Return None on uncertainty.
+
+    On a cell of length d, |g−linear| ≤ M d²/8 and the derivative differs
+    from the secant by at most M d/2, with M ≥ max |g''|. FFT values are
+    only used to locate brackets. Brent still solves the original series.
+    """
+    a, b = pairs[1:].T
+    amplitude = np.hypot(a, b)
+    scale = abs(pairs[0, 0]) + amplitude.sum()
+    curvature = (orders**2) @ amplitude
+    if not (np.finfo(float).tiny < scale < np.inf and 0 < curvature < np.inf):
+        return None
+    margin = 32 * len(pairs) * math.ulp(scale)
+    coeff = np.r_[pairs[0, 0], 0.5 * (a - 1j * b)]
+    n = 1 << (4 * len(orders) - 1).bit_length()
+    for _ in range(7):
+        step = math.tau / n
+        values = np.fft.irfft(coeff, n, norm="forward")
+        if not np.all(abs(values) > margin):
+            # 端点近零、擦边和重根仍走驻点法。Do not classify a rounded zero.
+            return None
+        right = np.roll(values, -1)
+        change = np.signbit(values) != np.signbit(right)
+        bend = curvature * step**2
+        definite = ~change & (np.minimum(abs(values), abs(right)) > margin + bend / 8)
+        monotone = abs(values - right) > 2 * margin + bend / 2
+        if np.all(definite | monotone):
+            # Only retain endpoints of sign-changing cells and the periodic cut.
+            i = np.flatnonzero(change)
+            return np.unique(np.r_[0, i, i + 1, n]) * step
+        n *= 2
+    return None
+
+
 def find_crossings(pairs, *, slip_rate=False):
     """Return phase cuts, crossing flags, and positive-window flags.
 
-    先用 g′(θ) = 0 的候选相位划分区间，再用 Brent 法求异号区间内的 g(θ) = 0。
+    高阶先用曲率界检查区间，不确定时保留驻点法。异号区间内用 Brent 法求根。
     Candidate stationary phases of g bracket sign changes of g(θ) = 0.
     A fixed cut can subdivide an interval without changing its contact state.
     """
@@ -25,17 +60,19 @@ def find_crossings(pairs, *, slip_rate=False):
     derivative = 0.5j * orders * (a - 1j * b)
     if not np.any(derivative):
         return np.array([0.0, math.tau]), np.array([False, False]), np.array([pairs[0, 0] > 0])
-    scale = np.max(np.abs(derivative))
-    last = np.flatnonzero(np.abs(derivative) > 4 * np.finfo(float).eps * scale)[-1]
-    derivative = derivative[: last + 1]
-    polynomial = np.r_[derivative[::-1], 0, derivative.conj()] / scale
-    # 令 z = exp(iθ)，将 g′(θ) 写成多项式。重根可能数值偏离单位圆，仍保留其相角。
-    # Convert g′(θ) to a polynomial in z = exp(iθ) and keep root angles as cuts.
-    # A repeated unit root can drift radially. Extra cuts preserve the integral.
-    angles = np.angle(np.roots(polynomial)) % math.tau
-    angles = np.sort(np.r_[0.0, angles[angles < math.tau]])
-    angles = angles[np.r_[True, np.diff(angles) > 1e-12]]
-    cuts = np.r_[angles, math.tau]
+    cuts = _bounded_cuts(pairs, orders) if len(orders) >= 64 and pairs.dtype == np.float64 else None
+    if cuts is None:
+        scale = np.max(np.abs(derivative))
+        last = np.flatnonzero(np.abs(derivative) > 4 * np.finfo(float).eps * scale)[-1]
+        derivative = derivative[: last + 1]
+        polynomial = np.r_[derivative[::-1], 0, derivative.conj()] / scale
+        # 令 z = exp(iθ)，将 g′(θ) 写成多项式。重根可能数值偏离单位圆，仍保留其相角。
+        # Convert g′(θ) to a polynomial in z = exp(iθ) and keep root angles as cuts.
+        # A repeated unit root can drift radially. Extra cuts preserve the integral.
+        angles = np.angle(np.roots(polynomial)) % math.tau
+        angles = np.sort(np.r_[0.0, angles[angles < math.tau]])
+        angles = angles[np.r_[True, np.diff(angles) > 1e-12]]
+        cuts = np.r_[angles, math.tau]
 
     values = np.array([series_value(t) for t in cuts])
     if slip_rate:

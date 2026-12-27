@@ -49,6 +49,26 @@ def _events(cycle, u):
     return tuple(zip(cycle.modes[1:], u[cycle.n :], strict=True))
 
 
+def _audit(policy, events, expected, alternate):
+    """Both references use the same bounds. An overlap never identifies a branch."""
+    phase, duration = _timing(expected, events)
+    other_phase, other_duration = _timing(alternate, events)
+    same = phase <= policy.phase_atol and duration <= policy.duration_rtol
+    other = other_phase <= policy.phase_atol and other_duration <= policy.duration_rtol
+    if same:
+        match = "ambiguous" if other else "expected"
+    else:
+        match = "alternate" if other else "neither"
+    return dict(
+        ref_phase=phase,
+        ref_duration=duration,
+        other_phase=other_phase,
+        other_duration=other_duration,
+        branch_match=match,
+        verified=match == "expected",
+    )
+
+
 def study(orders, targets, *, confirmations=2):
     """Retain an independent event sequence and use zero padding after the first HB solve."""
     policy = AdaptiveContact(orders, confirmations=confirmations)
@@ -86,28 +106,21 @@ def study(orders, targets, *, confirmations=2):
             elapsed = perf_counter() - start
             for step in run.history:
                 events = tuple(zip(step.modes, step.starts, strict=True))
-                phase, duration = _timing(schedules[index], events)
-                other, _ = _timing(schedules[1 - index], events)
-                # External audit only. Never use the reference times to stop refinement.
-                verified = (
-                    phase < other
-                    and phase <= policy.phase_atol
-                    and duration <= policy.duration_rtol
-                )
+                # Only use reference times after stopping, never to guide the HB correction.
+                audit = _audit(policy, events, schedules[index], schedules[1 - index])
                 cc = step.cycle
                 yield dict(
                     k=k,
                     ref_radius=ref["radius"],
                     ref_slip=ref["slip"],
-                    ref_phase=phase,
-                    ref_duration=duration,
-                    other_phase=other,
-                    nearer=phase < other,
-                    verified=verified,
+                    ref_modes=" ".join(cycle.modes[1:]),
+                    ref_starts=" ".join(str(float(t % tau)) for t in u[cycle.n :]),
+                    **audit,
                     solve_seconds=elapsed if step is run.history[-1] else None,
                     field_residual=run.solution.field_residual if step is run.history[-1] else None,
                     order=step.order,
                     modes=" ".join(step.modes),
+                    starts=" ".join(map(str, step.starts)),
                     phase=step.phase,
                     duration=step.duration,
                     coefficients=step.coefficients,
@@ -134,7 +147,7 @@ def main():
             rows.append(row)
             write_csv(folder / "orders.csv", rows)
             print(
-                f"k={row['k']}  H{row['order']}  {row['reason']}  slip error {row['slip_error']:.3%}  accepted={row['accepted']}  verified={row['verified']}",
+                f"k={row['k']}  H{row['order']}  {row['reason']}  slip error {row['slip_error']:.3%}  accepted={row['accepted']}  branch={row['branch_match']}",
                 flush=True,
             )
 

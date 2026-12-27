@@ -6,10 +6,11 @@ from math import tau
 import numpy as np
 from scipy.integrate import solve_ivp
 
+from nhp.analysis import AdaptiveContact
 from research.sparse_solvers.contact_branch import CASES, OMEGA, trace
 from research.sparse_solvers.contact_duration import crossings, follow, grazing
 from research.sparse_solvers.contact_harmonics import chain
-from research.sparse_solvers.contact_refinement import spectrum
+from research.sparse_solvers.contact_refinement import _audit, spectrum
 from research.sparse_solvers.contact_shooting import SIZE, _Cycle, _seed, diagnose
 
 
@@ -169,6 +170,21 @@ class ShootingTests(unittest.TestCase):
         self.assertEqual(b["stick"], 0)
         self.assertGreater(a["radius"], 1)
         self.assertLess(b["radius"], 1)
+
+    def test_branch_audit_requires_exactly_one_matching_schedule(self):
+        def events(start, width=1.0):
+            return (("open", start), ("positive", start + width))
+
+        policy = AdaptiveContact((1, 3, 5))
+        a, b = events(1.0), events(1.0008)
+        overlap = _audit(policy, events(1.00039), a, b)
+        self.assertEqual(overlap["branch_match"], "ambiguous")
+        self.assertFalse(overlap["verified"])
+        # Short slip durations can distinguish the two despite tiny phase offsets.
+        a, b = events(1.0, 0.001), events(1.0005, 0.0011)
+        self.assertTrue(_audit(policy, a, a, b)["verified"])
+        self.assertEqual(_audit(policy, a, b, a)["branch_match"], "alternate")
+        self.assertEqual(_audit(policy, events(1.0), a, b)["branch_match"], "neither")
 
     def test_duration_requires_descending_grid_and_the_five_contact_seed(self):
         with self.assertRaisesRegex(ValueError, "decreasing"):
