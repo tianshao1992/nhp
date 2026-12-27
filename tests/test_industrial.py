@@ -21,7 +21,7 @@ from research.sparse_solvers.solvers import errors
 class IndustrialTests(unittest.TestCase):
     def setUp(self):
         # Keep the mocked output root private even when a campaign sets a run directory.
-        self.enterContext(patch.dict(os.environ))
+        self.enterContext(patch.object(os, "environ", os.environ.copy()))
         os.environ.pop("NHP_RUN_PARENT", None)
 
     def test_pause_only_between_gpu_measurements_and_outside_solver(self):
