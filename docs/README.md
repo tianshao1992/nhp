@@ -88,7 +88,7 @@ for p in (points[0], points[-1]):
 16. **扫频遇到折返以后怎么办？** [相位延拓](shroud_branches.md)从一条低幅解连续穿过两处折点，寻找同频的另外两条解。
 17. **对称激振一定只产生对称响应吗？** [整环扰动分块](shroud_bloch.md)找出只看 EO4 漏掉的失稳，[不对称轨道](shroud_symmetry.md)用独立时域积分检验吸引性。两项均限于法向模型。
 18. **时间步加倍后，摩擦功为什么反而离参考值更远？** [连续时间参考](jenkins_reference.md)在相同位移下分开计算轨道演化和 Fourier 投影的误差。
-19. **脱离时摩擦半径降到零，重接触从哪个方向起滑？** [闭合弧与端点处理](jenkins_open.md)比较增压速率与切向速度，给出已知解和叶冠复算。
+19. **脱离时摩擦半径降到零，重接触从哪个方向起滑？** [闭合弧与端点处理](jenkins_open.md)比较增压速率与切向速度，再用[反向滑移的独立解](jenkins_open_tangent.md)检查切线误差。
 
 [移动端点与二阶导数](methods/07_event_derivatives.ipynb) · [七组标准对照](derivatives.md) · [高刚度残差检查](gap_1d_solver.md)
 

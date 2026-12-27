@@ -50,6 +50,7 @@ CHAPTERS.extend(
         ("shroud-symmetry", "对称性破缺与同周期多解", DOCS / "shroud_symmetry.md"),
         ("jenkins-reference", "连续滑移与投影误差", DOCS / "jenkins_reference.md"),
         ("jenkins-open", "重接触与零摩擦半径", DOCS / "jenkins_open.md"),
+        ("jenkins-open-tangent", "分离时的切线与尾项", DOCS / "jenkins_open_tangent.md"),
         ("fe-plan", "叶盘有限元扩展计划", DOCS / "fem_plan.md"),
         ("map", "架构与扩展", DOCS / "architecture.md"),
         ("papers", "Petrov 系列导读", DOCS / "petrov.md"),
