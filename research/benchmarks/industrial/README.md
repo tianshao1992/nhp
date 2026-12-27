@@ -154,7 +154,7 @@ for order, methods in [
     ], check=True)
 ~~~
 
-按 `method, trial` 分组，确认每组包含 63 个不同频点，且所有 `passed` 成立、`info` 为零、`output_error` 不超过 $10^{-6}$。单独标记残差达标而输出不合格的点。`Shifted-8` 的 `steps` 之和应等于本轮最后的 `basis_size`。对一般阻尼或变化的载荷方向请改用逐频分解。[稀疏算法复核](../../sparse_solvers/README.md)另含钢轨 V 循环、软模态与弹簧反力试验。
+按 `method, trial` 分组，确认每组包含 63 个不同频点。新版 `gyro.csv` 的 `passed` 还要求 `info` 为零，并在力残差合格后检查全场和检测向量的误差。两者共用 `--response-rtol`，默认 $10^{-7}$。旧计划只另查检测向量不超过 $10^{-6}$，比较前须按相同条件重算判定。单独标记残差达标而输出不合格的点。`Shifted-8` 或 `Static-*` 的 `steps` 之和应等于本轮最后的 `basis_size`。对一般阻尼或变化的载荷方向请改用逐频分解。[稀疏算法复核](../../sparse_solvers/README.md)另含钢轨 V 循环、软模态与弹簧反力试验。
 
 ## 05　验收与记录
 

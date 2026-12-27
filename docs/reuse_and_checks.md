@@ -248,6 +248,26 @@ for factorize in (lambda: pardiso_sequence(K, threads=1), lambda: cudss_sequence
 
 **再比较基存储。** 对角为 3、上下对角为 −1 的 50,000 阶三对角阵，$M=I$，用 NumPy 的 `default_rng(108)` 生成标准正态向量 $u$，取 $b=Ku$。零锚点固定实 SuperLU，八个移位的实部在 0.05 到 0.75 间均匀分布，虚部均为 −0.03。两种存储使用相同实回代，复数基对照由实部适配回代。基上限 24，块宽 8，容差 $10^{-8}$。两组均实际扩展到 15 维，最大相对残差 $9.06\times10^{-9}$ 以内，位移相对差低于 $1.6\times10^{-15}$。两组大基数组的精确容量从 39.2 MB 降为 19.6 MB。分解、工作区和输出另计，整个求解进程的内存不会同比减半。
 
+### 剩余力够小，检测信号也准确吗
+
+[频响基准](../research/sparse_solvers/gyro.py)在计时外用复 SuperLU 逐频分解得到 $x_*$。另算全场相对差 $e_x=\|x-x_*\|_2/\|x_*\|_2$ 和测点向量相对差 $e_y=\|Cx-Cx_*\|_2/\|Cx_*\|_2$。只有参考场和检测向量的范数都非零才使用相对差。它们不约束单独一个近零通道的相位。求解器返回正常、原方程残差达标并且两个相对差均满足 response_rtol 时，频点才通过。
+
+**独立反例。** 令 $\omega=2\pi\cdot1800$，取 $K=I_2$，$M=\operatorname{diag}(1/8,1)/\omega^2$，$B=(1,10^{-9})^T$，$C=(0,1)$。第二个振子的弹性与惯性恰好相抵，检测信号为 $10^{-9}F/(i\omega\beta)$。即使总剩余力很小，忽略微小的第二个力也会丢掉几乎整个信号。
+
+| 静刚度预条件 GMRES | 迭代 | 力残差 | 全场相对差 | 测点相对差 | 原判定 / 联合判定 |
+|---|---:|---:|---:|---:|---|
+| 力容差 $10^{-8}$ | 1 | $1.00\times10^{-9}$ | $7.74\times10^{-8}$ | 0.999916 | 通过 / 拒绝 |
+| 力容差 $10^{-12}$ | 2 | $1.20\times10^{-16}$ | $2.51\times10^{-23}$ | $3.24\times10^{-16}$ | 通过 / 通过 |
+
+两行都要求 $e_x,e_y\le10^{-7}$，求解器状态均为零。运行 `python -m unittest tests.test_gyro_response` 可复算独立反例、终止状态、重复频率和基耗尽。真实模型保留相同的频率顺序与输出阈值。以下命令需要已校验的输入、PARDISO 和 cuDSS。
+
+~~~bash
+python -m research.sparse_solvers.gyro --methods Static-SuperLU Static-PARDISO-1 Static-PARDISO-8 Static-cuDSS --maxiter 32 --rtol 1e-8 --response-rtol 1e-7 --repeat 1
+python -m research.sparse_solvers.gyro --methods Static-SuperLU Static-PARDISO-1 Static-PARDISO-8 Static-cuDSS --maxiter 32 --rtol 3e-9 --response-rtol 1e-7 --repeat 1
+~~~
+
+本机 `be4dfc7` 对每个后端预热一轮，正式一轮。四种实锚点方法逐点复用同一个实基，每轮共十次回代。力容差 $10^{-8}$ 时，正式 20 点中有 4 点因 1800 Hz 的测点相对差超过 $10^{-7}$ 被拒绝，力残差却均低于 $4\times10^{-9}$。改用 $3\times10^{-9}$ 后正式 20 点均通过。第 0 轮单列时同样为 16 和 20 点通过。该观测用于验证筛查，不适合排速度名次。实际选容差时要重新核验关心的输出。
+
 ## 谐波回代的量纲
 
 全阶复核要同时检测由端口反力和由恢复位移重新投影的反力。对 $Z_h=K-(h\omega)^2M+i h\omega C$，残差指标为

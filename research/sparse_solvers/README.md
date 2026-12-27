@@ -428,9 +428,14 @@ python -m research.sparse_solvers.verification
 python -m research.sparse_solvers.industrial rail-79841 rail-317377 rail-1265537 gyro --download
 python -m research.sparse_solvers.industrial rail-79841 rail-317377 rail-1265537 --reference PARDISO-8 --methods CPU-V GPU-V --maxiter 200 --repeat 3
 python -m research.sparse_solvers.gyro --methods Fresh-8 Reuse-8 Shifted-8 --maxiter 16 --repeat 3
+python -m research.sparse_solvers.gyro --methods Static-SuperLU Static-PARDISO-1 Static-PARDISO-8 Static-cuDSS --maxiter 32 --rtol 3e-9 --response-rtol 1e-7 --repeat 1
 ~~~
 
-频响对照的 `Fresh-8` 逐频完整分析和分解，`Reuse-8` 只复用符号分析。`Shifted-8` 在首频点分解一次，根据原方程残差逐点扩展共用基。此时 `--maxiter` 限制整段基维数，`steps` 是本频点新增的回代次数，`basis_size` 是累计维数。内部残差检查计入计时，外部统一复核另计。选择频点顺序会改变扩基时机。保留 `MISS`，并用 `output_error` 和 `phase_error_deg` 另行验收。
+频响对照的 `Fresh-8` 逐频完整分析和分解，`Reuse-8` 只复用符号分析。`Shifted-8` 在首频点分解一次复矩阵。`Static-*` 分解一次实静刚度 K，每次只需一列实右端，允许实基恢复复响应。cuDSS 在 GPU 上分解和回代，基、正交化、测点与残差核验在主机上。没有前缀的 SuperLU、PARDISO-1、PARDISO-8 和 cuDSS 使用双列实回代做 GMRES 预条件。
+
+两种共用基的方法用 `--maxiter` 限制整段基维数。`steps` 为新增回代次数，`basis_size` 为累计维数，`basis_bytes` 只计两组大基数组的已分配容量。`shifted_residual` 对应归一化移位方程，`refinements` 为接受的投影修正次数。内部残差检查计入计时，外部统一复核另计。选择频点顺序会改变扩基时机。
+
+从 `31ec0e2` 起，`gyro.csv` 的 `passed` 要求 `info == 0`、`balance_passed` 和 `response_passed` 同时成立。原复动刚度残差与 `--rtol` 比较，全场 `forward` 和检测向量 `output_error` 分别与 `--response-rtol` 比较，后者默认 1e-7。老表可按这三个条件重新判定。保留 `MISS`，单独复核弱通道及相位。见[弱信号反例与真实五频对照](../../docs/reuse_and_checks.md)。
 
 ## 千万自由度的对照
 
