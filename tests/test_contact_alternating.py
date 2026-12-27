@@ -1,12 +1,18 @@
 """Independent two-leg shooting near the period-doubling boundary."""
 
 import unittest
+from contextlib import redirect_stdout
 from dataclasses import replace
+from io import StringIO
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from types import SimpleNamespace
+from unittest.mock import patch
 
 import numpy as np
 
 from nhp.fem import ContactHarmonics
+from research.sparse_solvers import contact_adaptive as study
 from research.sparse_solvers.contact_adaptive import compare, wide_orders
 from research.sparse_solvers.contact_alternating import flip, pair
 from research.sparse_solvers.contact_branch import CASES
@@ -16,6 +22,38 @@ from research.sparse_solvers.contact_survey import intersections, scan
 
 
 class AlternatingTests(unittest.TestCase):
+    def test_first_order_recovery_preserves_failures_and_does_not_extrapolate(self):
+        seed = np.zeros((480, 2), complex)
+        seed[1, 1] = 1e-4
+
+        def section(solver, half, k, d, a, **options):
+            d = d.copy()
+            d[1, 1] = a
+            return (45 if a < 1e-5 else 46), d
+
+        def solve(solver, model, half, k, initial, policy, *, method, **options):
+            row = dict(
+                k=k, method=method, order=607, accepted=True, seed_error=options["seed_error"]
+            )
+            return row, [], initial
+
+        with (
+            TemporaryDirectory() as folder,
+            redirect_stdout(StringIO()),
+            patch.object(ContactHarmonics, "solve", side_effect=ArithmeticError("lost seed")),
+            patch.object(study, "section", side_effect=section),
+            patch.object(study, "solve_path", side_effect=solve),
+        ):
+            decisions = study.frequency_paths(
+                Path(folder), CASES[31], seed, {"test": (45.5, 44)}, retry_seed=True
+            )
+        self.assertEqual(len(decisions), 10)
+        self.assertEqual(
+            [r["method"] for r, _, _ in decisions if r["accepted"]], ["section", "odd", "wide"]
+        )
+        self.assertTrue(all(row["seed_error"] == "lost seed" for row, _, _ in decisions))
+        self.assertIn("bracketing", decisions[-1][0]["error"])
+
     def test_wide_grid_and_worst_of_two_time_checks(self):
         orders = wide_orders(1631)
         self.assertEqual(orders[0], 1631)

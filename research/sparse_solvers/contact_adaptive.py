@@ -3,6 +3,7 @@
 import argparse
 from dataclasses import replace
 from functools import cache
+from types import SimpleNamespace
 
 import numpy as np
 
@@ -47,7 +48,7 @@ def wide_orders(h):
     return tuple(2 * round((h + 1) * 2 ** (j / 3) / 2) - 1 for j in range(5))
 
 
-def frequency_paths(folder, case, seed, groups, *, section_krylov_order=None):
+def frequency_paths(folder, case, seed, groups, *, section_krylov_order=None, retry_seed=False):
     """Freeze every HB decision first. Share the two amplitude sections at each H."""
     model = chain(4)
     solver = ContactHarmonics(*model)
@@ -104,11 +105,26 @@ def frequency_paths(folder, case, seed, groups, *, section_krylov_order=None):
                 failure = ""
             except FAILURES as exc:
                 failure = str(exc)
+            # 只有幅值方法可以重新构造首阶初值。拒绝外推，不改变对照组的加载历史。
+            seed_error = failure
+            if failure and retry_seed:
+                try:
+                    first = SimpleNamespace(displacement=initial_at(half.order))
+                    failure = ""
+                except FAILURES as exc:
+                    failure = str(exc)
             for method in METHODS:
+                error = seed_error if method in ("plain", "probe") else failure
                 row = dict(
-                    k=target, group=group, method=method, order=None, accepted=False, error=failure
+                    k=target,
+                    group=group,
+                    method=method,
+                    order=None,
+                    accepted=False,
+                    error=error,
+                    seed_error=seed_error,
                 )
-                if not failure:
+                if not error:
                     if method == "wide":
                         # 复用刚通过的奇次检查结果，另起一段大跨度升阶，重新累计确认。
                         if not decisions[-1][0]["accepted"]:
@@ -133,6 +149,7 @@ def frequency_paths(folder, case, seed, groups, *, section_krylov_order=None):
                         krylov_order=15,
                         group=group,
                         method=method,
+                        seed_error=seed_error,
                         predict_order=initial_at if method in ("section", "odd") else None,
                     )
                     history.extend(dict(k=target, method=method, **step_row(s)) for s in steps)
@@ -238,6 +255,11 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--targets", nargs="+", type=float)
     parser.add_argument(
+        "--retry-seed",
+        action="store_true",
+        help="Use amplitude sections after a failed first order in the section, odd and wide paths",
+    )
+    parser.add_argument(
         "--section-krylov-order",
         type=int,
         help="Use a factored amplitude tangent and a low-order port preconditioner",
@@ -253,14 +275,23 @@ def main():
         (159, *range(351, 1184, 32)), probe=47, margin_factor=1, duration_rtol=0.01
     )
     settings = dict(
-        groups=groups, orders=ORDERS, ramp=RAMP, section_krylov_order=args.section_krylov_order
+        groups=groups,
+        orders=ORDERS,
+        ramp=RAMP,
+        section_krylov_order=args.section_krylov_order,
+        retry_seed=args.retry_seed,
     )
     with record("adaptive", settings) as folder:
         seed = experiment(
             folder, case, (10, 65), [48], limit=1600, double=RAMP, double_policy=policy
         )
         decisions = frequency_paths(
-            folder, case, seed, groups, section_krylov_order=args.section_krylov_order
+            folder,
+            case,
+            seed,
+            groups,
+            section_krylov_order=args.section_krylov_order,
+            retry_seed=args.retry_seed,
         )
         audit(folder, case, decisions)
 
