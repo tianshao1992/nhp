@@ -91,6 +91,32 @@ def correct(solver, law, order, seed):
     )
 
 
+def walk(solver, case, k, d, *, limit, step=None):
+    """Continue a fixed-order port equilibrium in scaled log stiffness."""
+    path = _Path(solver, case)
+    arc = ArcLengthSolver(path, case.step if step is None else step, max_err=1e-11)
+    y = torch.from_numpy(np.r_[_pairs(d), SCALE * np.log(k)])[None]
+    for _ in range(limit):
+        y = arc._advance(y, path.equations, torch.ones_like(y), 1.0, lambda _: True, ("kn",))
+        k = np.exp(y[0, -1].item() / SCALE)
+        d = path.eq.phasor(y[0, :-1].numpy())
+        d[0] = d[0].real
+        yield k, d, arc.last_info
+
+
+def crossing(solver, case, target, left, right):
+    """Correct one bracketed intersection. 半开区间只计入终点。"""
+    k0, d0 = left
+    k1, d1 = right
+    if not (k0 < target <= k1 or k0 > target >= k1):
+        return None
+    seed = d0 + (d1 - d0) * ((target - k0) / (k1 - k0))
+    out = correct(solver, case.law(target), case.order, seed)
+    if np.linalg.norm(out.displacement - seed) > np.linalg.norm(d1 - d0):
+        raise ArithmeticError("Fixed-k correction left the local bracket")
+    return out
+
+
 def trace(case, *, limit=150, step=None):
     """Take two bracketed crossings in arclength order. Retain the independent checks."""
     fe, v, loads = chain(4)
@@ -99,17 +125,10 @@ def trace(case, *, limit=150, step=None):
     for k in case.ramp:
         d = correct(solver, case.law(k), case.order, d).displacement
 
-    path = _Path(solver, case)
-    arc = ArcLengthSolver(path, case.step if step is None else step, max_err=1e-11)
-    y = torch.from_numpy(np.r_[_pairs(d), SCALE * np.log(k)])[None]
     rows, roots = [], []
     amplitude = forcing(case.order)[0][1]
-    for index in range(limit):
-        last_k, last_d = k, d
-        y = arc._advance(y, path.equations, torch.ones_like(y), 1.0, lambda _: True, ("kn",))
-        k = np.exp(y[0, -1].item() / SCALE)
-        d = path.eq.phasor(y[0, :-1].numpy())
-        d[0] = d[0].real
+    left = k, d
+    for index, (k, d, info) in enumerate(walk(solver, case, k, d, limit=limit, step=step)):
         law = case.law(k)
         out = correct(solver, law, case.order, d)
         cycle = contact_cycle(law, out.displacement)
@@ -123,9 +142,9 @@ def trace(case, *, limit=150, step=None):
                 order=case.order,
                 index=index,
                 k=k,
-                norm=arc.last_info.scaled_residual,
-                section=arc.last_info.constraint_error,
-                attempts=arc.last_info.attempts,
+                norm=info.scaled_residual,
+                section=info.constraint_error,
+                attempts=info.attempts,
                 shift=delta,
                 field=out.field_residual,
                 slip=cycle.sliding_fraction,
@@ -133,12 +152,9 @@ def trace(case, *, limit=150, step=None):
                 **work,
             )
         )
-        if (last_k < case.target <= k) or (last_k > case.target >= k):
-            # 在相邻两点之间插值，再独立校正。No claim about uniqueness or stability.
-            seed = last_d + (d - last_d) * ((case.target - last_k) / (k - last_k))
-            root = correct(solver, case.law(case.target), case.order, seed)
-            if np.linalg.norm(root.displacement - seed) > np.linalg.norm(d - last_d):
-                raise ArithmeticError("Fixed-k correction left the local bracket")
+        root = crossing(solver, case, case.target, left, (k, d))
+        left = k, d
+        if root is not None:
             roots.append(root)
             if len(roots) == 2:
                 if np.max(abs(roots[0].displacement - roots[1].displacement)) <= 1e-7:

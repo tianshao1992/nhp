@@ -69,10 +69,8 @@ def _audit(policy, events, expected, alternate):
     )
 
 
-def study(orders, targets, *, confirmations=2):
-    """Retain an independent event sequence and use zero padding after the first HB solve."""
-    policy = AdaptiveContact(orders, confirmations=confirmations)
-    config = HBConfig(orders[0], max(128, 4 * orders[-1]), "analytic")
+def reference_path():
+    """Reconstruct the time-domain comparison independently of the refinement history."""
     _, (five, _) = trace(CASE)
     widths = (
         np.array([43, 38, 33, 28, 24, 22, 20, 18, 17, 16, 15, 14, 13, 12, 11, 10, 9, 8, 6, 4, 2, 1])
@@ -81,6 +79,14 @@ def study(orders, targets, *, confirmations=2):
     path = list(follow(five, widths))
     if not path[-1][0]["passed"]:
         raise ArithmeticError("Incomplete shooting path")
+    return path
+
+
+def study(orders, targets, *, confirmations=2):
+    """Retain an independent event sequence and use zero padding after the first HB solve."""
+    policy = AdaptiveContact(orders, confirmations=confirmations)
+    config = HBConfig(orders[0], max(128, 4 * orders[-1]), "analytic")
+    path = reference_path()
     fe, v, loads = chain(4)
     solver = ContactHarmonics(fe, v, loads)
     for k in targets:

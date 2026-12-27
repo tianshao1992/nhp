@@ -168,6 +168,7 @@ class AdaptiveContact:
         *,
         initial=None,
         expected_modes=None,
+        on_step=None,
         **options,
     ):
         """Use ContactHarmonics.solve and reuse its response cache. Solver errors propagate.
@@ -175,6 +176,7 @@ class AdaptiveContact:
         amplitudes has a real DC row followed by the forced harmonics, all within
         the first order. config sets the backend and a common sample count.
         expected_modes is an optional cyclic sequence from an independent orbit.
+        on_step receives each immutable ContactStep, even if a later order fails.
         """
         if not isinstance(law, Friction) or law.integration != "event" or law.a0 is not None:
             raise ValueError("Require a coupled event friction law")
@@ -225,6 +227,8 @@ class AdaptiveContact:
             ):
                 step = replace(step, reason="unexpected sequence", matches=0)
             history.append(step)
+            if on_step is not None:
+                on_step(step)
             if step.matches >= self.confirmations:
                 break
             old, prior = d, events
