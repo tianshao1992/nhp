@@ -2,6 +2,7 @@
 
 import unittest
 from fractions import Fraction
+from math import fsum
 from unittest.mock import Mock, patch
 
 import numpy as np
@@ -93,6 +94,38 @@ class ShiftedTests(unittest.TestCase):
         # A missing mass row must not truncate the corresponding stiffness row.
         empty = sparse.csr_matrix((n, n))
         np.testing.assert_array_equal(_pencil_residual(k, empty, shift, x, b), b - (3 + 2j) * x)
+
+    def test_batched_product_sums_and_borderline_fallback(self):
+        # Alternate empty rows for *both* matrices, including trailing zeros.
+        rng = np.random.default_rng(20261228)
+        n = 2304
+        rows = np.arange(n - 1)
+        i = np.repeat(rows[rows % 3 != 0], 48)
+        j = rng.integers(n, size=len(i))
+        k = sparse.csr_matrix((rng.normal(size=len(i)), (i, j)), shape=(n, n))
+        m = sparse.diags((np.arange(n) % 2) * (0.25 + 0.125j), format="csr")
+        x = rng.normal(size=n) + 0.25j
+        shift = 4 - 2j
+        b = (k @ x - shift * (m @ x)) + 1e-7j
+        ref = _pencil_residual(k, m, shift, x, b)
+        tol = np.linalg.norm(ref)
+        with patch("nhp.fem.residual.fsum", side_effect=AssertionError):
+            checked = _pencil_residual(k, m, shift, x, b, target=2 * tol)
+            assert_allclose(checked, ref, atol=1e-18, rtol=1e-12)
+        with patch("nhp.fem.residual.fsum", wraps=fsum) as exact:
+            borderline = _pencil_residual(k, m, shift, x, b, target=tol)
+            self.assertGreater(exact.call_count, 0)
+            np.testing.assert_array_equal(borderline, ref)
+
+    def test_segmented_cancellation_does_not_skip_refinement(self):
+        n = 1024
+        solver = ShiftedKrylov(sparse.eye(n) * 3, sparse.eye(n), np.ones(n), 0, lambda v: v / 3)
+        shift = 3.0 - 2.0**-40
+        out = solver.solve(shift)
+        self.assertTrue(out.converged)
+        self.assertEqual(out.refinements, 2)
+        np.testing.assert_array_equal(out.x, np.full(n, out.x[0]))
+        self.assertAlmostEqual(out.residual, abs(1 - (3 - shift) * out.x[0]), delta=1e-15)
 
     def test_replay_is_limited_to_questionable_columns(self):
         basis = ShiftedKrylov(

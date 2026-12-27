@@ -1,7 +1,7 @@
 """实稀疏平衡复核 / Recover products lost to cancellation in b − A x."""
 
 from itertools import chain
-from math import fsum
+from math import frexp, fsum, ldexp
 
 import numpy as np
 from scipy.linalg import norm
@@ -71,27 +71,79 @@ def _complex_terms(a, x, rows, shift=None):
     return ptr - ptr[0], tuple(chain(*real)), tuple(chain(*imag))
 
 
-def _pencil_residual(k, m, shift, x, b):
-    """Sum b - Kx + M(σx) once per component, including product tails."""
+def _grid_sum(b, kp, kr, mp, mr):
+    """Sum the leading bits exactly across CSR rows, then add the small parts."""
+    width = 1 + int(np.max(np.diff(kp) * len(kr) + np.diff(mp) * len(mr)))
+    largest = max(float(np.abs(v).max(initial=0)) for v in (b, *kr, *mr))
+    if not largest:
+        return np.zeros_like(b), 0.0
+    exponent = frexp(largest)[1] + width.bit_length()
+    if not -960 <= exponent <= 1022:
+        raise ArithmeticError("Unsafe extraction scale")
+
+    # Adding offset rounds to a common grid with spacing 2^(exponent-52).
+    # Both signs stay in one binade. Even the sum of the absolute grid
+    # coefficients fits in 53 bits. Subtraction recovers each tail exactly.
+    offset = ldexp(1.5, exponent)
+    high = (offset + b) - offset
+    low = b - high
+    for ptr, terms in ((kp, kr), (mp, mr)):
+        if not ptr[-1]:
+            continue
+        rows = np.flatnonzero(np.diff(ptr))
+        starts = ptr[rows]
+        for v in terms:
+            head = (offset + v) - offset
+            high[rows] += np.add.reduceat(head, starts)
+            low[rows] += np.add.reduceat(v - head, starts)
+
+    # At most width terms per row, each tail <= eps * offset. Allow
+    # for the within-array and between-array sums. Check final rounding
+    # separately at the norm scale, including the load normalization.
+    return high + low, 4 * width**2 * np.finfo(float).eps ** 2 * offset
+
+
+def _pencil_batches(k, m, shift, x, b, *, segmented):
     out = np.empty_like(b, dtype=complex)
-    start = 0
-    with np.errstate(over="raise", invalid="raise"):
-        while start < len(b):
-            # One exceptionally wide row can exceed the batch target.
-            stop = min(
-                int(np.searchsorted(p, int(p[start]) + 8192, side="right")) - 1
-                for p in (k.indptr, m.indptr)
-            )
-            rows = slice(start, max(start + 1, stop))
-            kp, kr, ki = _complex_terms(k, x, rows)
-            mp, mr, mi = _complex_terms(m, x, rows, shift)
+    start, error = 0, 0.0
+    limit = 65536 if segmented else 8192
+    while start < len(b):
+        # One exceptionally wide row can exceed the batch target.
+        stop = min(
+            int(np.searchsorted(p, int(p[start]) + limit, side="right")) - 1
+            for p in (k.indptr, m.indptr)
+        )
+        rows = slice(start, max(start + 1, stop))
+        kp, kr, ki = _complex_terms(k, x, rows)
+        mp, mr, mi = _complex_terms(m, x, rows, shift)
+        if segmented:
+            out.real[rows], er = _grid_sum(b.real[rows], kp, kr, mp, mr)
+            out.imag[rows], ei = _grid_sum(b.imag[rows], kp, ki, mp, mi)
+            error = np.hypot(error, np.hypot(er, ei) * np.sqrt(rows.stop - start))
+        else:
             for i in range(rows.stop - start):
                 a, z = slice(kp[i], kp[i + 1]), slice(mp[i], mp[i + 1])
                 j = start + i
                 out.real[j] = fsum(chain((b.real[j],), *(t[a] for t in kr), *(t[z] for t in mr)))
                 out.imag[j] = fsum(chain((b.imag[j],), *(t[a] for t in ki), *(t[z] for t in mi)))
-            start = rows.stop
-    return out
+        start = rows.stop
+    return out, error
+
+
+def _pencil_residual(k, m, shift, x, b, *, target=None):
+    """Evaluate b - Kx + M(σx). An optional absolute target enables fast screening."""
+    with np.errstate(over="raise", invalid="raise"):
+        if target is not None and len(b) >= 512:
+            try:
+                out, error = _pencil_batches(k, m, shift, x, b, segmented=True)
+                size = norm(out)
+                error += 16 * np.finfo(float).eps * max(size, target)
+                if error < min(abs(size - target), 1e-3 * size):
+                    return out
+            except ArithmeticError:
+                pass
+        # Always use full summation for ambiguous decisions and correction steps.
+        return _pencil_batches(k, m, shift, x, b, segmented=False)[0]
 
 
 def accurate_residual(a, x, b):

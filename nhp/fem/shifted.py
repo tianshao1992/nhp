@@ -166,7 +166,10 @@ class ShiftedKrylov:
         # Near resonance, both a zero and a large computed residual can be
         # misleading. Only replay columns close to the decision at this scale.
         if self._needs_replay(shift, x, abs(value - rtol)):
-            defect = _pencil_residual(self.k, self.m, shift, x, self.b)
+            # Corrections compare strict improvements, so start those with
+            # the same full summation used for every subsequent candidate.
+            target = None if dimension == self._limit and self.refine_steps else rtol * self.load
+            defect = _pencil_residual(self.k, self.m, shift, x, self.b, target=target)
             value = norm(defect) / self.load
             if value > rtol and dimension == self._limit and self.refine_steps:
                 return self._refine(shift, x, defect, value, rtol)
