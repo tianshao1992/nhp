@@ -70,6 +70,7 @@ $g=10,k_g=400$ 时，连续接触给出 6.997425 和 8.129779 rad/s，位移峰�
 | 只找正实乘子会漏掉哪些增长方向？ | 全部波数，有限谐波截断 | [Hill 矩阵与轮廓计数](../../docs/shroud_winding.md) · `python -m papers.2018_instability_boundary.winding` |
 | 加密后，临界点与折叠间距同时收敛吗？ | 法向模型，1,560 至 29,880 自由度每扇区 | [网格迁移和稀疏校正](../../docs/shroud_mesh_symmetry.md) · `python -m papers.2018_instability_boundary.mesh_symmetry` |
 | 端口列数增加，如何复核同频三解与折点？ | 逐节点双切向，最多 256 对 | [载荷和切线方向校正](../../docs/shroud_port_folds.md) · `python -m papers.2018_instability_boundary.port_folds --split 1 --compare all` |
+| 频率已收敛，摩擦耗能和导数是否也可信？ | 同频三根和两个折点，16 对节点 | [时间加密与漏滑](../../docs/shroud_branch_resolution.md) · 分别运行本篇 `branch_resolution` 和 `work_sensitivity` 模块，加入 `--continuous` 复核 |
 | 降阶误差会不会改变失稳计数？ | 法向，复频率柔度 | [静力 Krylov 与整步误差界](../../docs/shroud_projected_winding.md) · `python -m papers.2018_instability_boundary.projected_winding` |
 
 法向模型着重对照图 11–13 所涉及的失稳边界、乘子和时域验证。它不含切向摩擦记忆，不能给第一行的三条解作稳定性判定。

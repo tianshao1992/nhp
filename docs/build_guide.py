@@ -52,6 +52,7 @@ CHAPTERS.extend(
         ("shroud-winding", "整环 Hill 增长指数计数", DOCS / "shroud_winding.md"),
         ("shroud-mesh-symmetry", "网格加密与非对称解的临界点", DOCS / "shroud_mesh_symmetry.md"),
         ("shroud-port-folds", "端口方向校正与折点复核", DOCS / "shroud_port_folds.md"),
+        ("shroud-resolution", "滑移漏判与耗能灵敏度", DOCS / "shroud_branch_resolution.md"),
         (
             "shroud-projected-winding",
             "有限阶失稳计数与投影误差",
