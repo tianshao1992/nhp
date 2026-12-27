@@ -178,7 +178,7 @@ np.testing.assert_allclose(a1, [2.864096390607, 2.987485481016], rtol=1e-8)
 
 这里的七阶对照取自独立时域升频。用 DOP853 从静止出发，每次增频 0.05 rad/s，沿用上一频率相位零点的稳态。以相位为自变量，每周期至少 40 步，前 120 周期用于消除瞬态。连续三周期首尾状态无穷范数差小于 $2\times10^{-11}$ 后，再积分两周期，末周期取 1024 个等相位点做基频投影。把频率步长、最大相位步长都加倍，投影点数减半，共有频率处的最大幅值差小于 $2\times10^{-11}$。时域只核对此路径可达的解。单谐波截断与七阶数值有差别，须在相同阶次下比较探点策略。
 
-运行 `python -m unittest tests.test_sweep tests.test_workflow tests.test_collocation` 还可复核自动探点、固定频率 6.725 下的刚度扫参、终点回退与[配点法](../nhp/harmonic/collocation.py)定频复算。配点法只需固定参数的平衡接口。求峰的参数覆盖只在谐波平衡高次响应的初值校正时传入。
+运行 `python -m unittest tests.test_sweep tests.test_workflow tests.test_collocation` 还可复核自动探点、固定频率 6.725 下的刚度扫参、[终点与横截面换支](reuse_and_checks.md)和[配点法](../nhp/harmonic/collocation.py)定频复算。配点法只需固定参数的平衡接口。求峰的参数覆盖只在谐波平衡高次响应的初值校正时传入。
 
 ## 5. 直接校正共振峰
 

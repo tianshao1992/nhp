@@ -201,7 +201,7 @@ for p in (points[0], points[-1]):
 </tr>
 <tr>
 <td>检查复用收益与求解精度</td>
-<td><a href="#reuse-checks">分层耦合与排序、cuDSS 重分解、复移位共振核验和扫频终点</a> · <a href="#warp-distributed">GPU 与 CPU 分阶段选择</a></td>
+<td><a href="#reuse-checks">分层耦合与排序、cuDSS 重分解、复移位共振核验和终点换支</a> · <a href="#warp-distributed">GPU 与 CPU 分阶段选择</a></td>
 </tr>
 <tr>
 <td>找出扫频遗漏的孤立解</td>
@@ -1736,7 +1736,7 @@ assert curve.failure is None
 a1 = np.linalg.norm(curve.coefficients[[1, -1], 0, 2:4], axis=1)
 np.testing.assert_allclose(a1, [2.864096390607, 2.987485481016], rtol=1e-8)</code></pre>
 <p>这里的七阶对照取自独立时域升频。用 DOP853 从静止出发，每次增频 0.05 rad/s，沿用上一频率相位零点的稳态。以相位为自变量，每周期至少 40 步，前 120 周期用于消除瞬态。连续三周期首尾状态无穷范数差小于 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>2</mn><mo>×</mo><msup><mn>10</mn><mrow><mi>−</mi><mn>11</mn></mrow></msup></mrow><annotation encoding="application/x-tex">2\times10^{-11}</annotation></semantics></math> 后，再积分两周期，末周期取 1024 个等相位点做基频投影。把频率步长、最大相位步长都加倍，投影点数减半，共有频率处的最大幅值差小于 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>2</mn><mo>×</mo><msup><mn>10</mn><mrow><mi>−</mi><mn>11</mn></mrow></msup></mrow><annotation encoding="application/x-tex">2\times10^{-11}</annotation></semantics></math>。时域只核对此路径可达的解。单谐波截断与七阶数值有差别，须在相同阶次下比较探点策略。</p>
-<p>运行 <code>python -m unittest tests.test_sweep tests.test_workflow tests.test_collocation</code> 还可复核自动探点、固定频率 6.725 下的刚度扫参、终点回退与<a href="../nhp/harmonic/collocation.py">配点法</a>定频复算。配点法只需固定参数的平衡接口。求峰的参数覆盖只在谐波平衡高次响应的初值校正时传入。</p>
+<p>运行 <code>python -m unittest tests.test_sweep tests.test_workflow tests.test_collocation</code> 还可复核自动探点、固定频率 6.725 下的刚度扫参、<a href="#reuse-checks">终点与横截面换支</a>和<a href="../nhp/harmonic/collocation.py">配点法</a>定频复算。配点法只需固定参数的平衡接口。求峰的参数覆盖只在谐波平衡高次响应的初值校正时传入。</p>
 <h2>5. 直接校正共振峰</h2>
 <p>已知 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>p</mi><annotation encoding="application/x-tex">p</annotation></semantics></math> 时求解 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>R</mi><mo>=</mo><mn>0</mn></mrow><annotation encoding="application/x-tex">R=0</annotation></semantics></math> 及 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>g</mi><mo>=</mo><mo stretchy="false" form="prefix">(</mo><mi>P</mi><mi>q</mi><msup><mo stretchy="false" form="postfix">)</mo><mi>𝖳</mi></msup><mi>P</mi><mi>v</mi><mo>=</mo><mn>0</mn></mrow><annotation encoding="application/x-tex">g=(Pq)^\mathsf{T}Pv=0</annotation></semantics></math>，其中 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>J</mi><mi>v</mi><mo>=</mo><mi>−</mi><msub><mi>R</mi><mi>ω</mi></msub></mrow><annotation encoding="application/x-tex">Jv=-R_\omega</annotation></semantics></math>。<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>P</mi><annotation encoding="application/x-tex">P</annotation></semantics></math> 提取指定自由度的一对谐波系数。对任意扰动，令 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msup><mi>J</mi><mi>𝖳</mi></msup><mi>λ</mi><mo>=</mo><msup><mi>P</mi><mi>𝖳</mi></msup><mi>P</mi><mi>q</mi></mrow><annotation encoding="application/x-tex">J^\mathsf{T}\lambda=P^\mathsf{T}Pq</annotation></semantics></math>，可写出增广切线的最后一行</p>
 <p><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>δ</mi><mi>g</mi><mo>=</mo><mo stretchy="false" form="prefix">(</mo><mi>P</mi><mspace width="0.167em"></mspace><mi>δ</mi><mi>q</mi><msup><mo stretchy="false" form="postfix">)</mo><mi>𝖳</mi></msup><mi>P</mi><mi>v</mi><mo>−</mo><msup><mi>λ</mi><mi>𝖳</mi></msup><mo minsize="120%" maxsize="120%" stretchy="true" form="prefix">[</mo><mo stretchy="false" form="prefix">(</mo><mi>δ</mi><mi>J</mi><mo stretchy="false" form="postfix">)</mo><mi>v</mi><mo>+</mo><mi>δ</mi><msub><mi>R</mi><mi>ω</mi></msub><mo minsize="120%" maxsize="120%" stretchy="true" form="postfix">]</mo><mi>.</mi></mrow><annotation encoding="application/x-tex">
@@ -2205,11 +2205,13 @@ for factorize in (lambda: pardiso_sequence(K, threads=1), lambda: cudss_sequence
 <p><a href="../nhp/fem/contact_harmonics.py">ContactHarmonics</a> 每阶采用有缩放的向量范数，跨阶用 hypot 累积。总载荷为零才使用绝对误差。例取 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>Z</mi><mn>1</mn></msub><mo>=</mo><mn>1</mn></mrow><annotation encoding="application/x-tex">Z_1=1</annotation></semantics></math>、接触力等于位移，精确解 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>u</mi><mo>=</mo><mi>b</mi><mi>/</mi><mn>2</mn></mrow><annotation encoding="application/x-tex">u=b/2</annotation></semantics></math>。把零端口位移送入 recover 得到候选 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>u</mi><mo>=</mo><mi>b</mi></mrow><annotation encoding="application/x-tex">u=b</annotation></semantics></math>，重新投影后的真相对误差为 1。原先在 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>b</mi><mo>=</mo><msup><mn>10</mn><mrow><mi>−</mi><mn>175</mn></mrow></msup></mrow><annotation encoding="application/x-tex">b=10^{-175}</annotation></semantics></math> 时误报为零，现会拒绝。另有 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msup><mn>10</mn><mn>160</mn></msup><annotation encoding="application/x-tex">10^{160}</annotation></semantics></math> 大载荷掩盖次载荷错误的<a href="../tests/test_contact_harmonics.py">反例</a>。切线求解先对扁平实向量归一化，再把解还原到原量纲并核对独立残差。超出双精度可表示范围时应先调整单位。</p>
 <h2>一个扫频点要做几次投影</h2>
 <p><a href="../nhp/forces/analytic/gap.py">单侧间隙</a>的解析事件积分会搜索过零点并计算区间矩。残差、切线和已经接受的步可能重复访问同一状态。仅当原始 Gap 使用 event、局部傅里叶系数和刚度、间隙的值及形状逐项相同时，才复用局部投影。每次重新装配全局力，按需用保存的参数重建诊断时程。原地改参数、改变积分方式或使用自定义子类时必须重新检查，见<a href="../tests/test_gap_event_reuse.py">缓存回归</a>。90 点示例的预热后对照中，投影次数从 746 次降至 284 次，时程重建从 746 次降至 90 次。此项对照保持原来所有初值和容差。</p>
-<p><a href="../nhp/continuation/frequency.py">FrequencySweep</a> 的起点、探测点和终点默认继承 max_err，显式 newton_options 仍优先。弧长步跨过目标后，先沿用过冲点校正。若 Newton 报求解失败，且最后两点严格夹住目标，则按下式对全部系数插值并以原容差重试一次。</p>
-<p><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msubsup><mi>X</mi><mo>*</mo><mrow><mo stretchy="false" form="prefix">(</mo><mn>0</mn><mo stretchy="false" form="postfix">)</mo></mrow></msubsup><mo>=</mo><msub><mi>X</mi><mn>0</mn></msub><mo>+</mo><mo stretchy="false" form="prefix">(</mo><msub><mi>X</mi><mn>1</mn></msub><mo>−</mo><msub><mi>X</mi><mn>0</mn></msub><mo stretchy="false" form="postfix">)</mo><mfrac><mrow><msub><mi>p</mi><mo>*</mo></msub><mo>−</mo><msub><mi>p</mi><mn>0</mn></msub></mrow><mrow><msub><mi>p</mi><mn>1</mn></msub><mo>−</mo><msub><mi>p</mi><mn>0</mn></msub></mrow></mfrac><mi>.</mi></mrow><annotation encoding="application/x-tex">
-X_*^{(0)} = X_0 + (X_1-X_0)\frac{p_*-p_0}{p_1-p_0}.
+<h2>终点校正与解支归属</h2>
+<p><a href="../nhp/continuation/frequency.py">FrequencySweep</a> 的起点、探测点和终点默认继承 max_err，显式 newton_options 仍优先。启用 endpoints 后，若最后两点严格夹住目标，就在全部系数上做弦线插值。设 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>p</mi><annotation encoding="application/x-tex">p</annotation></semantics></math> 为频率或<a href="../nhp/continuation/parameter.py">延拓参数</a>，<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>X</mi><mi>c</mi></msub><annotation encoding="application/x-tex">X_c</annotation></semantics></math> 为预测值。</p>
+<p><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>t</mi><mo>=</mo><mfrac><mrow><msub><mi>p</mi><mo>*</mo></msub><mo>−</mo><msub><mi>p</mi><mn>0</mn></msub></mrow><mrow><msub><mi>p</mi><mn>1</mn></msub><mo>−</mo><msub><mi>p</mi><mn>0</mn></msub></mrow></mfrac><mo>,</mo><mspace width="2.0em"></mspace><msub><mi>X</mi><mi>c</mi></msub><mo>=</mo><msub><mi>X</mi><mn>0</mn></msub><mo>+</mo><mi>t</mi><mo stretchy="false" form="prefix">(</mo><msub><mi>X</mi><mn>1</mn></msub><mo>−</mo><msub><mi>X</mi><mn>0</mn></msub><mo stretchy="false" form="postfix">)</mo><mo>,</mo><mspace width="2.0em"></mspace><mn>0</mn><mo>&lt;</mo><mi>t</mi><mo>&lt;</mo><mn>1</mn><mi>.</mi></mrow><annotation encoding="application/x-tex">
+t = \frac{p_*-p_0}{p_1-p_0},\qquad X_c=X_0+t(X_1-X_0),\qquad 0&lt;t&lt;1 .
 </annotation></semantics></math></p>
-<p><math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>p</mi><annotation encoding="application/x-tex">p</annotation></semantics></math> 可为频率或<a href="../nhp/continuation/parameter.py">延拓参数</a>。此时 steps 返回的诊断标为 endpoint-chord，attempts 为 2，iterations 记录最后一次校正。两次都失败时保留失败信息，不把过冲点登记成目标解。固定谐波阶数下的终点残差不能证明收敛到唯一物理解。多解区仍需复算两侧起步、缩短弧长和增加谐波阶数。</p>
+<p><a href="../nhp/continuation/branch.py">校正器</a>先用 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>X</mi><mi>c</mi></msub><annotation encoding="application/x-tex">X_c</annotation></semantics></math> 做定频 Newton 校正。两端状态不同时，若 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="false" form="postfix">∥</mo><mi>X</mi><mo>−</mo><msub><mi>X</mi><mi>c</mi></msub><msub><mo stretchy="false" form="postfix">∥</mo><mn>2</mn></msub><mo>&gt;</mo><mo stretchy="false" form="postfix">∥</mo><msub><mi>X</mi><mn>1</mn></msub><mo>−</mo><msub><mi>X</mi><mn>0</mn></msub><msub><mo stretchy="false" form="postfix">∥</mo><mn>2</mn></msub></mrow><annotation encoding="application/x-tex">\|X-X_c\|_2&gt;\|X_1-X_0\|_2</annotation></semantics></math>，则校正已超过这一整步在系数空间中的距离。即便力残差已满足要求，也会和 Newton 失败一样触发一次重试。从 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>p</mi><annotation encoding="application/x-tex">p</annotation></semantics></math> 更接近目标的端点出发，等距时取先经过的点，仍以 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>X</mi><mi>c</mi></msub><annotation encoding="application/x-tex">X_c</annotation></semantics></math> 衡量校正距离。两次都失败时明确返回失败诊断。已保存曲线的横截交点由 Sweep.crossings 采用同一方法复算，恰好落在截面上的样本直接以该点为初值。</p>
+<p>步骤诊断的 section 首次为 <code>endpoint-chord</code>，重试为 <code>endpoint-nearest</code>，attempts 分别为 1 和 2。iterations 仍记录最后一次校正。下面验证一个有三个刚性限位的系统。</p>
 <pre class="python"><code>from dataclasses import replace
 from demo import stiff_stops
 
@@ -2218,7 +2220,96 @@ sweep = replace(stiff_stops.continuation(), stop=72.0)
 w, q, info = list(sweep.steps(problem))[-1]
 assert float(w) == 72.0 and info.scaled_residual &lt;= sweep.max_err
 assert problem.equilibrium(q, w, False)[0].abs().max().item() &lt; 1.5e-8</code></pre>
-<p>本例三个限位的刚度为 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msup><mn>10</mn><mn>12</mn></msup><annotation encoding="application/x-tex">10^{12}</annotation></semantics></math> N/m，保留五阶谐波。过冲点校正 35 步未收敛，弦线初值另用 5 步，独立回代残差约 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>1.07</mn><mo>×</mo><msup><mn>10</mn><mrow><mi>−</mi><mn>9</mn></mrow></msup></mrow><annotation encoding="application/x-tex">1.07\times10^{-9}</annotation></semantics></math> N。三个基频幅值约为 0.966670、0.692555 和 0.297006 mm。只验证了这一个截面。</p>
+<p>本例三个限位的刚度为 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msup><mn>10</mn><mn>12</mn></msup><annotation encoding="application/x-tex">10^{12}</annotation></semantics></math> N/m，保留五阶谐波。原来先用过冲点，校正 35 步未收敛，换用弦线初值另用 5 步。现在首次直接从弦线出发，5 步收敛，独立回代残差约 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>1.03</mn><mo>×</mo><msup><mn>10</mn><mrow><mi>−</mi><mn>9</mn></mrow></msup></mrow><annotation encoding="application/x-tex">1.03\times10^{-9}</annotation></semantics></math> N。三个基频幅值约为 0.966670、0.692555 和 0.297006 mm。只验证了这一个截面。</p>
+<h2>力平衡成立时也会选错周期解</h2>
+<p>复算 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mover><mi>x</mi><mo accent="true">̈</mo></mover><mo>+</mo><mn>0.4</mn><mover><mi>x</mi><mo accent="true">̇</mo></mover><mo>+</mo><mn>40</mn><mi>x</mi><mo>+</mo><mi>k</mi><msup><mi>x</mi><mn>3</mn></msup><mo>=</mo><mn>10</mn><mrow><mi mathvariant="normal">sin</mi><mo>&#8289;</mo></mrow><mo stretchy="false" form="prefix">(</mo><mi>ω</mi><mi>t</mi><mo stretchy="false" form="postfix">)</mo></mrow><annotation encoding="application/x-tex">\ddot x+0.4\dot x+40x+k x^3=10\sin(\omega t)</annotation></semantics></math>，默认 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>k</mi><mo>=</mo><mn>2</mn></mrow><annotation encoding="application/x-tex">k=2</annotation></semantics></math>，32 个时域采样点。由<a href="#algorithms">单谐波幅值方程</a>重建全部正根的相位和幅值。下表均为一阶截断，幅值按基频正弦和余弦系数合成。旧法用过冲点校正终点，截面查询一直用弦线。</p>
+<table>
+<thead>
+<tr>
+<th>操作</th>
+<th style="text-align: right;">原幅值</th>
+<th style="text-align: right;">采用距离检查和重试</th>
+<th>核对对象</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>降频 7.1 到 7.09，弧长 0.7</td>
+<td style="text-align: right;">2.048576</td>
+<td style="text-align: right;">1.136233</td>
+<td>低支</td>
+</tr>
+<tr>
+<td>升频 7.4 到 7.41，弧长 0.5</td>
+<td style="text-align: right;">3.241699</td>
+<td style="text-align: right;">2.982162</td>
+<td>中支</td>
+</tr>
+<tr>
+<td>固定 7.2，刚度 2.6 到 3.67，探点 2.77</td>
+<td style="text-align: right;">1.349293</td>
+<td style="text-align: right;">1.153056</td>
+<td>低支</td>
+</tr>
+<tr>
+<td>升频 7.2 到 7.44，弧长 1.5</td>
+<td style="text-align: right;">3.271304</td>
+<td style="text-align: right;">3.271304</td>
+<td>高支</td>
+</tr>
+<tr>
+<td>高支 7.2 到 7.5207，查询 7.44</td>
+<td style="text-align: right;">3.053628</td>
+<td style="text-align: right;">3.271304</td>
+<td>高支</td>
+</tr>
+</tbody>
+</table>
+<p>最后两行也是反例。只把初值换成弦线时，7.44 的终点可能改落到中支，残差仍约 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>2.1</mn><mo>×</mo><msup><mn>10</mn><mrow><mi>−</mi><mn>14</mn></mrow></msup></mrow><annotation encoding="application/x-tex">2.1\times10^{-14}</annotation></semantics></math>。该候选的校正量约为整弦长的 1.026 倍，重试得到的高支约为 0.216 倍。距离条件只用于识别可疑结果，不证明解支唯一。强弯曲、多重折返和不同量纲混合的自由度都可能影响它。若未能校正，应缩短弧长、加密局部采样并独立核验。不要把中支的谐波平衡解直接解释为从静止可达的稳定响应。</p>
+<pre class="python"><code>import numpy as np
+from nhp import FrequencySweep, HarmonicBalance, HarmonicLoad, HBConfig, Model
+from nhp.forces import Cubic
+
+p = HarmonicBalance(
+    Model(K=40, C=0.4, M=1), HarmonicLoad((0,), sine=10),
+    Cubic((0,), k=2), HBConfig(7, 32, &quot;analytic&quot;),
+)
+for ds in (0.7, 0.02):
+    curve = FrequencySweep(7.1, 7.09, arc_len=ds, endpoints=True).solve(p)
+    assert curve.failure is None and curve.values[-1] == 7.09
+    assert abs(curve.harmonic_amplitude()[-1] - 1.136873232016) &lt; 1e-8</code></pre>
+<p><strong>离散与物理核验。</strong> 单独用 DOP853 时域积分，从静止按 7.4、7.3、7.2、7.15、7.1、7.095、7.09 rad/s 依次降频。每个频率至少积分 120 周期，连续三周期首尾状态无穷范数差小于 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>2</mn><mo>×</mo><msup><mn>10</mn><mrow><mi>−</mi><mn>11</mn></mrow></msup></mrow><annotation encoding="application/x-tex">2\times10^{-11}</annotation></semantics></math> 才取后续两周期。末周期用 1024 个等相位点投影。最大相位步长 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>2</mn><mi>π</mi><mi>/</mi><mn>40</mn></mrow><annotation encoding="application/x-tex">2\pi/40</annotation></semantics></math>，相对和绝对容差分别为 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>2</mn><mo>×</mo><msup><mn>10</mn><mrow><mi>−</mi><mn>12</mn></mrow></msup></mrow><annotation encoding="application/x-tex">2\times10^{-12}</annotation></semantics></math> 和 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msup><mn>10</mn><mrow><mi>−</mi><mn>13</mn></mrow></msup><annotation encoding="application/x-tex">10^{-13}</annotation></semantics></math>。去掉 7.3、7.15、7.095 三点，将时间步长上限加倍、投影点数减半并分别放宽容差到 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msup><mn>10</mn><mrow><mi>−</mi><mn>10</mn></mrow></msup><annotation encoding="application/x-tex">10^{-10}</annotation></semantics></math> 和 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msup><mn>10</mn><mrow><mi>−</mi><mn>11</mn></mrow></msup><annotation encoding="application/x-tex">10^{-11}</annotation></semantics></math>，终点基频幅值变化约 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>9.3</mn><mo>×</mo><msup><mn>10</mn><mrow><mi>−</mi><mn>12</mn></mrow></msup></mrow><annotation encoding="application/x-tex">9.3\times10^{-12}</annotation></semantics></math>。此路径只核验降频可达的低支。</p>
+<table>
+<colgroup>
+<col style="width: 13%" />
+<col style="width: 17%" />
+<col style="width: 17%" />
+<col style="width: 17%" />
+<col style="width: 17%" />
+<col style="width: 17%" />
+</colgroup>
+<thead>
+<tr>
+<th>终点 7.09 rad/s</th>
+<th style="text-align: right;">H=1</th>
+<th style="text-align: right;">H=3</th>
+<th style="text-align: right;">H=5</th>
+<th style="text-align: right;">H=7</th>
+<th style="text-align: right;">时域参考</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>基频幅值</td>
+<td style="text-align: right;">1.1362328635</td>
+<td style="text-align: right;">1.1368732239</td>
+<td style="text-align: right;">1.1368732320</td>
+<td style="text-align: right;">1.1368732320</td>
+<td style="text-align: right;">1.1368732320</td>
+</tr>
+</tbody>
+</table>
+<p>H=7 原结果为 2.038483，较参考高约 79%。新结果在 H=5 后已接近时域复核的分辨率。完整相位、刚度扫描、截面与拒绝路径见<a href="../tests/test_sweep.py">回归测试</a>。</p>
 <h2>对照命令与计时范围</h2>
 <pre class="bash"><code>python -m unittest tests.test_contact_harmonics tests.test_layers tests.test_shifted tests.test_reuse_benchmark
 python -m unittest tests.test_gap_event_reuse tests.test_sweep tests.test_workflow
