@@ -73,6 +73,14 @@ class ShiftedKrylov:
             self.v[:, j + 1] = w / length
         self.dimension += 1
 
+    def _project(self, shift):
+        # (K − σ M) Uⱼ = Vⱼ₊₁ [Ī − (σ − anchor) H̄ⱼ].
+        j = self.dimension
+        small = np.eye(j + 1, j) - (shift - self.anchor) * self.h[: j + 1, :j]
+        rhs = np.zeros(j + 1)
+        rhs[0] = self.load
+        return small, rhs, np.linalg.lstsq(small, rhs, rcond=None)[0]
+
     def solve(self, shift, *, rtol=1e-8):
         """Extend only when the true residual at this shift exceeds tolerance."""
         shift = complex(shift)
@@ -82,13 +90,58 @@ class ShiftedKrylov:
             self._extend()
         while True:
             j = self.dimension
-            # (K − σ M) Uⱼ = Vⱼ₊₁ [Ī − (σ − anchor) H̄ⱼ].
-            small = np.eye(j + 1, j) - (shift - self.anchor) * self.h[: j + 1, :j]
-            rhs = np.zeros(j + 1)
-            rhs[0] = self.load
-            y = np.linalg.lstsq(small, rhs, rcond=None)[0]
+            _, _, y = self._project(shift)
             x = self.u[:, :j] @ y
             residual = norm(self.b - (self.k @ x - shift * (self.m @ x))) / self.load
             if residual <= rtol or j == self._limit:
                 return ShiftedResult(x, j, float(residual), bool(residual <= rtol))
             self._extend()
+
+    def solve_many(self, shifts, *, rtol=1e-8, block=8):
+        """Yield checked solutions in shift order with blocked field reconstruction.
+
+        One load, one fixed anchor. A reduced residual only schedules checks.
+        The original sparse equations decide convergence, also after basis
+        exhaustion. A group can extend the basis before its first result is
+        yielded. Each result reports the dimension used for that field.
+        Additional large arrays use about 3 × n × block complex entries plus
+        small projected workspaces. Retained output vectors are independent.
+        """
+        shifts = np.asarray(shifts, dtype=complex)
+        if shifts.ndim != 1 or not np.isfinite(shifts).all() or not 0 < rtol < 1:
+            raise ValueError("Expected finite shifts and 0 < rtol < 1")
+        if isinstance(block, bool) or not isinstance(block, Integral) or block < 1:
+            raise ValueError("Expected a positive integer block size")
+        for i in range(0, len(shifts), block):
+            yield from self._group(shifts[i : i + block], rtol)
+
+    def _group(self, shifts, rtol):
+        if not self.dimension:
+            self._extend()
+        coeff = np.zeros((self.u.shape[1], len(shifts)), dtype=complex)
+        dimensions = []
+        for col, shift in enumerate(shifts):
+            while True:
+                j = self.dimension
+                small, rhs, y = self._project(shift)
+                if j == self._limit or norm(rhs - small @ y) / self.load <= rtol:
+                    coeff[:j, col] = y
+                    dimensions.append(j)
+                    break
+                self._extend()
+
+        # Later extensions leave the first j columns intact. Pad shorter y with zero.
+        x = self.u[:, : self.dimension] @ coeff[: self.dimension]
+        residual = self.m @ x
+        residual *= shifts
+        residual -= self.k @ x
+        residual += self.b[:, None]
+        for col, shift in enumerate(shifts):
+            value = norm(residual[:, col]) / self.load
+            if value > rtol and dimensions[col] < self._limit:
+                # Inexact inverse or accumulated Arnoldi error. Keep true checks.
+                yield self.solve(shift, rtol=rtol)
+            else:
+                yield ShiftedResult(
+                    x[:, col].copy(), dimensions[col], float(value), bool(value <= rtol)
+                )

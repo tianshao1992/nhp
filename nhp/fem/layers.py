@@ -1,5 +1,7 @@
 """等截面分层系统 / Cosine diagonalization of a uniform free-ended chain."""
 
+from contextlib import nullcontext
+
 import numpy as np
 from scipy import sparse
 from scipy.fft import dct, idct
@@ -36,6 +38,26 @@ def solve_layers(a, coupling, loads, *, pardiso_threads=None):
     a.eliminate_zeros()
     if not np.isfinite(a.data).all() or np.any(a.diagonal() <= 0) or (a - a.T).nnz:
         raise ValueError("Expected a finite symmetric positive definite cross-section")
+
+    # Independent layers share A. Uniform loads live in the constant mode even
+    # with coupling. Avoid round-trip DCT leakage between very unequal loads.
+    uniform = all(np.array_equal(row, b[0]) for row in b[1:])
+    if uniform or not d.any():
+        factor = (
+            nullcontext(splu(a.tocsc(), permc_spec="MMD_AT_PLUS_A").solve)
+            if pardiso_threads is None
+            else sequence(a, threads=pardiso_threads)
+        )
+        with factor as solve:
+            if uniform:
+                x = solve(np.asarray(b[0], dtype=float))
+                return np.broadcast_to(x, b.shape).copy()
+            # Limit temporary dense blocks to 16 layers, including a partial tail.
+            out = np.empty(b.shape)
+            for start in range(0, len(b), 16):
+                rows = slice(start, start + 16)
+                out[rows] = solve(np.asfortranarray(b[rows].T, dtype=float)).T
+            return out
 
     # L = Qᵀ diag(λ) Q with Q the orthonormal DCT-II on cell centers.
     rhs = dct(b.astype(float, copy=False), axis=0, norm="ortho")
