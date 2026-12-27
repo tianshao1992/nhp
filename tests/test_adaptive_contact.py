@@ -13,6 +13,7 @@ from nhp.analysis.contact_order import _timing
 from nhp.fem import ContactHarmonics
 from nhp.forces import Friction
 from research.sparse_solvers.contact_harmonics import chain
+from research.sparse_solvers.contact_resonance import compare, problem
 
 
 def law(preload):
@@ -37,6 +38,49 @@ class Sequence:
 
 
 class ContactOrderTests(unittest.TestCase):
+    def test_omitted_resonant_harmonic_vetoes_an_apparent_stop(self):
+        base, probed = compare(7, 1e-4, [0, 2])
+        self.assertTrue(base["converged"])
+        self.assertFalse(base["passed"])
+        self.assertEqual(base["order"], 5)
+        self.assertGreater(base["duration"], 0.04)
+        self.assertLess(base["field"], 1e-12)
+        self.assertTrue(probed["passed"])
+        self.assertEqual(probed["order"], 11)
+        self.assertLess(probed["duration"], 1e-5)
+        self.assertEqual(probed["probes"], 2)
+
+    def test_probe_does_not_claim_a_root_or_guarantee_a_wider_band(self):
+        solver, b, force = problem()
+        policy = AdaptiveContact((1, 3, 5), probe=2)
+        run = policy.solve(solver, 1.0, b, force, HBConfig(1, 128, "analytic"))
+        self.assertFalse(run.converged)
+        last = run.history[-1]
+        self.assertEqual((last.reason, last.matches, last.probe.order), ("probe", 0, 7))
+        self.assertIn("duration", last.probe.reason)
+        self.assertLess(last.probe.refined_error, last.probe.initial_error)
+        self.assertEqual(len(run.solution.displacement), 6)
+        short, wide = compare(9, 1e-4, [2, 8])
+        self.assertTrue(short["converged"])
+        self.assertFalse(short["passed"])
+        self.assertTrue(wide["passed"])
+        with self.assertRaisesRegex(ValueError, "including probe"):
+            policy.solve(solver, 1.0, b, force, HBConfig(1, 14))
+
+    def test_unreliable_predictor_prevents_acceptance(self):
+        class BadProbe(Sequence):
+            def predict(self, *args, **kwargs):
+                return SimpleNamespace(initial_error=1.0, refined_error=2.0, refined=response(7))
+
+        run = AdaptiveContact((1, 3, 5), probe=2).solve(
+            BadProbe(response(1), response(3), response(5)), 1, [[0]], law(0), HBConfig()
+        )
+        self.assertFalse(run.converged)
+        self.assertEqual(run.history[-1].probe.reason, "residual")
+        for p in (-1, True, 1.5):
+            with self.assertRaisesRegex(ValueError, "probe"):
+                AdaptiveContact((1, 3), probe=p)
+
     def test_small_coefficient_change_can_hide_three_impacts_instead_of_one(self):
         a, b = response(1), response(3, mode=3)
         force = law(0)

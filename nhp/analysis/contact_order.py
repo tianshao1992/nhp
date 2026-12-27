@@ -16,6 +16,18 @@ if TYPE_CHECKING:
 
 
 @dataclass(frozen=True)
+class ContactProbe:
+    """A higher-order prediction can veto a stop, but cannot replace an equilibrium."""
+
+    order: int
+    reason: str
+    initial_error: float
+    refined_error: float | None
+    phase: float | None = None
+    duration: float | None = None
+
+
+@dataclass(frozen=True)
 class ContactStep:
     """One corrected order. Angles in radians, changes relative to the preceding order."""
 
@@ -31,6 +43,7 @@ class ContactStep:
     matches: int = 0
     reason: str = "initial"
     starts: tuple[float, ...] = ()  # One transition into each mode, modulo 2π.
+    probe: ContactProbe | None = None
 
 
 @dataclass(frozen=True)
@@ -81,6 +94,8 @@ class AdaptiveContact:
     每阶重解。相邻阶都要核对事件顺序、每段时长、切换相位和周期量。
     Absolute tolerances use the units of displacement, phase (rad) or work.
     A match is evidence of consistency only. Both orders can miss the same event.
+    Set probe to the number of extra harmonics to check at each provisional stop.
+    The probe needs additional frequency blocks, including beyond orders[-1].
     """
 
     orders: tuple[int, ...]
@@ -92,6 +107,7 @@ class AdaptiveContact:
     loss_rtol: float = 0.005
     loss_atol: float = 0.0
     confirmations: int = 2
+    probe: int = 0
 
     def __post_init__(self):
         orders = tuple(self.orders)
@@ -102,6 +118,8 @@ class AdaptiveContact:
         ):
             raise ValueError("Choose positive orders with increments of at least two")
         object.__setattr__(self, "orders", orders)
+        if isinstance(self.probe, bool) or not isinstance(self.probe, Integral) or self.probe < 0:
+            raise ValueError("probe must be a nonnegative integer")
         if (
             isinstance(self.confirmations, bool)
             or not isinstance(self.confirmations, Integral)
@@ -158,6 +176,36 @@ class AdaptiveContact:
             reason=",".join(failed) or "match",
         )
 
+    def _probe(self, solver, omega, b, law, config, step, d, events, options):
+        """在 H+p 上重投影并用同一个切线修正两次。Never seed the next solve from the probe."""
+        h = step.order + self.probe
+        trial = solver.predict(
+            omega,
+            b[: h + 1],
+            law,
+            replace(config, harmonics=h),
+            d,
+            refine=True,
+            timing_hook=options.get("timing_hook"),
+        )
+        initial, error = trial.initial_error, trial.refined_error
+        if (
+            trial.refined is None
+            or error is None
+            or not (error <= options.get("max_err", 1e-10) or error < initial)
+        ):
+            return ContactProbe(h, "residual", initial, error)
+        cycle, switches = _inspect(law, trial.refined)
+        check = self._compare(
+            ContactStep(h, cycle, tuple(m for m, _ in switches)),
+            trial.refined,
+            switches,
+            step,
+            np.pad(d, ((0, self.probe), (0, 0))),
+            events,
+        )
+        return ContactProbe(h, check.reason, initial, error, check.phase, check.duration)
+
     def solve(
         self,
         solver,
@@ -186,8 +234,11 @@ class AdaptiveContact:
         start = self.orders[0]
         if b.ndim != 2 or not len(b) or len(b) > self.orders[-1] + 1 or b[start + 1 :].any():
             raise ValueError("All applied harmonics must fit the first order")
-        if config.samples <= 2 * self.orders[-1]:
-            raise ValueError("Samples must exceed twice the highest requested order")
+        highest = self.orders[-1] + self.probe
+        if config.samples <= 2 * highest:
+            raise ValueError(
+                "Samples must exceed twice the highest requested order including probe"
+            )
         if expected_modes is not None:
             expected_modes = tuple(m for m, _ in groupby(expected_modes))
             if len(expected_modes) > 1 and expected_modes[0] == expected_modes[-1]:
@@ -199,7 +250,7 @@ class AdaptiveContact:
                 "negative",
             }:
                 raise ValueError("Invalid expected contact modes")
-        b = np.pad(b, ((0, self.orders[-1] + 1 - len(b)), (0, 0)))
+        b = np.pad(b, ((0, highest + 1 - len(b)), (0, 0)))
         if options.get("seed_order") is not None:
             raise ValueError("Use initial or include the lower order in orders")
         history = []
@@ -226,6 +277,11 @@ class AdaptiveContact:
                 and next(_rotations(expected_modes, step.modes), None) is None
             ):
                 step = replace(step, reason="unexpected sequence", matches=0)
+            if self.probe and step.matches >= self.confirmations:
+                probe = self._probe(solver, omega, b, law, config, step, d, events, options)
+                step = replace(step, probe=probe)
+                if probe.reason != "match":
+                    step = replace(step, reason="probe", matches=0)
             history.append(step)
             if on_step is not None:
                 on_step(step)
