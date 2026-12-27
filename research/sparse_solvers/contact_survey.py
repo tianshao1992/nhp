@@ -8,7 +8,13 @@ import numpy as np
 from nhp.analysis.contact_cycle import _inspect
 from nhp.fem import ContactHarmonics
 from nhp.tools.Results import write_csv
-from research.sparse_solvers.contact_branch import CASES, branch, correct, crossing
+from research.sparse_solvers.contact_branch import (
+    CASES,
+    branch,
+    correct,
+    crossing,
+    transfer_maximum,
+)
 from research.sparse_solvers.contact_harmonics import chain
 from research.sparse_solvers.run import record
 
@@ -102,6 +108,38 @@ def local_arcs(solver, case, points, orders, *, offset=5e-4, step=5e-5, limit=50
             raise ArithmeticError(f"No maximum bracketed near the anchor at H{h}")
 
 
+def transfer_arcs(solver, case, points, orders, *, targets=(), width=1.25e-5):
+    """Carry the maximum between orders even if a particular target disappears.
+
+    两侧都低于目标才允许数交点。范围过宽时缩短截面，过窄时加宽。
+    An unresolved chart raises. A new trace from a lower anchor remains possible.
+    """
+    peak = next((p for p in points if p.turn), None)
+    if peak is None or peak.turn != "max" or not 0 < width < np.inf:
+        raise ValueError("Need a first maximum and a positive half-width")
+    if targets and not min(targets) > max(points[0].k, points[-1].k):
+        raise ValueError("The initial arc must cover both sides of the targets")
+    yield case, points
+    for h in orders:
+        if h <= len(peak.d) - 1:
+            raise ValueError("Orders must be strictly increasing")
+        fine = replace(case, order=h)
+        for factor in (1, 0.5, 2, 0.25, 4):
+            try:
+                arc = transfer_maximum(solver, fine, peak, width=factor * width)
+            except (ValueError, ArithmeticError) as exc:
+                reason = str(exc)
+                continue
+            if targets and min(targets) <= max(arc[0].k, arc[-1].k):
+                reason = "Target outside the two corrected flanks"
+                continue
+            peak = arc[1]
+            yield fine, arc
+            break
+        else:
+            raise ArithmeticError(f"Unresolved transfer at H{h}: {reason}")
+
+
 def follow_maximum(solver, case, points, orders, **options):
     """Keep only the first maximum at each order."""
     for fine, path in local_arcs(solver, case, points, orders, **options):
@@ -130,6 +168,9 @@ def main():
     parser.add_argument("--step", type=float, default=3e-4)
     parser.add_argument("--limit", type=int, default=400)
     parser.add_argument("--orders", nargs="+", type=int, default=[95])
+    parser.add_argument(
+        "--transfer", action="store_true", help="Predict from the last maximum and tangent"
+    )
     parser.add_argument("--targets", nargs="*", type=float, default=[])
     parser.add_argument(
         "--local-targets",
@@ -168,7 +209,8 @@ def main():
             write_csv(folder / "counts.csv", roots)
         if len(args.orders) > 1 or args.time_turn or args.local_targets:
             local = []
-            for fine, path in local_arcs(
+            follow = transfer_arcs if args.transfer else local_arcs
+            for fine, path in follow(
                 solver, case, points, args.orders[1:], targets=args.local_targets
             ):
                 pt = next(p for p in path if p.turn == "max")

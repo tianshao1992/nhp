@@ -16,7 +16,13 @@ from research.sparse_solvers.contact_branch import CASES, Point, branch, crossin
 from research.sparse_solvers.contact_discovery import _coverage, discover, find_pair
 from research.sparse_solvers.contact_harmonics import chain
 from research.sparse_solvers.contact_replay import time_maximum
-from research.sparse_solvers.contact_survey import follow_maximum, intersections, local_arcs, scan
+from research.sparse_solvers.contact_survey import (
+    follow_maximum,
+    intersections,
+    local_arcs,
+    scan,
+    transfer_arcs,
+)
 from research.sparse_solvers.contact_validation import _recheck, assess, matching, validate
 
 
@@ -79,6 +85,21 @@ class ContactDiscoveryTests(unittest.TestCase):
         fine, path = track[-1]
         self.assertAlmostEqual(max(p.k for p in path), 562.664336, delta=2e-5)
         self.assertEqual(intersections(solver, fine, path, target), [])
+        # The fixed-k roots disappear, but the directed turn can still be
+        # carried to a finer harmonic space without any fixed-k initialization.
+        with patch(
+            "research.sparse_solvers.contact_survey.correct", side_effect=AssertionError("LM")
+        ):
+            _, (_, lifted), (_, higher) = list(
+                transfer_arcs(solver, case, points, [127, 159], targets=[target])
+            )
+        tip = next(p for p in path if p.turn)
+        self.assertAlmostEqual(lifted[1].k, tip.k, delta=2e-6)
+        np.testing.assert_allclose(lifted[1].d, tip.d, atol=1e-10, rtol=0)
+        self.assertAlmostEqual(higher[1].k, 562.651802, delta=2e-5)
+        self.assertEqual(intersections(solver, fine, lifted, target), [])
+        with self.assertRaisesRegex(ArithmeticError, "Unresolved transfer"):
+            list(transfer_arcs(solver, case, points, [127], width=1e-10))
 
         with self.assertRaisesRegex(ValueError, "Local targets"):
             list(local_arcs(solver, case, points, [127], offset=1.5e-4, targets=[550]))

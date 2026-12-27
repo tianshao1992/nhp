@@ -8,7 +8,7 @@ import torch
 
 from nhp import HBConfig
 from nhp.analysis import contact_cycle
-from nhp.continuation import ArcLengthSolver, refine_turn
+from nhp.continuation import ArcLengthSolver, refine_turn, turn_sections
 from nhp.continuation.arclength import _tangent
 from nhp.fem import ContactHarmonics
 from nhp.forces import Friction
@@ -70,6 +70,13 @@ class _Path:
     def scalar(value):
         return torch.as_tensor(value, dtype=torch.float64)
 
+    def point(self, state, tangent, norm, turn=""):
+        k = np.exp(state[0, -1].item() / SCALE)
+        d = self.eq.phasor(state[0, :-1].numpy())
+        d[0] = d[0].real
+        direction = self.eq.phasor(tangent[0, :-1].numpy()) if turn else None
+        return Point(k, d, tangent[0, -1].item(), norm, turn, direction)
+
     def equations(self, state, jacobian):
         y = state.numpy().ravel()
         k = np.exp(y[-1] / SCALE)
@@ -110,18 +117,38 @@ class Point:
     slope: float
     residual: float
     turn: str = ""
+    direction: np.ndarray | None = None
+
+
+def transfer_maximum(solver, case, peak, *, width=1.25e-5):
+    """Rebalance a previous turn in an enriched space, without fixing its stiffness.
+
+    将旧峰与其位移切线补零。在三个横截面上同时解位移和刚度。
+    width is a half-length in scaled coordinates. Requires a short regular chart.
+    """
+    n = case.order + 1 - len(peak.d)
+    if peak.turn != "max" or peak.direction is None or n < 1 or not 0 < width < np.inf:
+        raise ValueError("Need a directed maximum, higher order and finite positive half-width")
+    pad = ((0, n), (0, 0))
+    center = torch.from_numpy(np.r_[_pairs(np.pad(peak.d, pad)), SCALE * np.log(peak.k)])[None]
+    t = torch.from_numpy(np.r_[_pairs(np.pad(peak.direction, pad)), 0.0])[None]
+    offset = width * t / torch.linalg.vector_norm(t)
+    path = _Path(solver, case)
+    sections = turn_sections(path.equations, center - offset, center + offset)
+    bracket = []
+    for label, (z, tangent) in zip(("", "max", ""), sections, strict=True):
+        r, _ = path.equations(z, False)
+        bracket.append(path.point(z, tangent, r.abs().max().item(), label))
+    a, b, c = bracket
+    if not (a.slope > 0 > c.slope and b.k > max(a.k, c.k)):
+        raise ArithmeticError("Transferred sections do not bracket a local maximum")
+    return bracket
 
 
 def _walk(solver, case, k, d, limit, step, refine):
     path = _Path(solver, case)
     arc = ArcLengthSolver(path, case.step if step is None else step, max_err=1e-11)
     y = torch.from_numpy(np.r_[_pairs(d), SCALE * np.log(k)])[None]
-
-    def point(state, tangent, norm, turn=""):
-        k = np.exp(state[0, -1].item() / SCALE)
-        d = path.eq.phasor(state[0, :-1].numpy())
-        d[0] = d[0].real
-        return Point(k, d, tangent[0, -1].item(), norm, turn)
 
     if refine:
         r, j = path.equations(y, True)
@@ -134,7 +161,7 @@ def _walk(solver, case, k, d, limit, step, refine):
     for _ in range(limit):
         prev = y
         y = arc._advance(y, path.equations, torch.ones_like(y), 1.0, lambda _: True, ("kn",))
-        end = point(y, arc.last_tangent, arc.last_info.scaled_residual)
+        end = path.point(y, arc.last_tangent, arc.last_info.scaled_residual)
         if refine:
             if end.slope == 0 or slope == 0:
                 raise ArithmeticError("Stationary endpoint needs a shifted arc step")
@@ -142,7 +169,7 @@ def _walk(solver, case, k, d, limit, step, refine):
                 # 不在回程重启求解器。Insert a turn without changing the arc direction.
                 z, t = refine_turn(path.equations, prev, y)
                 r, _ = path.equations(z, False)
-                yield point(z, t, r.abs().max().item(), "max" if slope > 0 else "min"), None
+                yield path.point(z, t, r.abs().max().item(), "max" if slope > 0 else "min"), None
             elif slope * (y - prev)[0, -1].item() < 0:
                 raise ArithmeticError("Unresolved reversals inside one step, reduce step size")
             slope = end.slope
