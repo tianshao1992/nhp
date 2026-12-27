@@ -14,10 +14,11 @@ from scipy.io import loadmat
 from demo.basics.run import main
 from nhp import HarmonicBalance, HBConfig
 from nhp.continuation import FrequencySweep, ParameterSweep, SweepLimit
+from nhp.continuation.branch import _endpoint
 from nhp.forces import Cubic, Gap
 from nhp.harmonic import Model
 from nhp.loads import HarmonicLoad
-from nhp.local import NewtonSolver
+from nhp.local import NewtonSolver, SolverError
 from nhp.tools.Results import gap_records, save_mat
 
 
@@ -37,6 +38,32 @@ def mat_contents(sweep):
 
 
 class SweepTests(unittest.TestCase):
+    def test_frequency_seeds_and_endpoint_inherit_tolerance(self):
+        for method in ("ad", "analytic"):
+            config = FrequencySweep(5.1, 5.85, arc_len=0.12, endpoints=True, max_err=1e-12)
+            steps = list(config.steps(oscillator(method)))
+            self.assertEqual(steps[-1][0].item(), config.stop)
+            self.assertLessEqual(max(s.scaled_residual for _, _, s in steps), config.max_err)
+        probe = FrequencySweep(4.2, 4.0, probe=4.1, secant=True, max_err=1e-12)
+        first, second, *_ = probe.steps(oscillator())
+        self.assertLessEqual(max(first[-1].scaled_residual, second[-1].scaled_residual), 1e-12)
+
+    def test_retry_uses_the_whole_chord_and_keeps_failed_status(self):
+        solver = NewtonSolver(oscillator(), max_iter=0, max_err=1e-12)
+        w = solver.balance.scalar(4.0)
+        q = NewtonSolver(solver.balance).solve_w_X(w)
+        left = w + 3, q + 3
+        right = w - 1, q - 1
+        x, info = _endpoint(solver, w, w, left, right)
+        torch.testing.assert_close(x, q)
+        self.assertEqual((info.attempts, info.section), (2, "endpoint-chord"))
+        with self.assertRaisesRegex(SolverError, "chord retry") as error:
+            _endpoint(solver, w, w, (w + 3, q + 4), right)
+        self.assertEqual(error.exception.info.attempts, 2)
+        with self.assertRaises(SolverError) as error:
+            _endpoint(solver, w, w + 5, left, right)
+        self.assertEqual(error.exception.info.attempts, 1)
+
     def test_warm_start_corrects_both_seeds(self):
         problem = oscillator()
         initial = NewtonSolver(problem).solve_w_X(3.9)

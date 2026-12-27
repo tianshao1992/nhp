@@ -1,6 +1,6 @@
 """沿弧长顺序保存解与截面交点 / Record accepted states without sorting by frequency."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from math import isfinite
 from warnings import warn
 
@@ -61,6 +61,31 @@ class Sweep:
 
 class SweepLimit(RuntimeError):
     """The requested endpoint was not reached within the configured point budget."""
+
+
+def _endpoint(solver, frequency, target, before, after):
+    """Retry a failed endpoint only with the chord through the two bracketing states."""
+    p0, x0 = before
+    p1, x1 = after
+    try:
+        q = solver.solve_w_X(frequency, X0=x1)
+    except SolverError as first:
+        fraction = (target - p0) / (p1 - p0)
+        if not 0.0 < fraction.item() < 1.0:
+            raise
+        seed = x0 + fraction * (x1 - x0)
+        try:
+            q = solver.solve_w_X(frequency, X0=seed)
+        except SolverError as second:
+            info = replace(
+                second.info,
+                attempts=2,
+                section="endpoint-chord",
+                message=f"Endpoint failed ({first.info.message}), chord retry: {second.info.message}",
+            )
+            raise SolverError(info) from second
+        return q, replace(solver.last_info, attempts=2, section="endpoint-chord")
+    return q, solver.last_info
 
 
 def _collect(aft, steps, *, coordinate="w", frequency=None, keep_history=False):

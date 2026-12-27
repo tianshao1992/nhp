@@ -7,7 +7,7 @@ import torch
 
 from ..local import NewtonSolver
 from .arclength import ArcLengthSolver
-from .branch import SweepLimit, _collect
+from .branch import SweepLimit, _collect, _endpoint
 from .isola import loop_steps
 
 
@@ -53,6 +53,8 @@ class FrequencySweep:
         默认只用探测点估计步长。With secant=True both seeds belong to the curve
         and the previous accepted point orients each step. endpoints=True retains
         the starting point and solves at the exact stopping frequency after a crossing.
+        Both seeds and the endpoint inherit max_err unless overridden in newton_options.
+        After failure at the endpoint, retry once from the local chord, with the same tolerance.
         """
         start, stop, probe = self.start, self.stop, self.probe
         secant, endpoints = self.secant, self.endpoints
@@ -68,7 +70,7 @@ class FrequencySweep:
             raise ValueError("provide a probe frequency different from start")
         if secant and (probe is None or not 0 < (probe - start) / (stop - start) <= 1):
             raise ValueError("secant continuation requires a probe between start and stop")
-        settings = {"max_iter": 20} | (self.newton_options or {})
+        settings = {"max_iter": 20, "max_err": self.max_err} | (self.newton_options or {})
         ds = self.arc_len
         newton = NewtonSolver(problem, **settings)
         w = newton.balance.scalar(start)
@@ -108,9 +110,9 @@ class FrequencySweep:
                 previous = old
             crossing = direction * (w.item() - stop)
             if endpoints and crossing > 0:
-                w = newton.balance.scalar(stop)
-                x = newton.solve_w_X(w, X0=x)
-                yield w, x, newton.last_info
+                target = newton.balance.scalar(stop)
+                x, info = _endpoint(newton, target, target, old, (w, x))
+                yield target, x, info
                 return
             yield w, x, arc.last_info
             if crossing >= 0 or (self.lower_limit is not None and w.item() <= self.lower_limit):
