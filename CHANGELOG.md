@@ -34,6 +34,14 @@ python -m docs.build_pages
 
 </details>
 
+## 2026-12-28 · 稀疏测试顺序与环境隔离
+
+**影响** PARDISO、工业矩阵和气藏测试只替换 Python 读取的环境副本，避免 Windows 在还原整个进程环境时删除原值为空的变量，导致后续 Git 子进程出错。求解器行为不变。
+
+**复核** 已复现 PARDISO 测试先运行时日志测试中的 Git 初始化失败。修改后运行 `python -m unittest tests.test_pardiso tests.test_industrial tests.test_reservoir tests.test_changelog` 涉及的模块及相关回归，112 项中 106 项通过，6 项设备测试在 CPU 模式跳过。逐组检查子进程中的空值数量及 Git 退出码。
+
+- [05ace24](https://github.com/tianshao1992/nhp/commit/05ace246928a260ce3ed19ac441fb88bec4d05f4) Keep sparse benchmark fixtures from clearing empty Windows environment values
+
 ## 2026-12-28 · 稀疏求解的尺度保护与逐列验收
 
 **影响** [有限元接口](docs/fem.md)补充了 Schur 单列、分批、重排和块 PCG 的量纲反例。高风险列缩放后求解，分别核验原始和对角加权残差。不能无损缩放的 Schur 载荷将明确报错。实数 PARDISO 输入先归并重复坐标，保护调用方的 CSR 数组，与 PCG、Schur 和固定界面降阶共用相对对称性检查。Craig–Bampton 在质量内积前缩放非零修正方向。复数一般矩阵和单列 PCG 的接口不变。
