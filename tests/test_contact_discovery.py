@@ -1,5 +1,6 @@
 """Separate harmonic root discovery from a posteriori reference matching."""
 
+import csv
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -77,7 +78,12 @@ class ContactDiscoveryTests(unittest.TestCase):
             rows, _ = discover(Path(tmp), [562.6], [95, 127])
             self.assertEqual([r["side"] for r in rows], ["out", "return"])
             self.assertFalse(any(r["accepted"] for r in rows))
-            self.assertEqual((Path(tmp) / "paths.csv").read_text().count("test failure"), 2)
+            with (Path(tmp) / "paths.csv").open(encoding="utf-8", newline="") as report:
+                failed = list(csv.DictReader(report))
+            self.assertEqual(len(failed), 2)
+            for row in failed:
+                self.assertEqual((row["order"], row["failed_order"]), ("95", "127"))
+                self.assertEqual(row["error"], "test failure")
 
     def test_invalid_targets_rejected_before_any_solve(self):
         for targets in ([], [562.6, 562.6], [-1], [np.nan]):

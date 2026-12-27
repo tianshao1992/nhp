@@ -162,6 +162,25 @@ class ContactOrderTests(unittest.TestCase):
         )
         np.testing.assert_allclose(a.history[-1].starts, b.history[-1].starts, atol=1e-9, rtol=0)
 
+    def test_progress_keeps_completed_steps_and_propagates_later_failures(self):
+        class FailingSequence(Sequence):
+            def solve(self, omega, b, force, config, *, initial):
+                if config.harmonics == 5:
+                    raise ArithmeticError("lost equilibrium")
+                return super().solve(omega, b, force, config, initial=initial)
+
+        steps = []
+        with self.assertRaisesRegex(ArithmeticError, "lost equilibrium"):
+            AdaptiveContact((1, 3, 5)).solve(
+                FailingSequence(response(1), response(3)),
+                1.0,
+                [[0]],
+                law(0),
+                HBConfig(),
+                on_step=steps.append,
+            )
+        self.assertEqual([(s.order, s.matches) for s in steps], [(1, 0), (3, 1)])
+
     def test_never_silently_drop_forcing_or_use_an_unsupported_contact(self):
         policy = AdaptiveContact((1, 3))
         b = np.array([[0, 0], [0, 0], [0, 1]])

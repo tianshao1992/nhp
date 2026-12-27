@@ -81,6 +81,7 @@ def discover(folder, targets, orders, *, step=1.25e-5):
                 k=k,
                 side=side,
                 order=None,
+                failed_order=None,
                 accepted=False,
                 field=None,
                 work=None,
@@ -117,6 +118,8 @@ def discover(folder, targets, orders, *, step=1.25e-5):
             except (SolverError, ArithmeticError, np.linalg.LinAlgError) as exc:
                 summary["error"] = str(exc)
                 summary["order"] = steps[-1].order if steps else None
+                if len(steps) < len(policy.orders):
+                    summary["failed_order"] = policy.orders[len(steps)]
             for item in steps:
                 rows.append(
                     dict(
