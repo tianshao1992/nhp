@@ -34,6 +34,15 @@ python -m docs.build_pages
 
 </details>
 
+## 2026-12-27 · 近共振时间参照的初态消元与固定刚度跨阶复算
+
+**影响** [带外共振](docs/contact_survey.md)的分段时间参照在七变量校正停滞时，先以切换相位为未知量，解四维线性周期条件消去初始机械状态，再回到完整方程精化。原闭合阈值和段内不等式保持不变。[高阶接触](docs/contact_krylov.md)补充用同一初值绕开校正失败阶次的对照。该升阶顺序仅用于实验，未改变默认行为。
+
+**复核** 重现第 17 次谐波附近的求根停滞，核对 105 组默认与强制消元参照。补充模拟停滞的回归。两个指定刚度保留 H383 的失败，改变升阶序列后分别核对两支的事件和时域乘子。已跑 `python -m unittest tests.test_adaptive_contact`、全库 673 项回归、Ruff 和 `python -m docs.build_guide`。跨阶后的解支仍需重新识别，不能由某阶校正失败推断无根。
+
+- [ba34366](https://github.com/tianshao1992/nhp/commit/ba34366f97d3739e5f891d652944033e4e798b07) Explain periodic state elimination and a fixed-stiffness order restart near grazing
+- [829474e](https://github.com/tianshao1992/nhp/commit/829474eb49e7267d6b831bf2d50d84f380f8b403) Eliminate periodic initial states when the near-resonant affine reference stalls
+
 ## 2026-12-27 · 摩擦折返的灵敏度、三条周期解与倍周期响应
 
 **影响** [实验 14](docs/methods/14_turn_sensitivity.ipynb)与[实验 15](docs/methods/15_contact_family.ipynb)补齐了[折返与两周期验证](docs/contact_family.md)。`nhp.continuation.turn_gradient` 在光滑简单折返处用一个转置方程计算极值的参数导数，输入为同一尺度下的双精度雅可比、切线和参数列。`contact_survey --gradient` 输出三个接触参数的对数灵敏度。`contact_validation` 可选 `--extend` 沿局部峰两侧延伸，或用 `--retrace-from` 跨过前段折返后从主搜索下界逐阶重走。默认沿用原加载与局部传递。新实验 `contact_family` 核验一条弧上的多个候选，利用开离截面的扰动给出两周期种子，按半基频和第二驱动谐波重求。
