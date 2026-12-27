@@ -34,6 +34,17 @@ python -m docs.build_pages
 
 </details>
 
+## 2026-12-27 · Schur 内点批量恢复与活跃载荷重排
+
+**影响** [SchurPCG](docs/fem.md) 在分批求解时共享内点回代和全场残差乘法，仅对未通过且仍有预算的列单独重启。可选 `solve(..., batch_size=q, pack=True)` 按凝聚和粗空间校正后的实际残差重排，再按输入顺序返回结果。额外存储一份界面乘载荷列数的残差数组，单批直接跳过。默认仍逐列。`with_cache(..., actions=N, batch_size=q)` 按批宽测局部成本，N 计批作用次数。[梁和气藏试验](research/sparse_solvers/README.md)支持 `--pack --pilot`，梁可指定 `--idle` 和 `--layout` 检验首列偏差。
+
+**复核** 已运行 `python -m unittest tests.test_schur tests.test_residual tests.test_sparse_solvers tests.test_reservoir tests.test_campaign tests.test_pcg tests.test_block_pcg tests.test_compliance` 及 Ruff。本机对照内部位移、混合载荷换序、稀疏粗空间、迭代限步、不同批宽与固定边界气藏邻域。重排不能识别所有非零载荷的求解难度。即使能准确估计剩余工作量，校准费也可能抵消缓存收益。比较时包含分区、分解、校准、回代和独立复核。
+
+- [d8ee968](https://github.com/tianshao1992/nhp/commit/d8ee968f67b7c6b40ddf8f8b5bfc1d60278e8c80) Validate packed pilot loads in double precision and bypass single-panel reordering
+- [89cc58f](https://github.com/tianshao1992/nhp/commit/89cc58fd4b669ad652dce0043feb9458be6ac75d) Test first active Schur panel forecasts against mixed order and fixed storage controls
+- [d5cae3b](https://github.com/tianshao1992/nhp/commit/d5cae3bc049abfbc65bc3f5b16ce6b5e0e1072a2) Pack active Schur loads after condensation and calibrate local cache costs at panel width
+- [efe9249](https://github.com/tianshao1992/nhp/commit/efe9249ee9f6a742dd43e35bf2067212c0ffdd6f) Batch Schur interior recovery and full residual checks before selective column retries
+
 ## 2026-12-27 · 弹性弱模态与同位静柔度复核
 
 **影响** 新增 [`nhp.fem.compliance_bounds`](docs/fem.md)，为少量同位静力载荷计算驻值柔度、独立方向投影增量和可选上界。与块 PCG 共用小型能量矩阵的判秩逻辑，保留原求解器停止条件。仅适用于严格对称的实正定 CSR。矩阵界针对载荷组合的二次型，小增量不能排除遗漏软模态。[H8 试验](research/sparse_solvers/README.md)对照三列和六列插值、预条件方向、物理方向与有限步校正。`--balance` 在求解开始时加入物理粗空间，`--floor` 以精确整数运算核实小模型的谱下界，再用有理数独立核验自柔度区间。
