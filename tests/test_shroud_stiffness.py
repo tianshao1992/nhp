@@ -44,6 +44,18 @@ class StiffnessTests(unittest.TestCase):
             stiff.response(stiff.assemble(cold, stiff.OVERLAP).total, model.ref)
         path = stiff.StiffnessPath(model, stiff.OVERLAP)
         points = list(path.trace(300, step=0.14))
+        # Two of the three roots of each target share one step with a fold.
+        near = list(stiff.stiffness_events(path.linearize, points, [265.8, 114.9365]))
+        self.assertEqual([name for name, _ in near].count("k=114.9365"), 3)
+        for k in (265.8, 114.9365):
+            hits = [
+                p for label, p in near if label != "fold" and abs(np.exp(p.state[-1]) - k) < 1e-7
+            ]
+            self.assertEqual(len(hits), 3)
+            self.assertGreater(
+                min(np.linalg.norm(a.state - b.state) for a, b in zip(hits, hits[1:])), 1e-5
+            )
+            self.assertLess(max(path.check(frames, p)["field_bound_N"] for p in hits), 1e-7)
         events = list(stiff.stiffness_events(path.linearize, points, [192]))
         self.assertEqual([k for k, p in events], ["k=192", "fold", "k=192", "fold", "k=192"])
         results = [path.check(frames, p) for k, p in events]

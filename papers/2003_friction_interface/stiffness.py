@@ -46,7 +46,7 @@ def stiffness_events(linearize, path, targets):
     """Re-solve all bracketed intersections of a log-stiffness branch."""
     tests = {"fold": lambda p: p.tangent[-1]}
     for k in targets:
-        label = f"k={k:g}"
+        label = "k=" + np.format_float_positional(float(k), trim="-")
         if not 0 < k < np.inf or label in tests:
             raise ValueError("Need distinct, positive target stiffnesses")
         tests[label] = lambda p, k=k: p.state[-1] - np.log(k)

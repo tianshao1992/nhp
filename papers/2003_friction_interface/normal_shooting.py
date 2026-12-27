@@ -5,6 +5,7 @@ from math import tau
 
 import numpy as np
 from scipy.integrate import solve_ivp
+from scipy.optimize import brentq
 
 from nhp.continuation.section import correct_section, section_events, trace_sections
 from papers.disk import ALPHA, BETA
@@ -19,10 +20,11 @@ QUADRATURE = np.polynomial.legendre.leggauss(48)
 class Shooting:
     """X = [x, dx/dθ] in µm, z = [X(0), log(kn)]. Retain all physical DOFs."""
 
-    def __init__(self, panels=64, rtol=2e-11):
+    def __init__(self, panels=64, rtol=2e-11, *, extrema=False):
         if type(panels) is not int or panels < 1 or not 1e-13 <= rtol < 1:
             raise ValueError("Need a positive panel count and relative tolerance in [1e-13,1)")
         self.panels, self.rtol = panels, rtol
+        self.extrema = extrema
         frames, model = specimen(1, mu=0)
         frame, omega = frames[0], tau * model.ref
         self.delta = np.asarray(OVERLAP)
@@ -45,15 +47,52 @@ class Shooting:
         u = 1e6 * np.linalg.solve(frame.dynamic(omega).toarray(), f)
         self.seed = np.r_[u.real, -u.imag, np.log(model.law.kn)]
 
-    def crossing(self, j, closed):
+    def crossing(self, j, closed, start=None):
         """Stop once, then reverse the direction after switching the contact state."""
 
         def gap(theta, y):
-            return self.delta[j] + self.B[j] @ y.reshape(2 * self.n, -1)[: self.n, 0]
+            x = y.reshape(2 * self.n, -1)[:, 0]
+            value = self.delta[j] + self.B[j] @ x[: self.n]
+            # Remove the known root at restart without moving the trajectory.
+            if start is None:
+                return value
+            if theta == start:
+                return self.B[j] @ x[self.n :]
+            return value / (theta - start)
 
         gap.terminal = True
         gap.direction = -1 if closed else 1
         return gap
+
+    def turning(self, j):
+        """同时检查极大、极小值。An integration step can skip two zeros."""
+
+        def rate(theta, y):
+            return self.B[j] @ y.reshape(2 * self.n, -1)[self.n :, 0]
+
+        return rate
+
+    def first_event(self, result, active, events):
+        """Use a wrong-side extremum to bracket a previously missed first crossing."""
+        end = result.t[-1]
+        switches, turns = result.t_events[: len(active)], result.t_events[len(active) :]
+        j = next((i for i, times in enumerate(switches) if len(times)), None)
+        for i, times in enumerate(turns):
+            a = result.t[0]
+            for t in times:
+                if t >= end:
+                    break
+                gap = self.delta[i] + self.B[i] @ result.sol(t).reshape(2 * self.n, -1)[: self.n, 0]
+                if abs(gap) < 1e-12:
+                    raise ArithmeticError("Unresolved grazing contact")
+                if (gap > 0) != active[i]:
+                    if a >= t or gap * events[i](a, result.sol(a)) >= 0:
+                        raise ArithmeticError("Unresolved contact before an extremum")
+                    end = brentq(lambda theta: events[i](theta, result.sol(theta)), a, t)
+                    j = i
+                    break
+                a = t
+        return end, j
 
     def integrate(self, z, *, keep=False):
         """联合积分 [X, Φ, b] / Propagate state, initial-state and log-stiffness variations."""
@@ -64,7 +103,7 @@ class Shooting:
         k, n = np.exp(z[-1]), self.n
         Y = np.column_stack([z[:-1], np.eye(2 * n), np.zeros(2 * n)])
         active = self.B @ z[:n] + self.delta > 0
-        arcs, t = [], 0.0
+        arcs, t, last = [], 0.0, None
         for _ in range(60):
             # On this arc the force depends affinely on X and linearly on kn.
             dA = np.zeros_like(self.A)
@@ -79,6 +118,12 @@ class Shooting:
                 dy[:, -1] += dA @ state[:, 0] + c
                 return dy.ravel()
 
+            events = [
+                self.crossing(j, on, t if self.extrema and j == last else None)
+                for j, on in enumerate(active)
+            ]
+            if self.extrema:
+                events += [self.turning(j) for j in range(len(active))]
             result = solve_ivp(
                 rhs,
                 (t, tau),
@@ -87,23 +132,26 @@ class Shooting:
                 rtol=self.rtol,
                 atol=0.05 * self.rtol,
                 max_step=tau / self.panels,
-                dense_output=keep,
-                events=[self.crossing(j, on) for j, on in enumerate(active)],
+                dense_output=keep or self.extrema,
+                events=events,
             )
-            end = result.t[-1]
-            if not result.success or end - t < 1e-11:
-                raise ArithmeticError("Integration failed or repeated event")
-            Y = result.y[:, -1].reshape(Y.shape)
+            if not result.success:
+                raise ArithmeticError("Integration failed")
+            end, j = self.first_event(result, active, events)
+            if end - t < 1e-11:
+                raise ArithmeticError("Repeated event")
+            y = result.sol(end) if end < result.t[-1] else result.y[:, -1]
+            Y = y.reshape(Y.shape)
             if keep:
                 arcs.append((t, end, active.copy(), result.sol))
             if end >= tau:
                 return Y, arcs
             # The vector field is continuous at zero force. No saltation jump.
-            j = next(i for i, times in enumerate(result.t_events) if len(times))
             gaps = self.B @ Y[:n, 0] + self.delta
             if np.count_nonzero(abs(gaps) < 1e-10) != 1 or abs(self.B[j] @ Y[n:, 0]) < 1e-9:
                 raise ArithmeticError("Unresolved simultaneous or grazing contact")
             active[j] = not active[j]
+            last = j
             t = end
         raise ArithmeticError("Too many contact switches")
 
@@ -128,19 +176,31 @@ class Shooting:
 
         return section_events(self.linearize, path, {"flip": test})
 
-    def replay(self, z):
+    def direct(self, z, periods=1):
         """不分段复算 / Integrate the positive-part law directly without event logic."""
+        if type(periods) is not int or periods < 1:
+            raise ValueError("Expected a positive integer period count")
 
         def rhs(theta, x):
             compression = np.maximum(self.B @ x[: self.n] + self.delta, 0)
             return self.A @ x + self.F * np.cos(theta) - np.exp(z[-1]) * self.Q @ compression
 
         result = solve_ivp(
-            rhs, (0, tau), z[:-1], method="DOP853", max_step=tau / 1024, rtol=2e-12, atol=1e-13
+            rhs,
+            (0, periods * tau),
+            z[:-1],
+            method="DOP853",
+            max_step=tau / 1024,
+            t_eval=tau * np.arange(1, periods + 1),
+            rtol=2e-12,
+            atol=1e-13,
         )
         if not result.success:
             raise ArithmeticError("Direct replay failed")
-        return np.max(abs(result.y[:, -1] - z[:-1]))
+        return result.y.T
+
+    def replay(self, z):
+        return np.max(abs(self.direct(z)[0] - z[:-1]))
 
     def measure(self, point):
         """Compare exactly the first normal harmonic and area-weighted open fraction."""

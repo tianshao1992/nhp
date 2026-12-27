@@ -78,7 +78,9 @@ def correct_section(linearize, predictor, normal, *, tol=1e-10, limit=10):
 
 
 def locate_section(linearize, left, right, event, *, tol=1e-10):
-    """Re-solve on planes normal to the chord. Never interpolate physical results."""
+    """Re-solve normal to the chord. Require both equation and event residuals ≤ tol."""
+    if not 0 < tol < np.inf:
+        raise ValueError("Expected a positive finite section tolerance")
     chord = right.state - left.state
     if min(chord @ left.tangent, chord @ right.tangent) <= 0:
         raise ArithmeticError("Refine the branch before locating a section")
@@ -87,9 +89,16 @@ def locate_section(linearize, left, right, event, *, tol=1e-10):
     def value(s):
         if s not in points:
             points[s] = correct_section(linearize, left.state + s * chord, chord, tol=tol)
-        return event(points[s])
+        result = event(points[s])
+        if not np.isfinite(result):
+            raise ArithmeticError("Nonfinite event value")
+        return result
 
-    return points[brentq(value, 0, 1, xtol=1e-11)]
+    s = brentq(value, 0, 1, xtol=min(1e-11, tol))
+    # A jump in a switching tangent can change sign without passing through zero.
+    if abs(value(s)) > tol:
+        raise ArithmeticError("Unresolved event residual after section search")
+    return points[s]
 
 
 def trace_sections(
@@ -124,16 +133,33 @@ def trace_sections(
     raise ArithmeticError("Point budget exhausted before the target section")
 
 
-def section_events(linearize, path, events):
-    """Yield (label, section) for sign changes, counting a shared endpoint once."""
+def section_events(linearize, path, events, *, tol=1e-10):
+    """Find signed events in branch order, allowing one simple parameter fold per step.
+
+    Scale event values and the residual to the same absolute tolerance.
+    More than one turn within a step can still be missed.
+    """
+    if not 0 < tol < np.inf:
+        raise ValueError("Expected a positive finite section tolerance")
     for i, (left, right) in enumerate(zip(path, path[1:])):
+        nodes = (left, right)
+        if left.tangent[-1] * right.tangent[-1] < 0:
+            # 两侧分别找交点 / Equal endpoint signs can hide two target crossings.
+            turn = locate_section(linearize, left, right, lambda p: p.tangent[-1], tol=tol)
+            nodes = (left, turn, right)
         found = []
         for label, event in events.items():
-            a, b = event(left), event(right)
-            if not np.isfinite([a, b]).all():
+            values = [event(p) for p in nodes]
+            if not np.isfinite(values).all():
                 raise ArithmeticError("Nonfinite event value")
-            if i == 0 and a == 0:
+            if len(nodes) == 3 and abs(values[1]) <= tol:
+                values[1] = 0.0  # One shared event at the corrected turning point.
+            if i == 0 and values[0] == 0:
                 yield label, left
-            if a < 0 < b or b < 0 < a or b == 0:
-                found.append((label, locate_section(linearize, left, right, event)))
+            for j, (a, b) in enumerate(zip(values, values[1:])):
+                if b == 0:
+                    found.append((label, nodes[j + 1]))
+                elif a < 0 < b or b < 0 < a:
+                    p = locate_section(linearize, nodes[j], nodes[j + 1], event, tol=tol)
+                    found.append((label, p))
         yield from sorted(found, key=lambda item: left.tangent @ (item[1].state - left.state))
