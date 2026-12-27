@@ -8,6 +8,7 @@ import numpy as np
 from scipy import sparse
 from scipy.sparse.linalg import eigsh
 
+from nhp.fem import refine_h8
 from nhp.models.ndcsi4 import (
     FACES,
     H8,
@@ -27,16 +28,17 @@ OUT = Path(__file__).resolve().parent / "2010_reduced_frf/results/fem"
 MESH = Path(__file__).resolve().parents[1] / "research/sector_mesh/results" / Path(H8[0]).name
 
 
-def sector(download=False, *, backend="skfem", device=None):
+def sector(download=False, *, backend="skfem", device=None, split=1):
     """只约束内径与盘切面 / Return the unconstrained FE matrices and the open-shroud trace.
 
     crown = (LOW, HIGH). weights[i] is the area fraction of pair i on one joint.
     """
     x, cells, groups = simple(MESH.parent, download=download)
+    x, cells, groups = refine_h8(x, cells, split, groups=groups)
     disk, crown = connections(x, groups)
     t0, t1 = trace(len(x), groups["DIRICHLET"], [disk])
-    _, low = patch(x, cells, crown[0])
-    _, high = patch(x, cells, crown[1])
+    _, low = patch(x, cells, crown[0], split=split)
+    _, high = patch(x, cells, crown[1], split=split)
     np.testing.assert_allclose(low, high, rtol=1e-6, atol=0)
     fe = assemble(x, cells, backend=backend, device=device)
     return x, cells, groups, fe, t0, t1, crown, high / high.sum()

@@ -4,21 +4,9 @@ import numpy as np
 
 from papers.disk import problem
 from papers.output import COLORS, plot, save, table
-from papers.response import amplitude, contact, solve, trace
+from papers.response import amplitude, contact, crossings, trace
 
 PAPER = "2009_peak_sensitivity"
-
-
-def crossings(hb, path, target):
-    """按弧长顺序找交点，再定频校正 / Correct each crossing at exactly the same frequency."""
-    roots = []
-    for (left, x), (right, y) in zip(path, path[1:]):
-        if min(left, right) <= target < max(left, right):
-            seed = x + (y - x) * ((target - left) / (right - left))
-            q = solve(hb, target, seed)
-            if all((q - r).norm() > 1e-5 for r in roots):
-                roots.append(q)
-    return sorted(roots, key=lambda q: amplitude(q, 1))
 
 
 def main():

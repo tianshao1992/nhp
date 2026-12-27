@@ -20,6 +20,17 @@ python -m papers.fem --download
 - `python -m papers.fem --report` 读取已有各篇结果刷新图册，无需网格、Pandoc 或联网。缺图或缺表会明确报错。
 - `python -m unittest discover -s tests -p "test_shroud*.py"` 运行回归检查。未缓存网格的机器会跳过需要它的测试。
 
+### 网格加密和全阶非线性核验
+
+已有网格时可在根目录运行以下两项独立检查。默认只做前两档，输出留在对应论文的 `results/fem/mesh_*`。使用 `--solver pardiso` 时须将 `MKL_RT` 设为 oneMKL 运行库的绝对路径。
+
+```bash
+python -m papers.2010_reduced_frf.refinement --max-split 2
+python -m papers.2018_instability_boundary.mesh_folds --split 1 2
+```
+
+第一项将同一扇区每条单元边等分，比较模态解和全阶稀疏解的 H3 受迫峰、耗能及预压导数。第二项用 H7 延拓两条折叠线，在二者之间以全阶柔度重算三个周期解。两项均保持接头参数和面积合力，独立检查有限元平衡、相对位移和周期功。全阶指每个谐波保留该扇区的全部自由度，仍有谐波截断和面积平均假设。折叠线不能替代全盘稳定性计算。
+
 ### 同一模型的 CPU 和 GPU 对照
 
 [有限元与摩擦计时](../research/benchmarks/README.md)比较 scikit-fem、Warp CPU 和 Warp CUDA。可在下方 `problem(...)` 中加入 `backend="warp", device="cpu"` 或 `backend="warp", device="cuda:0"`。这两个参数只影响 H8 装配，`derivatives` 独立选择接触导数。运行 `python -m research.sector_mesh.benchmark --warp` 可比较三个预压、两种谐波阶数下的时间、Fourier 系数、接触状态及能量收支。

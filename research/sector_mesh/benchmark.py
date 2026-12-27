@@ -25,7 +25,7 @@ def measure(p, h, backend, device):
     model.modes.cache_clear()
     model.geometry.cache_clear()
     t0 = perf_counter()
-    model.geometry(backend=backend, device=device)
+    model.geometry(backend=backend, device=device, split=1)
     if device.startswith("cuda"):
         import warp as wp
 

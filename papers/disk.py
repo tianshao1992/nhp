@@ -4,15 +4,17 @@ The HB coordinates are relative axial and compressive displacements in µm.
 Frequencies passed to nhp are angular (rad/s). Loads and tractions here are in N.
 """
 
+from contextlib import contextmanager
 from dataclasses import dataclass
 from functools import lru_cache
 from math import tau
 
 import numpy as np
 import torch
-from scipy.sparse.linalg import eigsh, splu
+from scipy.sparse.linalg import LinearOperator, eigsh, splu
 
 from nhp import HarmonicBalance, HBConfig
+from nhp.fem import pardiso_sequence
 from nhp.forces import Friction
 from nhp.models.ndcsi4 import PITCH, shroud_map
 
@@ -35,22 +37,38 @@ class Modes:
     shapes: np.ndarray
     static: np.ndarray
 
+    def dynamic(self, omega):
+        """Dynamic stiffness for the physical angular frequency of one harmonic."""
+        z = (1 + 1j * BETA * omega) * self.stiffness
+        return z + (1j * ALPHA * omega - omega**2) * self.mass
+
     def direct(self, omega):
         """Untruncated sparse reference in µm/N."""
-        z = (1 + 1j * BETA * omega) * self.stiffness
-        z = z + (1j * ALPHA * omega - omega**2) * self.mass
-        return 1e6 * self.ports @ splu(z.tocsc()).solve(self.ports.conj().T)
+        with factor(self.dynamic(omega)) as solve:
+            return 1e6 * self.ports @ solve(self.ports.conj().T)
 
 
-@lru_cache(maxsize=3)
-def geometry(*, backend="skfem", device=None):
-    return sector(backend=backend, device=device)
+@contextmanager
+def factor(matrix, solver="scipy"):
+    """Reuse one sparse factor for all loads. Real stiffness must be SPD for PARDISO."""
+    if solver == "pardiso":
+        with pardiso_sequence(matrix.tocsr(), threads=1) as solve:
+            yield solve
+    elif solver == "scipy":
+        yield splu(matrix.tocsc()).solve
+    else:
+        raise ValueError("solver must be scipy or pardiso")
 
 
-@lru_cache(maxsize=24)
-def modes(nd, *, backend="skfem", device=None):
+@lru_cache(maxsize=3, typed=True)
+def geometry(*, backend="skfem", device=None, split=1):
+    return sector(backend=backend, device=device, split=split)
+
+
+@lru_cache(maxsize=24, typed=True)
+def modes(nd, *, backend="skfem", device=None, split=1, solver="scipy"):
     """Harmonic h uses nd = (h EO) mod 8, including nd = 0 for the mean."""
-    x, _, _, fe, t0, t1, crown, weights = geometry(backend=backend, device=device)
+    x, _, _, fe, t0, t1, crown, weights = geometry(backend=backend, device=device, split=split)
     phase = nd * PITCH
     t = t0 + np.exp(-1j * phase) * t1
     jump = np.kron(weights, np.eye(3)) @ shroud_map(len(x), crown, phase)
@@ -62,9 +80,18 @@ def modes(nd, *, backend="skfem", device=None):
     if nd in (0, 4):
         t, ports = t.real, ports.real
     m, k = (t.conj().T @ a @ t for a in (fe.M, fe.K))
-    lam, v = eigsh(k, M=m, k=48, sigma=0, v0=np.random.default_rng(10).normal(size=k.shape[0]))
+    with factor(k, solver) as solve:
+        inverse = LinearOperator(k.shape, matvec=solve, dtype=k.dtype)
+        lam, v = eigsh(
+            k,
+            M=m,
+            k=48,
+            sigma=0,
+            OPinv=inverse,
+            v0=np.random.default_rng(10).normal(size=k.shape[0]),
+        )
+        static = 1e6 * ports @ solve(ports.conj().T)
     order = np.argsort(lam)
-    static = 1e6 * ports @ splu(k.tocsc()).solve(ports.conj().T)
     return Modes(m, k, ports, lam[order], ports @ v[:, order], static)
 
 
@@ -75,14 +102,27 @@ class Joint:
     device = torch.device("cpu")
 
     def __init__(
-        self, harmonics, eo, count, drive, corrected=True, *, backend="skfem", device=None
+        self,
+        harmonics,
+        eo,
+        count,
+        drive,
+        corrected=True,
+        *,
+        backend="skfem",
+        device=None,
+        split=1,
+        solver="scipy",
     ):
         if not 1 <= count <= 48 or harmonics < 1:
             raise ValueError("require 1..48 modes and a positive harmonic order")
         self.eo = eo
         self.h = np.arange(harmonics + 1)
         # 回代时沿用本次装配 / Keep the same FE matrices for independent work recovery.
-        self.sectors = [modes(h * eo % 8, backend=backend, device=device) for h in self.h]
+        self.sectors = [
+            modes(h * eo % 8, backend=backend, device=device, split=split, solver=solver)
+            for h in self.h
+        ]
         self.lam = np.array([m.values[:count] for m in self.sectors])
         self.damping = ALPHA + BETA * self.lam
         v = np.array([m.shapes[:, :count] for m in self.sectors])
@@ -172,11 +212,15 @@ def problem(
     derivatives="analytic",
     backend="skfem",
     device=None,
+    split=1,
+    solver="scipy",
 ):
     """p>0 is the static normal force. p<0 sets a clearance of −p/kn µm.
 
     仅选择 H8 装配设备 / The modal reduction and HB solve remain on CPU.
     """
-    joint = Joint(h, eo, count, drive, corrected, backend=backend, device=device)
+    joint = Joint(
+        h, eo, count, drive, corrected, backend=backend, device=device, split=split, solver=solver
+    )
     fn = Friction((0, 1), kx=kt, ky=kn, n0=p, mu=mu, integration="event")
     return HarmonicBalance(joint, joint, fn, HBConfig(h, 128, derivatives))

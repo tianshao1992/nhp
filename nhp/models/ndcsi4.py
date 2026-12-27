@@ -75,12 +75,12 @@ def assemble(x, cells, *, backend="skfem", device=None):
     )
 
 
-def patch(x, cells, side):
-    """每个平面四边形的面积均分给四角 / Lump the nine original face areas onto 16 nodes."""
+def patch(x, cells, side, *, split=1):
+    """每个平面四边形的面积均分给四角 / Lump the refined 3×3 face onto its nodes."""
     faces = cells[:, FACES].reshape(-1, 4)
     faces = faces[np.isin(faces, side).all(axis=1)]
-    if len(faces) != 9 or len(side) != 16:
-        raise ValueError("Expected a 3 by 3 H8 shroud face")
+    if len(faces) != (3 * split) ** 2 or len(side) != (3 * split + 1) ** 2:
+        raise ValueError("Expected a uniformly subdivided 3 by 3 H8 shroud face")
     a, b, c, d = x[faces].transpose(1, 0, 2)
     areas = 0.5 * np.linalg.norm(np.cross(c - a, d - b), axis=1)
     nodal = np.bincount(faces.ravel(), weights=np.repeat(areas / 4, 4), minlength=len(x))

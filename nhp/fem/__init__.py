@@ -13,6 +13,7 @@ from .matrices import FEMatrices
 from .pcg import PCG, PCGResult, rigid_body_modes
 from .ports import PortUpdate
 from .reduction import craig_bampton
+from .refinement import refine_h8
 from .residual import accurate_residual
 from .schur import SchurPCG, SchurResult, layer_partition
 from .separable import box_solve
@@ -45,6 +46,7 @@ __all__ = [
     "pardiso_sequence",
     "read_abaqus",
     "read_ansys",
+    "refine_h8",
     "rigid_body_modes",
     "solve_layers",
 ]

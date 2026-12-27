@@ -31,6 +31,18 @@ def trace(hb, start, stop, step=2.0, seed=None, limit=600):
     raise ArithmeticError(f"branch did not reach {stop} Hz, stopped at {branch[-1][0]}")
 
 
+def crossings(hb, path, target):
+    """按弧长顺序找交点，再定频校正 / Correct each crossing at exactly the same frequency."""
+    roots = []
+    for (left, x), (right, y) in zip(path, path[1:]):
+        if min(left, right) <= target < max(left, right):
+            seed = x + (y - x) * ((target - left) / (right - left))
+            q = solve(hb, target, seed)
+            if all((q - r).norm() > 1e-5 for r in roots):
+                roots.append(q)
+    return sorted(roots, key=lambda q: amplitude(q, 1))
+
+
 def amplitude(q, dof=0):
     """Modulus of relative motion, µm. At EO4 the axial displacement per blade is half."""
     return q.reshape(-1, 2, 2)[1, :, dof].norm().item()
