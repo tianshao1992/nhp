@@ -13,7 +13,13 @@ from research.sparse_solvers.contact_branch import CASES, OMEGA, correct, trace
 from research.sparse_solvers.contact_duration import crossings, follow, grazing
 from research.sparse_solvers.contact_harmonics import chain
 from research.sparse_solvers.contact_refinement import _audit, spectrum
-from research.sparse_solvers.contact_replay import _hidden_entry, _normal_event, integrate, replay
+from research.sparse_solvers.contact_replay import (
+    _hidden_entry,
+    _normal_event,
+    integrate,
+    recontact,
+    replay,
+)
 from research.sparse_solvers.contact_shooting import SIZE, _Cycle, _difference_pair, _seed, diagnose
 
 
@@ -151,6 +157,20 @@ class ShootingTests(unittest.TestCase):
         self.assertAlmostEqual(row["gap_phase"], 4.35, delta=0.01)
         self.assertIsNone(row["growth"])
         self.assertIsNone(row["radius"])
+
+    def test_invalid_gap_can_seed_a_separate_time_solution_only_after_recontact(self):
+        four = self.roots[1]
+        with self.assertRaisesRegex(ArithmeticError, "No resolved positive peak"):
+            recontact(self.case, 560, four)
+        recovered = recontact(self.case, 562.6, four, difference=True)
+        self.assertEqual(sum(mode == "open" for mode, _ in recovered.events), 5)
+        self.assertLess(recovered.phase, 1e-8)
+        self.assertLess(recovered.closure, 1e-8)
+        self.assertLess(recovered.flow_error, 1e-8)
+        self.assertAlmostEqual(recovered.radius, 0.68445894, places=6)
+        self.assertEqual(recovered.events[-2][0], "positive")
+        # The original four-contact guess still fails its own test.
+        self.assertFalse(diagnose(self.case, four.x, four.displacement, 562.6)["passed"])
 
     def test_grazing_is_distinct_from_the_five_contact_turn(self):
         before, limit, after = grazing(self.roots[1], 128)

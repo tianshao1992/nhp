@@ -32,7 +32,17 @@ def _hidden_entry(sol, normal):
     return None
 
 
-def integrate(initial, start, k, *, case=CASES[31], samples=None, step_scale=1.0, check_peaks=True):
+def integrate(
+    initial,
+    start,
+    k,
+    *,
+    case=CASES[31],
+    samples=None,
+    step_scale=1.0,
+    check_peaks=True,
+    event_states=None,
+):
     """Independent DOP853 integration. Detect the next event without a prescribed phase."""
     law = case.law(k)
     if not 0 < step_scale <= 1:
@@ -123,6 +133,8 @@ def integrate(initial, start, k, *, case=CASES[31], samples=None, step_scale=1.0
         if sol.status == 0 and entry is None:
             return state, modes, edges
         edges.append(left)
+        if event_states is not None:
+            event_states.append(state.copy())
         if mode == "open":
             speed = law.kx * (vt @ state[8:])
             offset = -law.kx * (vt @ state[:8])
@@ -158,6 +170,10 @@ class Reference:
     flow_radius: float
 
 
+def _fit(cycle, seed):
+    return root(cycle.match, seed, method="lm", jac=True, tol=1e-12, options={"maxiter": 120}).x
+
+
 def replay(case, k, out, *, difference=False, step_scale=1.0):
     """Fit a periodic orbit, then integrate without supplying the switching times.
 
@@ -167,13 +183,52 @@ def replay(case, k, out, *, difference=False, step_scale=1.0):
     law = case.law(k)
     start, modes, seed = _seed(law, case.omega, out.x, out.displacement)
     cycle = _Cycle(law, case.omega, start, modes)
-    state = root(cycle.match, seed, method="lm", jac=True, tol=1e-12, options={"maxiter": 120}).x
+    state = _fit(cycle, seed)
     return _verify(
         replace(case, target=k, order=len(out.displacement) - 1),
         cycle,
         state,
         difference,
         step_scale,
+    )
+
+
+def recontact(case, k, out, *, difference=False, step_scale=1.0):
+    """Try a new time orbit after a closed shooting solution misses recontact.
+
+    自由积分只猜测次序和初值。两档步长必须一致，随后重新求周期解。
+    case.target is the stiffness of out. k is the requested time-domain stiffness.
+    Never substitute this result for the rejected HB candidate in a coverage count.
+    """
+    law = case.law(k)
+    start, modes, seed = _seed(case.law(case.target), case.omega, out.x, out.displacement)
+    old = _Cycle(law, case.omega, start, modes)
+    state = _fit(old, seed)
+    report = _audit(case, old, state, samples=512)
+    if report["gap_peak"] is None or not 1e-8 < report["gap_peak"] < np.inf:
+        raise ArithmeticError("No resolved positive peak inside a closed orbit's open interval")
+
+    initial = state[:SIZE]
+    _, coarse, times = integrate(initial, start, k, case=case, step_scale=step_scale)
+    states = [initial]
+    _, fine, edges = integrate(
+        initial, start, k, case=case, step_scale=step_scale / 2, event_states=states
+    )
+    if (
+        fine != coarse
+        or fine[-1] != "open"
+        or fine.count("open") <= modes.count("open")
+        or not np.max(abs(np.subtract(times, edges))) < 1e-8
+    ):
+        raise ArithmeticError("Free integration did not resolve a new contact sequence")
+    cycle = _Cycle(law, case.omega, start, fine)
+    state = _fit(cycle, np.r_[np.concatenate(states), edges])
+    return _verify(
+        replace(case, target=k, order=len(out.displacement) - 1),
+        cycle,
+        state,
+        difference,
+        step_scale / 2,
     )
 
 
