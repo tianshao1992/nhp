@@ -98,6 +98,8 @@ The [paper catalog](papers/README.md) covers 30 Petrov entries and the Wang isol
 
 **Moving folds and period doubling.** [Lab 14](docs/methods/14_turn_sensitivity.ipynb) differentiates the limiting stiffness with one bordered adjoint and checks three derivatives by re-solving neighboring folds. [Lab 15](docs/methods/15_contact_family.ipynb) finds three coexisting periodic responses, locates a multiplier crossing −1, and checks a two-period response in both time and frequency domains.
 
+**Resolving weak subharmonics.** [Lab 16](docs/methods/16_contact_amplitude.ipynb) fixes the norm of the odd harmonics, solves for stiffness, then checks both predictors at the same stiffness. [The comparison](docs/contact_limits.md) shows how harmonic truncation shifts a fold and distorts a small alternating response even at tiny equilibrium residuals.
+
 ```bash
 git clone https://github.com/tianshao1992/nhp.git
 cd nhp

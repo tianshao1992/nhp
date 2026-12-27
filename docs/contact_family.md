@@ -1,6 +1,6 @@
 # 从折返灵敏度到两周期运动
 
-[实验 14 · 伴随导数](methods/14_turn_sensitivity.ipynb) · [实验 15 · 多解与失稳](methods/15_contact_family.ipynb) · [弧长定位](contact_survey.md) · [掠碰与高阶重解](contact_krylov.md)
+[实验 14 · 伴随导数](methods/14_turn_sensitivity.ipynb) · [实验 15 · 多解与失稳](methods/15_contact_family.ipynb) · [弧长定位](contact_survey.md) · [掠碰与高阶重解](contact_krylov.md) · [实验 16 · 近临界两周期支](contact_limits.md)
 
 同一处接触的**极限刚度**、**周期解的稳定性**和**失稳后实际出现的运动**是三个问题。下面在四节点八自由度链上逐个回答。单位质量，$C=0.05M+0.02K$，切向刚度 $k_t=2$，摩擦系数 $\mu=0.3$，激励向量为 $(\cos\omega t,\sin\omega t)$。接头在开离、粘着、正滑与负滑之间切换。数值均无量纲。这里考察的是定频加载路径上 $k_n$ 的局部极大值，不是幅频曲线的共振峰。
 
