@@ -83,6 +83,7 @@ for p in (points[0], points[-1]):
 11. **全粘的判断可靠吗？** [实验 18](methods/18_shroud_stick.ipynb)找出采样点之间的微滑。[叶冠分区与全阶核查](shroud_patches.md)把判据用于最多 256 对节点的八叶盘。
 12. **滑块记忆如何求导？** [双切向解析切线](jenkins_tangent.md)从初始切力的周期闭合条件求雅可比，分开验证摩擦功、预载偏导与滑移判据。
 13. **怎样只解一次转置系统就得到多个灵敏度？** [分布接触与伴随](distributed_balance.md)从三个实坐标的局部块构造全局算子，推导移动采样网格带来的秩一项。
+14. **闭合残差很小，横向切力就正确吗？** [双圆盘几何初值](jenkins_closure.md)解释弱收缩时的伪切力，逐个采样点验证几何初值，再重放整个周期。
 
 [移动端点与二阶导数](methods/07_event_derivatives.ipynb) · [七组标准对照](derivatives.md) · [高刚度残差检查](gap_1d_solver.md)
 
