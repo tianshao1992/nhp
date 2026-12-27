@@ -79,6 +79,8 @@ CHAPTERS.extend(
         ("normal-shooting", "用时域打靶复核刚度折点", DOCS / "normal_shooting.md"),
         ("period-doubling", "双周期分支与半频谐波", DOCS / "period_doubling.md"),
         ("period-four", "四周期响应和窄稳定区间", DOCS / "period_four.md"),
+        ("friction-replay", "中央差分与开闭步冲量补偿", DOCS / "friction_replay.md"),
+        ("friction-shooting", "摩擦射击和重复解的识别", DOCS / "friction_shooting.md"),
         ("mixed-reaction", "超大刚度的位移与反力校正", DOCS / "mixed_reaction.md"),
         ("fe-plan", "叶盘有限元扩展计划", DOCS / "fem_plan.md"),
         ("map", "架构与扩展", DOCS / "architecture.md"),
