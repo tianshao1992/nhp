@@ -10,7 +10,7 @@ from scipy.sparse.linalg import splu
 from nhp import HarmonicBalance, HarmonicLoad, HBConfig, NewtonSolver
 from nhp.fem import FEMatrices
 from nhp.fem.contact_harmonics import ContactHarmonics
-from nhp.forces import Cubic, Friction
+from nhp.forces import Cubic, DoubleGap, Friction
 from nhp.timing import Timings
 
 
@@ -78,6 +78,31 @@ class ContactHarmonicsTests(unittest.TestCase):
                     self.solver.recover(1.4, self.b, law, cfg, base.displacement + 1e-5)
                 with self.assertRaisesRegex(ValueError, "DC"):
                     self.solver.recover(1.4, self.b, law, cfg, base.displacement + 1j)
+
+    def test_tiny_load_requires_relative_field_balance(self):
+        # Z₁=1 and F(x)=x, so x=b/2. A zero port guess reconstructs x=b.
+        solver = ContactHarmonics(FEMatrices(K=[[2.0]], M=[[1.0]]), [[1.0]], [[1.0]])
+        law = DoubleGap([0], 0.0, 1.0)
+        for backend in ("ad", "analytic"):
+            config = HBConfig(1, 32, backend)
+            for amplitude in (1e-100, 1e-175):
+                b = np.array([[0.0], [amplitude]])
+                with self.assertRaisesRegex(ArithmeticError, "independent force"):
+                    solver.recover(1.0, b, law, config, 0 * b)
+                out = solver.recover(1.0, b, law, config, b / 2)
+                self.assertLess(abs(2 * out.x[1, 0] / amplitude - 1), 1e-12)
+                self.assertLess(out.field_residual, 1e-12)
+
+    def test_large_load_does_not_mask_field_error(self):
+        # A well-balanced large second load must not hide the smaller first defect.
+        solver = ContactHarmonics(
+            FEMatrices(K=2 * np.eye(2), M=np.eye(2)), [[1.0], [0.0]], np.eye(2)
+        )
+        b = np.array([[0.0, 0.0], [1e150, 1e160]])
+        law = DoubleGap([0], 0.0, 1.0)
+        config = HBConfig(1, 32, "analytic")
+        with self.assertRaisesRegex(ArithmeticError, "independent force"):
+            solver.recover(1.0, b, law, config, np.zeros((2, 1)), max_err=2e150, rtol=1e-12)
 
     def test_profile_separates_cold_response_and_exact_state_reuse(self):
         from research.sparse_solvers.contact_harmonics import study

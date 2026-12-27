@@ -2,10 +2,12 @@
 
 from collections import OrderedDict
 from dataclasses import dataclass
+from math import hypot
 from numbers import Integral
 
 import numpy as np
 import torch
+from scipy.linalg import norm
 from scipy.sparse import hstack
 from scipy.sparse.linalg import splu
 
@@ -307,18 +309,24 @@ class ContactHarmonics:
                 if not np.isfinite(port_error) or port_error > max_err:
                     raise ArithmeticError(f"Port residual {port_error:.3e} exceeds {max_err:.3e}")
         with measure(timing_hook, "contact.balance"):
+            # BLAS nrm2 within each harmonic, scaled hypot across harmonics.
+            # Squaring very small loads can otherwise turn a relative check into an absolute one.
             errors, field_errors, norms = [], [], []
             for h, nu in enumerate(frequencies):
                 u = x[h]
                 load = self._l @ b[h]
                 r = self._k @ u - nu**2 * (self._m @ u) + 1j * nu * (self._c @ u)
-                errors.append(np.linalg.norm(r + self._v @ reaction[h] - load))
+                errors.append(norm(r + self._v @ reaction[h] - load, check_finite=False))
                 if port_atol is not None:
-                    field_errors.append(np.linalg.norm(r + self._v @ field_force[h] - load))
-                norms.append(np.linalg.norm(load))
-            scale = np.linalg.norm(norms) or 1.0
-            residual = np.linalg.norm(errors) / scale
-            field_residual = np.linalg.norm(field_errors) / scale if field_errors else residual
+                    field_errors.append(
+                        norm(r + self._v @ field_force[h] - load, check_finite=False)
+                    )
+                norms.append(norm(load, check_finite=False))
+            scale = hypot(*norms) or 1.0
+            if not np.isfinite(scale):
+                raise ArithmeticError("Rescale the harmonic loads")
+            residual = hypot(*errors) / scale
+            field_residual = hypot(*field_errors) / scale if field_errors else residual
         if not np.isfinite(residual) or residual > rtol:
             raise ArithmeticError(f"Full harmonic residual {residual:.3e} exceeds {rtol:.3e}")
         return ContactResult(
