@@ -34,6 +34,17 @@ python -m docs.build_pages
 
 </details>
 
+## 2026-12-27 · 纯频域双支搜索、停阶对照与验证流程
+
+**影响** [实验 09](docs/methods/09_contact_discovery.ipynb)和[算法对照](docs/contact_discovery.md)演示从刚度加载路径获得谐波初值、用伪弧长找回程根、逐段选阶，再独立核验。新增 `research.sparse_solvers.contact_discovery`，只在指定 `--audit` 且频域决策已保存后运行射击，不向求解器传入预期模式。原 `AdaptiveContact.solve` 增加可选 `on_step`，每个已完成的校正阶次回调一次，异常仍向调用者传播。实验保留已完成的历史，区分失败阶次和末次成功阶次。更新 [开发流程](AGENTS.md)，要求用同工况对照说明数值技巧的收益、代价、反例和适用范围，并在交付前执行测试和文档复查。
+
+**复核** 已执行 `python -m research.sparse_solvers.contact_discovery --audit`、刚度 562.67 的失败对照、弧长步长减半与 DOP853 复核。已从空内核运行第 09 本实验，执行文档代码、`python -m unittest discover -s tests -v`、Ruff、`python -m docs.build_guide` 和 `python -m docs.build_pages`。检查了离线章节、公式和本地链接。算例限于既定耦合链和已选加载路径上的局部折返。采样高点不能代替精确折点，离散双根与连续两次通过也不能保证找全解。
+
+- [ce49ef6](https://github.com/tianshao1992/nhp/commit/ce49ef66d92a281e595e4d780c47e0fb17877ebb) Compare contact discovery and stopping rules in a reproducible ninth lab and guide
+- [fdd577a](https://github.com/tianshao1992/nhp/commit/fdd577a0ab0460a10e7abb18f8eec98f7c6d9756) Report failed and last successful harmonic orders separately on continuation paths
+- [0c727f7](https://github.com/tianshao1992/nhp/commit/0c727f72132b4fb28204f18018b5ef7ff7d53366) Discover contact pairs by harmonic continuation before independent shooting checks
+- [cb4729a](https://github.com/tianshao1992/nhp/commit/cb4729ac3a0676ce66c5f73dd2d2bbdb7a38d6af) Require reproducible numerical comparisons, regression tests and reader-facing guides
+
 ## 2026-12-27 · 摩擦分离的逐段选阶与高阶事件定位
 
 **影响** [选阶方法](docs/harmonic.md)新增可选的 `nhp.analysis.AdaptiveContact`。单个二维事件摩擦端口升阶后，核对相对于激励的切换相位、每段时长、整体和分方向振动系数、峰力和功。默认连续两次达标才停止。若预算耗尽仍返回末阶平衡解及未通过的原因。原 `AdaptiveHB` 接口不变。双精度 H64 及以上先用曲率界尝试划分异号区间，不确定时回退到驻点法。两种微分后端仍用连续事件投影。[分支核验](research/sparse_solvers/README.md)增加 `contact_refinement`，将跨阶自洽与分别对照两条时域轨道的事件核验分列，拒绝归属不明的结果。
