@@ -1,0 +1,225 @@
+"""Coupled friction contacts. Check each interval before accepting a Fourier order."""
+
+from dataclasses import dataclass, replace
+from itertools import groupby
+from math import isfinite, pi, tau
+from numbers import Integral
+from typing import TYPE_CHECKING
+
+import numpy as np
+
+from ..forces import Friction
+from .contact_cycle import ContactCycle, _inspect
+
+if TYPE_CHECKING:
+    from ..fem import ContactResult
+
+
+@dataclass(frozen=True)
+class ContactStep:
+    """One corrected order. Angles in radians, changes relative to the preceding order."""
+
+    order: int
+    cycle: ContactCycle
+    modes: tuple[str, ...]
+    coefficients: float | None = None
+    dynamic: float | None = None
+    phase: float | None = None
+    duration: float | None = None
+    peak: float | None = None
+    loss: float | None = None
+    matches: int = 0
+    reason: str = "initial"
+
+
+@dataclass(frozen=True)
+class ContactRefinement:
+    """Last equilibrium remains available even when the order budget is exhausted."""
+
+    solution: "ContactResult"
+    history: tuple[ContactStep, ...]
+    converged: bool
+
+
+def _rotations(a, b):
+    """A different first event is allowed. The direction and mode signs must agree."""
+    if len(a) == len(b):
+        for i in range(len(b)):
+            if a == b[i:] + b[:i]:
+                yield i
+
+
+def _relative(a, b):
+    return abs(a - b) / (max(abs(a), abs(b)) or 1.0)
+
+
+def _timing(previous, current):
+    """Align on the circle without removing physical phase lag relative to forcing."""
+    old, a = zip(*previous)
+    new, b = zip(*current)
+    if len(old) == 1 and old == new:
+        return 0.0, 0.0
+    a, b = np.asarray(a), np.asarray(b)
+    best = (np.inf, np.inf)
+    for i in _rotations(old, new):
+        other = np.roll(b, -i)
+        diff = np.abs((other - a + pi) % tau - pi)
+        widths = (np.roll(a, -1) - a) % tau
+        sizes = (np.roll(other, -1) - other) % tau
+        if min(widths.min(), sizes.min()) <= 0:
+            continue
+        duration = np.max(abs(widths - sizes) / np.maximum(widths, sizes))
+        best = min(best, (float(diff.max()), float(duration)))
+    return best
+
+
+@dataclass(frozen=True)
+class AdaptiveContact:
+    """Refine a single two-axis Jenkins port at fixed frequency and load.
+
+    每阶重解。相邻阶都要核对事件顺序、每段时长、切换相位和周期量。
+    Absolute tolerances use the units of displacement, phase (rad) or work.
+    A match is evidence of consistency only. Both orders can miss the same event.
+    """
+
+    orders: tuple[int, ...]
+    displacement_rtol: float = 1e-4
+    displacement_atol: float = 0.0
+    phase_atol: float = 1e-3
+    duration_rtol: float = 0.02
+    peak_rtol: float = 0.005
+    loss_rtol: float = 0.005
+    loss_atol: float = 0.0
+    confirmations: int = 2
+
+    def __post_init__(self):
+        orders = tuple(self.orders)
+        if (
+            len(orders) < 2
+            or any(isinstance(h, bool) or not isinstance(h, Integral) or h < 1 for h in orders)
+            or any(b - a < 2 for a, b in zip(orders, orders[1:]))
+        ):
+            raise ValueError("Choose positive orders with increments of at least two")
+        object.__setattr__(self, "orders", orders)
+        if (
+            isinstance(self.confirmations, bool)
+            or not isinstance(self.confirmations, Integral)
+            or self.confirmations < 1
+        ):
+            raise ValueError("confirmations must be a positive integer")
+        tolerances = (
+            self.displacement_rtol,
+            self.displacement_atol,
+            self.phase_atol,
+            self.duration_rtol,
+            self.peak_rtol,
+            self.loss_rtol,
+            self.loss_atol,
+        )
+        if not all(not isinstance(x, bool) and isfinite(x) and x >= 0 for x in tolerances):
+            raise ValueError("Tolerances must be finite and nonnegative")
+
+    def _compare(self, step, d, events, last, old, prior):
+        phase, duration = _timing(prior, events)
+        a, b = step.cycle, last.cycle
+        peak = max(_relative(a.normal_peak, b.normal_peak), _relative(a.shear_peak, b.shear_peak))
+        loss = abs(a.loss - b.loss)
+        gap = np.linalg.norm(d - old)
+        scale = max(np.linalg.norm(d), np.linalg.norm(old))
+        # A large DC offset or a large tangential component can hide normal motion.
+        # 各方向去掉直流再比较，绝对容差与位移同量纲。
+        ac = np.linalg.norm(d[1:] - old[1:], axis=0)
+        scales = np.maximum(np.linalg.norm(d[1:], axis=0), np.linalg.norm(old[1:], axis=0))
+        rtol, atol = self.displacement_rtol, self.displacement_atol
+        no_slip = a.sliding_fraction == b.sliding_fraction == 0
+        checks = (
+            ("sequence", isfinite(phase)),
+            ("phase", phase <= self.phase_atol),
+            ("duration", duration <= self.duration_rtol),
+            ("displacement", gap <= atol + rtol * scale),
+            ("dynamic", np.all(ac <= atol + rtol * scales)),
+            ("peak", peak <= self.peak_rtol),
+            (
+                "loss",
+                no_slip or loss <= self.loss_atol + self.loss_rtol * max(abs(a.loss), abs(b.loss)),
+            ),
+        )
+        failed = [name for name, ok in checks if not ok]
+        return replace(
+            step,
+            coefficients=float(gap / (scale or 1.0)),
+            dynamic=float(np.max(ac / np.where(scales > 0, scales, 1.0))),
+            phase=phase,
+            duration=duration,
+            peak=peak,
+            loss=_relative(a.loss, b.loss),
+            matches=0 if failed else last.matches + 1,
+            reason=",".join(failed) or "match",
+        )
+
+    def solve(
+        self,
+        solver,
+        omega,
+        amplitudes,
+        law,
+        config,
+        *,
+        initial=None,
+        expected_modes=None,
+        **options,
+    ):
+        """Use ContactHarmonics.solve and reuse its response cache. Solver errors propagate.
+
+        amplitudes has a real DC row followed by the forced harmonics, all within
+        the first order. config sets the backend and a common sample count.
+        expected_modes is an optional cyclic sequence from an independent orbit.
+        """
+        if not isinstance(law, Friction) or law.integration != "event" or law.a0 is not None:
+            raise ValueError("Require a coupled event friction law")
+        if tuple(law.DOF) != (0, 1):
+            raise ValueError("Require tangential and normal ports in (0, 1) order")
+        b = np.asarray(amplitudes, complex)
+        start = self.orders[0]
+        if b.ndim != 2 or not len(b) or len(b) > self.orders[-1] + 1 or b[start + 1 :].any():
+            raise ValueError("All applied harmonics must fit the first order")
+        if config.samples <= 2 * self.orders[-1]:
+            raise ValueError("Samples must exceed twice the highest requested order")
+        if expected_modes is not None:
+            expected_modes = tuple(m for m, _ in groupby(expected_modes))
+            if len(expected_modes) > 1 and expected_modes[0] == expected_modes[-1]:
+                expected_modes = expected_modes[1:]
+            if not expected_modes or not set(expected_modes) <= {
+                "open",
+                "elastic",
+                "positive",
+                "negative",
+            }:
+                raise ValueError("Invalid expected contact modes")
+        b = np.pad(b, ((0, self.orders[-1] + 1 - len(b)), (0, 0)))
+        if options.get("seed_order") is not None:
+            raise ValueError("Use initial or include the lower order in orders")
+        history = []
+        old = prior = None
+        seed = initial
+        for h in self.orders:
+            if history:
+                seed = np.pad(old, ((0, h + 1 - len(old)), (0, 0)))
+            out = solver.solve(
+                omega, b[: h + 1], law, replace(config, harmonics=h), initial=seed, **options
+            )
+            d = out.displacement
+            cycle, events = _inspect(law, d)
+            step = ContactStep(h, cycle, tuple(m for m, _ in events))
+            if history:
+                step = self._compare(step, d, events, history[-1], seed, prior)
+            if (
+                expected_modes is not None
+                and next(_rotations(expected_modes, step.modes), None) is None
+            ):
+                step = replace(step, reason="unexpected sequence", matches=0)
+            history.append(step)
+            if step.matches >= self.confirmations:
+                break
+            old, prior = d, events
+        return ContactRefinement(out, tuple(history), step.matches >= self.confirmations)

@@ -78,6 +78,11 @@ def contact_cycle(law, displacement):
     the force projection for this orbit, not the error of the displacement itself.
     法向峰值含预载。粘着、滑移和开离边界均参与峰值检查。
     """
+    return _inspect(law, displacement)[0]
+
+
+def _inspect(law, displacement):
+    """Compute cycle metrics and the switching schedule from one projection."""
     if not isinstance(law, Friction) or law.a0 is not None or law.integration != "event":
         raise ValueError("Expected a coupled two-axis event friction law")
     d = np.asarray(displacement)
@@ -102,9 +107,12 @@ def contact_cycle(law, displacement):
     peak = np.zeros(2)
     tail2 = np.zeros(2)
     opened = sliding = 0.0
+    events = []
     for axis in range(2):
         retained = traction[:, :, axis].ravel()
         for left, right, mode, c, moment in cycle.panels(axis):
+            if axis == 0 and (not events or events[-1][0] != mode):
+                events.append((mode, left))
             if mode == "open":
                 if axis == 1:
                     opened += right - left
@@ -119,7 +127,10 @@ def contact_cycle(law, displacement):
             # Integrate (F − F_H)² directly to avoid subtracting nearly equal energies.
             tail2[axis] += _error_energy(c - retained, moment, left, right)
     tail = np.sqrt(tail2)
-    return ContactCycle(
+    # 零相位只是截面。Remove a spurious cut in a wrap-around interval.
+    if len(events) > 1 and events[0][0] == events[-1][0]:
+        events.pop(0)
+    metrics = ContactCycle(
         normal_peak=float(peak[1]),
         shear_peak=float(peak[0]),
         open_fraction=opened / tau,
@@ -129,3 +140,4 @@ def contact_cycle(law, displacement):
         normal_tail_rms=float(tail[1]),
         shear_tail_rms=float(tail[0]),
     )
+    return metrics, tuple(events)
