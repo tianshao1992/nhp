@@ -15,6 +15,7 @@ from nhp.fem import ContactHarmonics
 from research.sparse_solvers.contact_branch import CASES, Point, branch, crossing
 from research.sparse_solvers.contact_discovery import _coverage, discover, find_pair
 from research.sparse_solvers.contact_harmonics import chain
+from research.sparse_solvers.contact_replay import time_maximum
 from research.sparse_solvers.contact_survey import follow_maximum, intersections, scan
 
 
@@ -47,6 +48,13 @@ class ContactDiscoveryTests(unittest.TestCase):
         self.assertAlmostEqual(turn.k, 562.71305837, delta=2e-6)
         self.assertLess(abs(turn.slope), 1e-7)
         self.assertLess(turn.residual, 1e-11)
+        tip = crossing(solver, case, turn.k, (points[0].k, points[0].d), (turn.k, turn.d))
+        kn, width, slope, reference = time_maximum(case, turn.k, tip)
+        self.assertAlmostEqual(kn, 562.647867, delta=2e-5)
+        self.assertLess(abs(slope), 1e-5)
+        self.assertGreater(width, 0)
+        self.assertLess(reference.plus_one_distance, 1e-6)
+        self.assertLess(reference.phase, 1e-8)
         self.assertEqual(intersections(solver, case, points, 562.75), [])
         roots = intersections(solver, case, points, target)
         self.assertEqual(len(roots), 2)

@@ -13,31 +13,46 @@ from research.sparse_solvers.run import record
 CASE = CASES[31]
 
 
-def _fixed_width(cycle, u, width):
-    """Solve [E-s, G, θ_exit - θ_entry - width] = 0 with kₙ free."""
+def width_point(case, cycle, u, width, edges, *, dk=1e-3):
+    """Solve [E-s, G, θ_exit - θ_entry - width] = 0 and obtain dkₙ/dwidth.
+
+    edges indexes the two event phases in u. 刚度列用中心差分，其他列为解析导数。
+    """
     start, modes = cycle.start, cycle.modes
-    entry = -3 if modes[-3] == "elastic" else -2
+    entry, exit_index = edges
+    if not (0 < width < 2 * np.pi and 0 < dk < cycle.kn):
+        raise ValueError("Require a positive subperiod and a valid stiffness perturbation")
+    if not cycle.n <= entry < exit_index < len(u):
+        raise ValueError("Entry and exit must index two ordered event times")
     scale = 100.0
 
     def equations(y):
         state, k = y[:-1], scale * y[-1]
 
         def match(kn):
-            return _Cycle(CASE.law(kn), OMEGA, start, modes).match(state)
+            return _Cycle(case.law(kn), case.omega, start, modes).match(state)
 
         r, jac = match(k)
         # Only the stiffness predictor column uses differences. 所有状态及相位列均为解析。
-        dk = 1e-3
         column = (match(k + dk)[0] - match(k - dk)[0]) * (scale / (2 * dk))
         last = np.zeros(len(y))
-        last[entry - 1], last[-2] = -1.0, 1.0
-        defect = state[-1] - state[entry] - width
+        last[entry], last[exit_index] = -1.0, 1.0
+        defect = state[exit_index] - state[entry] - width
         return np.r_[r, defect], np.vstack((np.column_stack((jac, column)), last))
 
     y = root(equations, np.r_[u, cycle.kn / scale], jac=True, tol=1e-11).x
-    if not (0 < y[-1] < np.inf and np.max(abs(equations(y)[0])) < 1e-11):
+    residual, jac = equations(y)
+    if not (0 < y[-1] < np.inf and np.max(abs(residual)) < 1e-11):
         raise ArithmeticError("Width correction failed")
-    return _Cycle(CASE.law(y[-1] * scale), OMEGA, start, modes), y[:-1]
+    rhs = np.zeros_like(y)
+    rhs[-1] = 1
+    slope = scale * np.linalg.solve(jac, rhs)[-1]
+    return _Cycle(case.law(y[-1] * scale), case.omega, start, modes), y[:-1], slope
+
+
+def _fixed_width(cycle, u, width):
+    entry = len(u) - (3 if cycle.modes[-3] == "elastic" else 2)
+    return width_point(CASE, cycle, u, width, (entry, len(u) - 1))[:2]
 
 
 def _remove_stick(cycle, u):

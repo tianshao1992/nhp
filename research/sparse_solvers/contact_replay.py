@@ -8,6 +8,7 @@ from scipy.integrate import solve_ivp
 from scipy.optimize import brentq, root
 
 from research.sparse_solvers.contact_branch import CASES
+from research.sparse_solvers.contact_duration import width_point
 from research.sparse_solvers.contact_harmonics import chain
 from research.sparse_solvers.contact_shooting import SIZE, _audit, _Cycle, _seed
 
@@ -56,8 +57,13 @@ def integrate(initial, start, k, *, case=CASES[31], samples=None, step_scale=1.0
 
     def switch(t, s):
         if mode == "elastic":
-            # 入粘着时两个边界重合。The incoming zero is not a slip onset.
-            return 1e-16 if t == left else law.mu * normal(s) - abs(shear(s))
+            # 去掉入粘着时已知的根。At recontact the margin starts linearly,
+            # after slip release it grows quadratically because the rates agree.
+            if t == left:
+                return initial_margin
+            return (law.mu * normal(s) - abs(shear(s))) / (t - left) ** multiplicity
+        if mode in sign and modes[-2] == "open":
+            return k * (vn @ s[8:]) / case.omega if t == left else normal(s) / (t - left)
         return normal(s)
 
     def release(t, s):
@@ -70,6 +76,18 @@ def integrate(initial, start, k, *, case=CASES[31], samples=None, step_scale=1.0
     release.direction = maximum.direction = -1
     for _ in range(40):
         modes.append(mode)
+        if mode == "elastic":
+            if modes[-2] == "open":
+                multiplicity = 1
+                initial_margin = (
+                    law.mu * k * (vn @ state[8:]) - abs(law.kx * (vt @ state[8:]))
+                ) / case.omega
+            else:
+                multiplicity = 2
+                gradient = law.mu * k * vn - sign[modes[-2]] * law.kx * vt
+                initial_margin = gradient @ rhs(left, state)[8:] / (2 * case.omega)
+            if not initial_margin > 0:
+                raise ArithmeticError("Unresolved stick entry in independent replay")
         switch.direction = 1 if mode == "open" else -1
         events = [switch, release] if mode in sign else [switch]
         check_open = check_peaks and mode == "open"
@@ -122,6 +140,7 @@ class Reference:
     events: tuple
     radius: float
     growth: float
+    plus_one_distance: float
     closure: float
     phase: float
     fd_radius: float | None
@@ -138,11 +157,23 @@ def replay(case, k, out, *, difference=False, step_scale=1.0):
     start, modes, seed = _seed(law, case.omega, out.x, out.displacement)
     cycle = _Cycle(law, case.omega, start, modes)
     state = root(cycle.match, seed, method="lm", jac=True, tol=1e-12, options={"maxiter": 120}).x
-    check = _audit(replace(case, target=k), cycle, state, samples=512, difference=difference)
+    return _verify(
+        replace(case, target=k, order=len(out.displacement) - 1),
+        cycle,
+        state,
+        difference,
+        step_scale,
+    )
+
+
+def _verify(case, cycle, state, difference, step_scale):
+    start, modes, k = cycle.start, cycle.modes, cycle.kn
+    check = _audit(case, cycle, state, samples=512, difference=difference)
     if not check["passed"]:
         raise ArithmeticError(check["error"])
     # 从相同截面自由积分，重新检测次序与相位。Fourier coefficients are a separate check.
-    count = max(8192, 32 * len(out.displacement))
+    n = case.order + 1
+    count = max(8192, 32 * n)
     phases = start + tau * np.arange(count) / count
     ports = np.full((count, 2), np.nan)
     end, signs, edges = integrate(
@@ -155,11 +186,52 @@ def replay(case, k, out, *, difference=False, step_scale=1.0):
     if not max(error, closure) <= 1e-8:
         raise ArithmeticError("Independent event replay failed timing or closure")
     # Remove the artificial phase shift caused by cutting the period in an open gap.
-    n = len(out.displacement)
     d = np.fft.rfft(ports, axis=0)[:n] * (2 / count)
     d[0] *= 0.5
     d *= np.exp(-1j * start * np.arange(n))[:, None]
     events = tuple(zip(signs[1:], edges, strict=True))
     return Reference(
-        events, check["radius"], check["growth"], closure, error, check["fd_radius"], d
+        events,
+        check["radius"],
+        check["growth"],
+        check["plus_one_distance"],
+        closure,
+        error,
+        check["fd_radius"],
+        d,
     )
+
+
+def time_maximum(case, k, out, *, dk=1e-3, step_scale=1.0):
+    """Use the shortest contact as a local coordinate. Independently require a +1 multiplier.
+
+    高频谐波解只给初值。以最短接触区间的长度为自变量，联立求新的刚度与周期轨道。
+    """
+    start, modes, seed = _seed(case.law(k), case.omega, out.x, out.displacement)
+    initial = _Cycle(case.law(k), case.omega, start, modes)
+    cuts = [i for i, m in enumerate(modes) if m == "open"]
+    windows = [(initial.n + i, initial.n + j - 1) for i, j in zip(cuts, cuts[1:])]
+    left, right = min(windows, key=lambda pair: seed[pair[1]] - seed[pair[0]])
+    first = seed[right] - seed[left]
+
+    def point(width):
+        return width_point(case, initial, seed, width, (left, right), dk=dk)
+
+    def slope(width):
+        return point(width)[2]
+
+    sign = 1 if slope(first) >= 0 else -1
+    for fraction in (0.025, 0.05, 0.1, 0.2, 0.35, 0.5):
+        other = first * (1 + sign * fraction)
+        if slope(other) * sign <= 0:
+            break
+    else:
+        raise ArithmeticError("No nearby change of sign of dk/dwidth")
+    width = brentq(slope, *sorted((first, other)), xtol=1e-12)
+    cycle, state, derivative = point(width)
+    if not slope(width * 0.999) > 0 > slope(width * 1.001):
+        raise ArithmeticError("Stationary point is not a local stiffness maximum")
+    ref = _verify(replace(case, target=cycle.kn), cycle, state, False, step_scale)
+    if not abs(derivative) < 1e-5 or not ref.plus_one_distance < 1e-6:
+        raise ArithmeticError("Unconfirmed stationary point or missing +1 multiplier")
+    return cycle.kn, width, derivative, ref

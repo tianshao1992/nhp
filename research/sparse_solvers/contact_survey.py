@@ -113,6 +113,9 @@ def main():
     parser.add_argument("--limit", type=int, default=400)
     parser.add_argument("--orders", nargs="+", type=int, default=[95])
     parser.add_argument("--targets", nargs="*", type=float, default=[])
+    parser.add_argument(
+        "--time-turn", action="store_true", help="Verify a first maximum by shooting"
+    )
     args = parser.parse_args()
     lo, hi = args.bounds
     if not 0 < lo < hi < np.inf or any(not lo <= k <= hi for k in args.targets):
@@ -138,11 +141,32 @@ def main():
                 )
             )
             write_csv(folder / "counts.csv", roots)
-        if len(args.orders) > 1:
+        if len(args.orders) > 1 or args.time_turn:
             for _, pt in follow_maximum(solver, case, points, args.orders[1:]):
                 turns.append(describe(case, pt))
                 print(turns[-1])
                 write_csv(folder / "turns.csv", turns)
+        if args.time_turn:
+            from research.sparse_solvers.contact_replay import time_maximum
+
+            peak = next(p for p in points if p.turn)
+            out = correct(solver, case.law(peak.k), case.order, peak.d, omega=case.omega)
+            kn, width, slope, ref = time_maximum(case, peak.k, out)
+            write_csv(
+                folder / "time.csv",
+                [
+                    dict(
+                        k=kn,
+                        width=width,
+                        slope=slope,
+                        radius=ref.radius,
+                        neutral=ref.plus_one_distance,
+                        phase=ref.phase,
+                        closure=ref.closure,
+                    )
+                ],
+            )
+            print("Shooting maximum", kn, "distance to +1", ref.plus_one_distance)
 
 
 if __name__ == "__main__":
