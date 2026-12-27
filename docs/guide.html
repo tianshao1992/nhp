@@ -209,7 +209,7 @@ for p in (points[0], points[-1]):
 </tr>
 <tr>
 <td>从模型推到残差和灵敏度</td>
-<td><a href="#theory">基本理论</a> · <a href="#algorithms">求解器算法</a> · <a href="#lab02">隐式求导</a></td>
+<td><a href="#theory">基本理论</a> · <a href="#algorithms">求解器算法与峰值尺度</a> · <a href="#lab02">隐式求导</a></td>
 </tr>
 <tr>
 <td>复算文献</td>
@@ -1699,6 +1699,98 @@ peak = points[-1]
 curvature = check_maximum(newton, &quot;k&quot;, peak, dw=0.005)
 print(peak.frequency.item(), peak.amplitude, curvature)</code></pre>
 <p>从 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>k</mi><mo>=</mo><mn>1</mn></mrow><annotation encoding="application/x-tex">k=1</annotation></semantics></math> 逐步增至 10，得到 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>ω</mi><mo>*</mo></msub><mo>=</mo><mn>6.559425</mn></mrow><annotation encoding="application/x-tex">\omega_*=6.559425</annotation></semantics></math> rad/s，<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>A</mi><mn>1</mn></msub><mo>=</mo><mn>38.063751</mn></mrow><annotation encoding="application/x-tex">A_1=38.063751</annotation></semantics></math>。<code>peak_curvature</code> 返回 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msubsup><mi>A</mi><mn>1</mn><mn>2</mn></msubsup><mi>/</mi><mn>2</mn></mrow><annotation encoding="application/x-tex">A_1^2/2</annotation></semantics></math> 对频率的二阶导数，<code>check_maximum</code> 在驻点除以 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>A</mi><mn>1</mn></msub><annotation encoding="application/x-tex">A_1</annotation></semantics></math> 并检查两侧幅值，本例 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>A</mi><msup><mn>1</mn><mo>″</mo></msup></msub><mo>≈</mo><mi>−</mi><mn>935.09</mn></mrow><annotation encoding="application/x-tex">A_1&#39;&#39;\approx-935.09</annotation></semantics></math>。在摩擦模型上，还可以沿驻点轨迹把预载作为设计变量做局部寻优，见<a href="#lab04">实验 04</a>。</p>
+<h2>位移很小时，为什么零次迭代也可能报峰</h2>
+<p>考虑 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>x</mi><mo>=</mo><mi>s</mi><mi>q</mi></mrow><annotation encoding="application/x-tex">x=s q</annotation></semantics></math>，同一线性振子在数值坐标 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>q</mi><annotation encoding="application/x-tex">q</annotation></semantics></math> 下取 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>M</mi><mo>=</mo><mi>s</mi><mo>,</mo><mspace width="0.222em"></mspace><mi>C</mi><mo>=</mo><mn>0.4</mn><mi>s</mi><mo>,</mo><mspace width="0.222em"></mspace><mi>K</mi><mo>=</mo><mn>40</mn><mi>s</mi></mrow><annotation encoding="application/x-tex">M=s,\ C=0.4s,\ K=40s</annotation></semantics></math>，正弦力幅值为 1。物理幅值与坐标单位无关，满足</p>
+<p><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>A</mi><mo stretchy="false" form="prefix">(</mo><mi>ω</mi><mo stretchy="false" form="postfix">)</mo><mo>=</mo><mo stretchy="false" form="prefix">[</mo><mo stretchy="false" form="prefix">(</mo><mn>40</mn><mo>−</mo><msup><mi>ω</mi><mn>2</mn></msup><msup><mo stretchy="false" form="postfix">)</mo><mn>2</mn></msup><mo>+</mo><mn>0.16</mn><msup><mi>ω</mi><mn>2</mn></msup><msup><mo stretchy="false" form="postfix">]</mo><mrow><mi>−</mi><mn>1</mn><mi>/</mi><mn>2</mn></mrow></msup><mo>,</mo><mspace width="2.0em"></mspace><msub><mi>ω</mi><mo>*</mo></msub><mo>=</mo><msqrt><mrow><mn>40</mn><mo>−</mo><mn>0.16</mn><mi>/</mi><mn>2</mn></mrow></msqrt><mi>.</mi></mrow><annotation encoding="application/x-tex">
+A(\omega)=[(40-\omega^2)^2+0.16\omega^2]^{-1/2},\qquad
+\omega_*=\sqrt{40-0.16/2}.
+</annotation></semantics></math></p>
+<p><math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>g</mi><annotation encoding="application/x-tex">g</annotation></semantics></math> 随数值位移的平方缩放。若用 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mrow><mi mathvariant="normal">max</mi><mo>&#8289;</mo></mrow><mo stretchy="false" form="prefix">(</mo><mn>1</mn><mo>,</mo><msub><mrow><mi mathvariant="normal">max</mi><mo>&#8289;</mo></mrow><mi>i</mi></msub><mo stretchy="false" form="prefix">|</mo><msub><mi>q</mi><mi>i</mi></msub><msup><mo stretchy="false" form="prefix">|</mo><mn>2</mn></msup><mo stretchy="false" form="postfix">)</mo></mrow><annotation encoding="application/x-tex">\max(1,\max_i|q_i|^2)</annotation></semantics></math> 作分母，数值位移很小或者其他自由度静位移很大时，上升段也可能满足验收。负曲率只能说明斜率在减小。下表使用 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>H</mi><mo>=</mo><mn>2</mn></mrow><annotation encoding="application/x-tex">H=2</annotation></semantics></math>、64 个相位点、容差 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msup><mn>10</mn><mrow><mi>−</mi><mn>9</mn></mrow></msup><annotation encoding="application/x-tex">10^{-9}</annotation></semantics></math>，比较两种导数路径均能复现的结果。</p>
+<table>
+<colgroup>
+<col style="width: 20%" />
+<col style="width: 26%" />
+<col style="width: 26%" />
+<col style="width: 26%" />
+</colgroup>
+<thead>
+<tr>
+<th>工况</th>
+<th style="text-align: right;">原验收的频率</th>
+<th style="text-align: right;">原物理幅值相对偏差</th>
+<th style="text-align: right;">按目标谐波验收的频率</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>s</mi><mo>=</mo><mn>1</mn></mrow><annotation encoding="application/x-tex">s=1</annotation></semantics></math>，从 6.21 起</td>
+<td style="text-align: right;">6.318228</td>
+<td style="text-align: right;">绝对值小于 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msup><mn>10</mn><mrow><mi>−</mi><mn>12</mn></mrow></msup><annotation encoding="application/x-tex">10^{-12}</annotation></semantics></math></td>
+<td style="text-align: right;">6.318228</td>
+</tr>
+<tr>
+<td><math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>s</mi><mo>=</mo><msup><mn>10</mn><mn>6</mn></msup></mrow><annotation encoding="application/x-tex">s=10^6</annotation></semantics></math>，从 6.21 起</td>
+<td style="text-align: right;">6.210000</td>
+<td style="text-align: right;">−11.87%</td>
+<td style="text-align: right;">6.318228</td>
+</tr>
+<tr>
+<td><math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>s</mi><mo>=</mo><mn>1</mn></mrow><annotation encoding="application/x-tex">s=1</annotation></semantics></math>，另加静载 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>4</mn><mo>×</mo><msup><mn>10</mn><mn>6</mn></msup></mrow><annotation encoding="application/x-tex">4\times 10^6</annotation></semantics></math>，从 6.21 起</td>
+<td style="text-align: right;">6.210000</td>
+<td style="text-align: right;">−11.87%</td>
+<td style="text-align: right;">6.318228</td>
+</tr>
+</tbody>
+</table>
+<p><a href="../nhp/local/newton.py">驻点校正</a>和<a href="../nhp/continuation/arclength.py">弧长延拓</a>起始均用 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msubsup><mi>a</mi><mn>0</mn><mn>2</mn></msubsup><mo>=</mo><mo stretchy="false" form="postfix">∥</mo><mi>P</mi><msub><mi>q</mi><mn>0</mn></msub><msubsup><mo stretchy="false" form="postfix">∥</mo><mn>2</mn><mn>2</mn></msubsup></mrow><annotation encoding="application/x-tex">a_0^2=\|Pq_0\|_2^2</annotation></semantics></math> 缩放 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>g</mi><annotation encoding="application/x-tex">g</annotation></semantics></math>。线搜索内部固定尺度，候选达标时再以当前幅值平方收紧分母，必要时继续校正。因此在非零峰处还要求 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="false" form="prefix">|</mo><mi>g</mi><mo stretchy="false" form="prefix">|</mo><mi>/</mi><mo stretchy="false" form="postfix">∥</mo><mi>P</mi><mi>q</mi><msup><mo stretchy="false" form="postfix">∥</mo><mn>2</mn></msup><mo>=</mo><mo stretchy="false" form="prefix">|</mo><mi mathvariant="normal">d</mi><mrow><mi mathvariant="normal">log</mi><mo>&#8289;</mo></mrow><mi>A</mi><mi>/</mi><mi mathvariant="normal">d</mi><mi>ω</mi><mo stretchy="false" form="prefix">|</mo></mrow><annotation encoding="application/x-tex">|g|/\|Pq\|^2=|\mathrm d\log A/\mathrm d\omega|</annotation></semantics></math> 达标。这个量仍依赖频率单位。直接受迫的目标余弦和正弦方程按这一对外力的最大绝对值缩放。未直接受迫时沿用全局力尺度，仍需独立验证极弱谐波。普通定频接口的默认容差规则保持不变。</p>
+<p>固定参数求峰若目标分量恰为零，先按请求参数求一次定频平衡，让非线性产生高次谐波。预校正与驻点校正各有自己的迭代预算，<code>last_info</code> 记录最近一次校正。若仍为零或幅值平方超出正常浮点范围，则报告 <code>SolverError</code>。延拓要求已有可用驻点，不替用户改换起始支。</p>
+<pre class="python"><code>import math
+from nhp import HarmonicBalance, HarmonicLoad, HBConfig, Model, PeakTrack
+from nhp.forces import Cubic
+
+s = 1e6
+oscillator = HarmonicBalance(
+    Model(K=40*s, C=0.4*s, M=s), HarmonicLoad((0,), sine=1.0),
+    Cubic((0,), k=0.0), HBConfig(2, 64, &quot;analytic&quot;),
+)
+(point,) = PeakTrack(&quot;k&quot;, 0.0, 0.0, 6.21).solve(oscillator)
+assert abs(point.frequency.item() - math.sqrt(40 - 0.4**2/2)) &lt; 1e-9
+assert abs(s * point.amplitude - 0.395482498230208) &lt; 1e-10</code></pre>
+<p><strong>非线性复算。</strong> 增加立方恢复力 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>k</mi><msup><mi>x</mi><mn>3</mn></msup></mrow><annotation encoding="application/x-tex">k x^3</annotation></semantics></math>，数值参数为 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>k</mi><msup><mi>s</mi><mn>3</mn></msup></mrow><annotation encoding="application/x-tex">k s^3</annotation></semantics></math>。在对称单谐波支，令 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>D</mi><mo>=</mo><mn>40</mn><mo>−</mo><msup><mi>ω</mi><mn>2</mn></msup><mo>+</mo><mn>3</mn><mi>k</mi><msup><mi>A</mi><mn>2</mn></msup><mi>/</mi><mn>4</mn></mrow><annotation encoding="application/x-tex">D=40-\omega^2+3k A^2/4</annotation></semantics></math>，则 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msup><mi>A</mi><mn>2</mn></msup><mo stretchy="false" form="prefix">(</mo><msup><mi>D</mi><mn>2</mn></msup><mo>+</mo><mn>0.16</mn><msup><mi>ω</mi><mn>2</mn></msup><mo stretchy="false" form="postfix">)</mo><mo>=</mo><mn>1</mn></mrow><annotation encoding="application/x-tex">A^2(D^2+0.16\omega^2)=1</annotation></semantics></math>。驻点满足 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>D</mi><mo>=</mo><mn>0.08</mn></mrow><annotation encoding="application/x-tex">D=0.08</annotation></semantics></math>。用 <code>weight=s</code>、<code>weight_p=s**-3</code>、<code>weight_w=1</code> 保持同一弧长度量，从 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>k</mi><mo>=</mo><mn>0</mn></mrow><annotation encoding="application/x-tex">k=0</annotation></semantics></math> 追踪到 3，逐点代入解析方程。此处解析解只对单谐波截断成立。另在 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>H</mi><mo>=</mo><mn>3</mn></mrow><annotation encoding="application/x-tex">H=3</annotation></semantics></math> 检查未直接激励的三阶峰，参考解由奇次 Fourier 系数的三重卷积与标量斜率求根得到。运行 <code>python -m unittest tests.test_peak_scaling tests.test_resonance tests.test_workflow</code>，可复核<a href="../tests/test_peak_scaling.py">单位换算、极弱激励、消失响应和限步反例</a>。</p>
+<p><strong>用时域辨认微弱的三阶峰。</strong> 对 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mover><mi>x</mi><mo accent="true">̈</mo></mover><mo>+</mo><mn>0.4</mn><mover><mi>x</mi><mo accent="true">̇</mo></mover><mo>+</mo><mn>40</mn><mi>x</mi><mo>+</mo><mn>2</mn><msup><mi>x</mi><mn>3</mn></msup><mo>=</mo><mrow><mi mathvariant="normal">sin</mi><mo>&#8289;</mo></mrow><mo stretchy="false" form="prefix">(</mo><mi>ω</mi><mi>t</mi><mo stretchy="false" form="postfix">)</mo></mrow><annotation encoding="application/x-tex">\ddot x+0.4\dot x+40x+2x^3=\sin(\omega t)</annotation></semantics></math>，在驱动频率约为固有频率三分之一处，立方项产生的 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>3</mn><mi>ω</mi></mrow><annotation encoding="application/x-tex">3\omega</annotation></semantics></math> 分量靠近共振。它的幅值约为基频的 0.016%。以 128 个相位点从 <code>solve_w_p_X(6.25/3, 2, "k", harmonic=3)</code> 出发，将相同频率下的三阶系数对与独立积分比较。</p>
+<p>复算时用相位 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>θ</mi><mo>=</mo><mi>ω</mi><mi>t</mi></mrow><annotation encoding="application/x-tex">\theta=\omega t</annotation></semantics></math>，取状态 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>y</mi><mo>=</mo><mo stretchy="false" form="prefix">(</mo><mi>x</mi><mo>,</mo><mover><mi>x</mi><mo accent="true">̇</mo></mover><mo stretchy="false" form="postfix">)</mo></mrow><annotation encoding="application/x-tex">y=(x,\dot x)</annotation></semantics></math>，从静止积分 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msup><mi>y</mi><mo>′</mo></msup><mo>=</mo><mi>f</mi><mo stretchy="false" form="prefix">(</mo><mi>y</mi><mo>,</mo><mi>θ</mi><mo stretchy="false" form="postfix">)</mo><mi>/</mi><mi>ω</mi></mrow><annotation encoding="application/x-tex">y&#39;=f(y,\theta)/\omega</annotation></semantics></math> 和频率灵敏度 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msup><mi>u</mi><mo>′</mo></msup><mo>=</mo><mo stretchy="false" form="prefix">(</mo><msub><mi>f</mi><mi>y</mi></msub><mi>u</mi><mo>−</mo><msup><mi>y</mi><mo>′</mo></msup><mo stretchy="false" form="postfix">)</mo><mi>/</mi><mi>ω</mi></mrow><annotation encoding="application/x-tex">u&#39;=(f_y u-y&#39;)/\omega</annotation></semantics></math>，其中 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>u</mi><mo>=</mo><msub><mi>∂</mi><mi>ω</mi></msub><mi>y</mi></mrow><annotation encoding="application/x-tex">u=\partial_\omega y</annotation></semantics></math>，初始为零。使用 SciPy DOP853，相位步长不超过 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>2</mn><mi>π</mi><mi>/</mi><mn>128</mn></mrow><annotation encoding="application/x-tex">2\pi/128</annotation></semantics></math>，相对和绝对容差分别为 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>2</mn><mo>×</mo><msup><mn>10</mn><mrow><mi>−</mi><mn>13</mn></mrow></msup></mrow><annotation encoding="application/x-tex">2\times10^{-13}</annotation></semantics></math>、<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>2</mn><mo>×</mo><msup><mn>10</mn><mrow><mi>−</mi><mn>16</mn></mrow></msup></mrow><annotation encoding="application/x-tex">2\times10^{-16}</annotation></semantics></math>。至少 48 周期，连续三个周期的首尾状态差、灵敏度差分别小于 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>2</mn><mo>×</mo><msup><mn>10</mn><mrow><mi>−</mi><mn>14</mn></mrow></msup></mrow><annotation encoding="application/x-tex">2\times10^{-14}</annotation></semantics></math> 和 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>2</mn><mo>×</mo><msup><mn>10</mn><mrow><mi>−</mi><mn>13</mn></mrow></msup></mrow><annotation encoding="application/x-tex">2\times10^{-13}</annotation></semantics></math> 后再积两周期。末周期等距取 1024 点，不重复右端。将 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>x</mi><mo>,</mo><msub><mi>u</mi><mn>1</mn></msub></mrow><annotation encoding="application/x-tex">x,u_1</annotation></semantics></math> 投影到三阶余弦和正弦，得 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>q</mi><mn>3</mn></msub><mo>,</mo><msub><mi>q</mi><mrow><mn>3</mn><mo>,</mo><mi>ω</mi></mrow></msub></mrow><annotation encoding="application/x-tex">q_3,q_{3,\omega}</annotation></semantics></math>。在 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="false" form="prefix">[</mo><mn>2.105</mn><mo>,</mo><mn>2.110</mn><mo stretchy="false" form="postfix">]</mo></mrow><annotation encoding="application/x-tex">[2.105,2.110]</annotation></semantics></math> 上以 Brent 法求 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msubsup><mi>q</mi><mn>3</mn><mi>𝖳</mi></msubsup><msub><mi>q</mi><mrow><mn>3</mn><mo>,</mo><mi>ω</mi></mrow></msub><mi>/</mi><mo stretchy="false" form="postfix">∥</mo><msub><mi>q</mi><mn>3</mn></msub><msup><mo stretchy="false" form="postfix">∥</mo><mn>2</mn></msup><mo>=</mo><mn>0</mn></mrow><annotation encoding="application/x-tex">q_3^\mathsf T q_{3,\omega}/\|q_3\|^2=0</annotation></semantics></math>。</p>
+<table>
+<colgroup>
+<col style="width: 33%" />
+<col style="width: 33%" />
+<col style="width: 33%" />
+</colgroup>
+<thead>
+<tr>
+<th style="text-align: right;">最高谐波阶次</th>
+<th style="text-align: right;">相对时域峰频之差，rad/s</th>
+<th style="text-align: right;">峰点与两侧三阶系数对的最大相对误差</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: right;">3</td>
+<td style="text-align: right;"><math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>−</mi><mn>5.06</mn><mo>×</mo><msup><mn>10</mn><mrow><mi>−</mi><mn>10</mn></mrow></msup></mrow><annotation encoding="application/x-tex">-5.06\times10^{-10}</annotation></semantics></math></td>
+<td style="text-align: right;"><math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>7.81</mn><mo>×</mo><msup><mn>10</mn><mrow><mi>−</mi><mn>9</mn></mrow></msup></mrow><annotation encoding="application/x-tex">7.81\times10^{-9}</annotation></semantics></math></td>
+</tr>
+<tr>
+<td style="text-align: right;">5</td>
+<td style="text-align: right;"><math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>1.92</mn><mo>×</mo><msup><mn>10</mn><mrow><mi>−</mi><mn>11</mn></mrow></msup></mrow><annotation encoding="application/x-tex">1.92\times10^{-11}</annotation></semantics></math></td>
+<td style="text-align: right;"><math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>2.02</mn><mo>×</mo><msup><mn>10</mn><mrow><mi>−</mi><mn>11</mn></mrow></msup></mrow><annotation encoding="application/x-tex">2.02\times10^{-11}</annotation></semantics></math></td>
+</tr>
+<tr>
+<td style="text-align: right;">7</td>
+<td style="text-align: right;"><math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>1.92</mn><mo>×</mo><msup><mn>10</mn><mrow><mi>−</mi><mn>11</mn></mrow></msup></mrow><annotation encoding="application/x-tex">1.92\times10^{-11}</annotation></semantics></math></td>
+<td style="text-align: right;"><math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>2.02</mn><mo>×</mo><msup><mn>10</mn><mrow><mi>−</mi><mn>11</mn></mrow></msup></mrow><annotation encoding="application/x-tex">2.02\times10^{-11}</annotation></semantics></math></td>
+</tr>
+</tbody>
+</table>
+<p>时域峰频约 2.1077151975 rad/s，三阶幅值约 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>4.392972</mn><mo>×</mo><msup><mn>10</mn><mrow><mi>−</mi><mn>6</mn></mrow></msup></mrow><annotation encoding="application/x-tex">4.392972\times10^{-6}</annotation></semantics></math>。峰点两侧各偏移 0.001 rad/s 的幅值均更低。将时域最大步长加倍、容差放宽十倍、投影点数减半，三阶系数对相对变化最大 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>4.30</mn><mo>×</mo><msup><mn>10</mn><mrow><mi>−</mi><mn>11</mn></mrow></msup></mrow><annotation encoding="application/x-tex">4.30\times10^{-11}</annotation></semantics></math>。这一分辨率无法区分五阶和七阶结果。此例只验证从静止可达的局部周期解。</p>
 <h2>6. 当导数跨过零时如何找峰</h2>
 <p>光滑驻点要求 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>g</mi><mo>=</mo><mn>0</mn></mrow><annotation encoding="application/x-tex">g=0</annotation></semantics></math>。摩擦事件序列改变时，<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>g</mi><annotation encoding="application/x-tex">g</annotation></semantics></math> 可能从正数跳到负数。此时 Brent 法即使把区间缩得很小，也无法保证中心导数为零。下例用图 4 的同相载荷重算二次谐波峰。</p>
 <pre class="python"><code>from papers.peak_support import damper
