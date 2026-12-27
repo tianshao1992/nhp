@@ -132,6 +132,50 @@ class GyroTests(unittest.TestCase):
             self.assertFalse(short[-1]["passed"])
             self.assertEqual(short[-1]["info"], 1)
 
+    def test_static_anchor_reuses_one_real_rhs_and_keeps_frequency_order(self):
+        calls = []
+
+        @contextmanager
+        def backend(matrix, width, name):
+            self.assertEqual((width, name), (1, "cuDSS"))
+            self.assertTrue(np.isrealobj(matrix.data))
+
+            def solve(v):
+                self.assertEqual(v.shape, (3,))
+                self.assertTrue(np.isrealobj(v))
+                calls.append(1)
+                return v / matrix.diagonal()
+
+            yield solve, True
+
+        hz = [2384, 1800, 2384]
+        with patch("research.sparse_solvers.gyro.backend", side_effect=backend) as factor:
+            rows = list(sweep(oscillators(), ["Static-cuDSS"], hz=hz))[len(hz) :]
+        factor.assert_called_once()
+        self.assertEqual([r["hz"] for r in rows], hz)
+        self.assertEqual(sum(r["steps"] for r in rows), len(calls))
+        self.assertEqual(rows[-1]["basis_size"], len(calls))
+        self.assertEqual(rows[-1]["steps"], 0)
+        self.assertTrue(all(r["method"] == "Static-cuDSS" for r in rows))
+        for row in rows:
+            self.assertTrue(row["passed"])
+            self.assertEqual(row["basis_bytes"], 8 * 3 * (2 * 3 + 1))
+            self.assertLess(row["shifted_residual"], row["rtol"])
+            self.assertLess(row["output_error"], 1e-11)
+        self.assertAlmostEqual(rows[-1]["phase_deg"], -90.0)
+
+    def test_static_superlu_reports_a_short_basis_and_retains_real_reference(self):
+        model = oscillators()
+        for limit, passed in ((1, False), (3, True)):
+            direct, static = sweep(model, ["Static-SuperLU"], hz=[2384], maxiter=limit)
+            self.assertEqual(static["passed"], passed)
+            self.assertEqual(static["info"], int(not passed))
+            self.assertEqual(static["basis_size"], limit)
+            self.assertEqual(static["basis_bytes"], 8 * 3 * (2 * limit + 1))
+            self.assertIsNone(direct["basis_bytes"])
+            self.assertIsNone(direct["shifted_residual"])
+            self.assertTrue(direct["passed"])
+
     def test_one_real_factor_per_sweep(self):
         blocks = []
 

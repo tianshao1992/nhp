@@ -22,8 +22,9 @@ HZ = (1800, 2300, 2384, 2398.8, 2600)
 FORCE_N = 0.055e-6
 BETA_S = 1e-6
 RESPONSE_RTOL = 1e-7
-METHODS = ("SuperLU", "PARDISO-8", "cuDSS")
+METHODS = ("SuperLU", "PARDISO-1", "PARDISO-8", "cuDSS")
 SEQUENCE = ("Fresh-8", "Reuse-8", "Shifted-8")
+STATIC = tuple(f"Static-{name}" for name in METHODS)
 
 
 def _gmres(d, b, solve, rtol, maxiter):
@@ -88,6 +89,7 @@ def sweep(
     """Sum total_ms by method and trial. 分解 K 计入首点，退出上下文计入末点。
 
     Direct solves factor each D. Shifted-8 factors only the first normalized D.
+    Static-* uses one real factorization of K and a shared real Arnoldi basis.
     Exclude assembly, loading and external verification. Include host/device transfers.
     Require a successful solver status, physical balance and agreement with the
     direct reference in both full-field and detector-vector relative 2-norm.
@@ -96,7 +98,11 @@ def sweep(
         raise ValueError("Choose frequencies, methods, positive steps and 0 < rtol < 1")
     if not 0 < response_rtol < 1:
         raise ValueError("Choose 0 < response_rtol < 1 for field and detector checks")
-    if not set(methods) <= set(METHODS + SEQUENCE) or not np.all(np.isfinite(hz)) or min(hz) <= 0:
+    if (
+        not set(methods) <= set(METHODS + SEQUENCE + STATIC)
+        or not np.all(np.isfinite(hz))
+        or min(hz) <= 0
+    ):
         raise ValueError("Expected a supported backend and positive finite frequencies")
     aux = problem["aux"]
     k, m = problem["A"].tocsr(), aux["M"].tocsr()
@@ -111,13 +117,16 @@ def sweep(
             w = 2 * np.pi * f
             d = (1 + 1j * w * BETA_S) * k - w**2 * m
             start = perf_counter()
-            if method == "Shifted-8":
+            if method == "Shifted-8" or method in STATIC:
                 # D = scale (K − σ M). Only the scalar shift and load amplitude vary.
                 scale = 1 + 1j * w * BETA_S
                 shift = w**2 / scale
                 if basis is None:
-                    anchor = factors.enter_context(pardiso_sequence(k - shift * m, threads=8))
-                    basis = ShiftedKrylov(k, m, b, shift, anchor, max_basis=maxiter)
+                    if method in STATIC:
+                        basis = ShiftedKrylov(k, m, b, 0, solve, max_basis=maxiter, real_basis=True)
+                    else:
+                        anchor = factors.enter_context(pardiso_sequence(k - shift * m, threads=8))
+                        basis = ShiftedKrylov(k, m, b, shift, anchor, max_basis=maxiter)
                 previous = basis.dimension
                 ready = perf_counter()
                 result = basis.solve(shift, rtol=rtol)
@@ -169,6 +178,9 @@ def sweep(
                     maxiter=maxiter,
                     steps=steps,
                     basis_size=basis.dimension if basis is not None else None,
+                    basis_bytes=basis.u.nbytes + basis.v.nbytes if basis is not None else None,
+                    shifted_residual=result.residual if basis is not None else None,
+                    refinements=result.refinements if basis is not None else None,
                     info=info,
                     residual=residual,
                     balance_passed=balance_passed,
@@ -194,20 +206,24 @@ def sweep(
             yield from rows
             continue
         start = perf_counter()
-        with backend(k, 2, method) as (solve, _):
+        static = method in STATIC
+        engine = method.removeprefix("Static-") if static else method
+        with backend(k, 1 if static else 2, engine) as (solve, _):
             setup = (perf_counter() - start) * 1e3
-            rows = run(f"GMRES-{method}", solve)
+            rows = run(method if static else f"GMRES-{method}", solve)
             end = perf_counter()
             del solve
         rows[-1]["total_ms"] += (perf_counter() - end) * 1e3
-        rows[0]["setup_ms"] = setup
+        rows[0]["setup_ms"] += setup
         rows[0]["total_ms"] += setup
         yield from rows
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--methods", nargs="+", choices=METHODS + SEQUENCE, default=["SuperLU"])
+    parser.add_argument(
+        "--methods", nargs="+", choices=METHODS + SEQUENCE + STATIC, default=["SuperLU"]
+    )
     parser.add_argument("--hz", nargs="+", type=float, default=HZ)
     parser.add_argument("--repeat", type=int, default=3)
     parser.add_argument("--maxiter", type=int, default=60)
