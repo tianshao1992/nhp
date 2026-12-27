@@ -34,6 +34,64 @@ python -m docs.build_pages
 
 </details>
 
+## 2026-12-27 · 摩擦折返的灵敏度、三条周期解与倍周期响应
+
+**影响** [实验 14](docs/methods/14_turn_sensitivity.ipynb)与[实验 15](docs/methods/15_contact_family.ipynb)补齐了[折返与两周期验证](docs/contact_family.md)。`nhp.continuation.turn_gradient` 在光滑简单折返处用一个转置方程计算极值的参数导数，输入为同一尺度下的双精度雅可比、切线和参数列。`contact_survey --gradient` 输出三个接触参数的对数灵敏度。`contact_validation` 可选 `--extend` 沿局部峰两侧延伸，或用 `--retrace-from` 跨过前段折返后从主搜索下界逐阶重走。默认沿用原加载与局部传递。新实验 `contact_family` 核验一条弧上的多个候选，利用开离截面的扰动给出两周期种子，按半基频和第二驱动谐波重求。
+
+**复核** 实跑两组起始阶次和弧长步长的三支核验、稳定性根搜索、两周期重启及三个工况的邻点差分。加入退化转点、单边差分、换支、重复单周期和功平衡测试。已运行 `python -m unittest discover -s tests -v`、Ruff 检查、两本实验空内核执行、`python -m docs.build_guide` 和 `python -m docs.build_pages`。逐项核对公式、图和链接。结果限于给定四节点链和加载路径，不证明分支完备性或分岔正规形。
+
+- [daa06b7](https://github.com/tianshao1992/nhp/commit/daa06b799992de6a813a36f0025c14afdb87687d) Teach turn sensitivities, triply coexisting responses and two-period verification with executed labs
+- [2d4c3d6](https://github.com/tianshao1992/nhp/commit/2d4c3d6c23ae770c546290099ee7501bd4d98a32) Retrace each restart order from an earlier loading arc when contact peaks drift beyond a local chart
+- [06465cb](https://github.com/tianshao1992/nhp/commit/06465cb9dec506fb7dca2d7d96dbb79807182c38) Verify coexisting contact orbits, a stability crossing and a distinct two-period response
+- [fc6f7ae](https://github.com/tianshao1992/nhp/commit/fc6f7aea7e0ade8bdc492488a34bab08e9fdc475) Differentiate a smooth turn value with one bordered adjoint and check contact gradients
+- [ecdaafb](https://github.com/tianshao1992/nhp/commit/ecdaafb9212519d3fd1fd2226aa619719aae9c16) Extend both flanks of a transferred contact turn before repeating the peak search
+
+## 2026-12-27 · 短促重接、高阶谐波与矩阵自由校正
+
+**影响** [实验 13](docs/methods/13_contact_krylov.ipynb)与[掠碰教程](docs/contact_krylov.md)比较开离试算峰、区间卷积、接触切线乘积和尾部力积分。单个耦合解析接触端口可通过 `krylov_order` 选择 Newton–GMRES，默认仍为 LM。`AdaptiveContact.margin_factor` 正值启用驻点余量检查。补全零摩擦、全周期贴合和微量残差处理。重接猜测、固定刚度重启及缺根重试分别记录，保留原始失败与目标分母。
+
+**复核** 实跑驻点检查开关、同初值三路校正、固定轨道尾项积分、超短重接的变分和差分、逐阶消失又出现的根对。对照同时切换、无效差分、极小更新和重复根的回归。执行 `python -m unittest tests.test_fourier tests.test_contact_cycle tests.test_adaptive_contact tests.test_contact_harmonics tests.test_contact_shooting` 所覆盖用例及全库检查。局部计时不包含完整载荷路径。余量检查只能否决停阶。
+
+- [8bd733a](https://github.com/tianshao1992/nhp/commit/8bd733a4ff1d3600672011c7ba1d7f92d539a7d1) Explain missed recontacts, harmonic restart and measured matrix-free tradeoffs
+- [3c3b20f](https://github.com/tianshao1992/nhp/commit/3c3b20feef1884a676a127ced34eabea96581223) Retry missing fixed-stiffness pairs without discarding covered targets
+- [0236b3a](https://github.com/tianshao1992/nhp/commit/0236b3a3c97f5cca7760cc878ab9144dd0414f25) Exercise the real time-reference schema in the ambiguous-orbit regression
+- [e03b44e](https://github.com/tianshao1992/nhp/commit/e03b44e99689f8a400f659d4e2deb7c14a0fe783) Reject competing contact switches and verify grazing tangents with adjacent extrapolants
+- [1e5d8d0](https://github.com/tianshao1992/nhp/commit/1e5d8d00c5e2ad6569183a7c7f9a6206e9f9fff4) Respect frictionless, fully preloaded and tiny-residual port limits
+- [cead3b3](https://github.com/tianshao1992/nhp/commit/cead3b3705e764c1b2def317012e07bd3bd2d7f5) Bound high-order traction tail quadrature with local Fourier expansions
+- [ee4c0c7](https://github.com/tianshao1992/nhp/commit/ee4c0c7cd891f7c7ae46b0e922228d5403d062a8) Reseed shooting from freely detected recontacts without crediting a rejected harmonic orbit
+- [2c39aac](https://github.com/tianshao1992/nhp/commit/2c39aaced9eea423d594fb6ba83a3205f1e1646e) Rebracket a fixed target at a later order and keep time-domain checks independent of tighter stopping
+- [d7163bb](https://github.com/tianshao1992/nhp/commit/d7163bb50f84bd688e01bb92fd1f6646ea951efd) Expose high-order Krylov validation and initialize shooting from value-only event panels
+- [0de780f](https://github.com/tianshao1992/nhp/commit/0de780fbcd200bbff54a7c31b433a83ced3e7582) Add opt-in Newton–GMRES with a low-harmonic LU preconditioner for coupled event contact
+- [92a2032](https://github.com/tianshao1992/nhp/commit/92a203240d22c798d6836780550f4ef7032ea21a) Apply event Fourier moments by convolution and evaluate coupled friction tangent products without dense blocks
+- [914ea8c](https://github.com/tianshao1992/nhp/commit/914ea8c6b816c1c1a3503e4e817fda668421bd35) Refine isolated near-grazing Fourier cells with local curvature before polynomial fallback
+- [d36ad08](https://github.com/tianshao1992/nhp/commit/d36ad0842decb4abc49cd6831054d4602884aedb) Propagate mechanical perturbations through contact memory and cross-check shooting near grazing
+- [df533c3](https://github.com/tianshao1992/nhp/commit/df533c3d227b8f15d2fe8762531e8ce899bceab0) Check the margin at stationary normal forces before trusting unchanged contact events
+
+## 2026-12-27 · 带外共振、折返搜索与时域独立核验
+
+**影响** [实验 10–12](docs/methods/README.md)和[算法说明](docs/contact_survey.md)演示新谐波试探、弧长截面上的驻点精化、跨阶传递与锚点回退。复用 Fourier 和差项与摩擦切线。新增 `refine_turn`、`turn_sections` 与固定端口的 `ContactHarmonics.recover`。按阶复核全场与功，保留试探失败和未覆盖请求。时域使用接触宽度重求峰顶，自由积分在开离段内另查法向极大值，乘子用返回映射差分核验。
+
+**复核** 已复算失谐带外共振、峰下双支、峰上失败、未夹住首峰、经验带误判和新频率与预载留出样本。实跑 `contact_resonance`、`contact_survey`、`contact_window`、`contact_validation`，空内核运行实验 10–12。周期射击用谐波解初始化，独立检查相位与闭合。三阶经验区间只辅助安排计算，不用作排除解支的证明。
+
+- [d55456f](https://github.com/tianshao1992/nhp/commit/d55456f0efc7d1caa83fd7a04cbe0492a356e07c) Teach omitted resonance, moving contact folds and free-event checks in three executable labs
+- [b720b60](https://github.com/tianshao1992/nhp/commit/b720b60e5b1bda51091b025f4046c8ae004efae4) Keep requests visible when no peak is bracketed and separate screening from root coverage
+- [2465433](https://github.com/tianshao1992/nhp/commit/2465433123d0bd2b5133596bade96c04e32e876c) Stop before carrying a failed field or work balance into higher harmonic orders
+- [ab06b82](https://github.com/tianshao1992/nhp/commit/ab06b82706f27705d69ab0c0d875adbdb2c29280) Screen fixed targets against three successive contact maxima with an unresolved state
+- [dfbaafc](https://github.com/tianshao1992/nhp/commit/dfbaafc5c9f885821f2bf63e124ef549c8f4babc) Restart stalled affine shooting once and check a detuned seventeenth harmonic
+- [4e98d99](https://github.com/tianshao1992/nhp/commit/4e98d99c79df5a71e84f25aa692e1491bfccbbfb) Rebracket from the original rising flank when a lifted contact chart fails
+- [dfc75f8](https://github.com/tianshao1992/nhp/commit/dfc75f8859f06b8c3aeb690f5fa028b98abc799b) Transfer directed contact maxima across harmonic orders when fixed-stiffness roots disappear
+- [cdc0b7a](https://github.com/tianshao1992/nhp/commit/cdc0b7ae728d0de0742c0c08cb0f5ef97426b028) Reuse nearby transverse sections and recover arc fields without moving a singular endpoint
+- [ee0a575](https://github.com/tianshao1992/nhp/commit/ee0a575038f9f220fac250cb19ebe9a67f9d52c6) Keep unresolved targets in coverage and test all stopping rules against both orbits
+- [4f4322f](https://github.com/tianshao1992/nhp/commit/4f4322f5ebfb0cafbea96af71bd665478038d20d) Select return-map perturbations by self-consistency and audit both sides of time maxima
+- [61cf087](https://github.com/tianshao1992/nhp/commit/61cf08749d54748fb61f3640b08e1ae0afa120e1) Preserve corrected orders on failed probes and veto residual rebound
+- [47d8c49](https://github.com/tianshao1992/nhp/commit/47d8c49decbbe16614c515330f42e2257863d5e5) Check both sides of turns and count crossings in the scaled stiffness window
+- [a946960](https://github.com/tianshao1992/nhp/commit/a946960e9382c54e49638aaa03c2b63d7b7dcf6f) Rebracket nearby roots after enrichment and audit order decisions on new operating points
+- [0f6b156](https://github.com/tianshao1992/nhp/commit/0f6b15600fc791eec54b7c92e4181f1d97502829) Check stiffness maxima in time via contact width and remove incoming event roots
+- [16ab4aa](https://github.com/tianshao1992/nhp/commit/16ab4aaaa177a4fd546f0f9fcdc3896d2f4912ed) Probe omitted harmonics before accepting contact order and test resonant false stops
+- [615740b](https://github.com/tianshao1992/nhp/commit/615740b20b2047ae07436b7badcbebb187a7b969) Survey stiffness windows and validate changing contact sequences with free event replay
+- [4de3a70](https://github.com/tianshao1992/nhp/commit/4de3a706f43b2b12578d5a23b38a42e38812cdd8) Refine reversal points on a chord and recover hidden stiffness crossings
+- [ebc6be2](https://github.com/tianshao1992/nhp/commit/ebc6be29363f2cc474fed9a047e608b87a044b30) Reuse Fourier sum and difference terms and assemble friction tangent columns directly
+
 ## 2026-12-27 · 纯频域双支搜索、停阶对照与验证流程
 
 **影响** [实验 09](docs/methods/09_contact_discovery.ipynb)和[算法对照](docs/contact_discovery.md)演示从刚度加载路径获得谐波初值、用伪弧长找回程根、逐段选阶，再独立核验。新增 `research.sparse_solvers.contact_discovery`，只在指定 `--audit` 且频域决策已保存后运行射击，不向求解器传入预期模式。原 `AdaptiveContact.solve` 增加可选 `on_step`，每个已完成的校正阶次回调一次，异常仍向调用者传播。实验保留已完成的历史，区分失败阶次和末次成功阶次。更新 [开发流程](AGENTS.md)，要求用同工况对照说明数值技巧的收益、代价、反例和适用范围，并在交付前执行测试和文档复查。
