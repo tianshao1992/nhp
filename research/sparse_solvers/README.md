@@ -150,6 +150,37 @@ python -m research.sparse_solvers.contact_precision --harmonics 7 --frequencies 
 
 单独使用 `--substeps N` 时，只跑带小步校正的 `ramp` 路径。若目标刚度 $k_b$ 失败，先尝试从上次合格刚度 $k_a$ 走到 $\sqrt{k_a k_b}$，成功后再试原目标。每个目标至多增加 $N$ 次求解，保留全部失败记录。只有同一工况下 `passed=True` 且 `k=target` 才计为到达该目标。中间点只能用来更新初值。此过程固定频率、按参数推进，遇到折返或分支跳跃仍需另作弧长延拓和分支辨认。
 
+## 同一刚度有两个解，怎样核对稳定性？
+
+[端口折返](contact_branch.py)选四节点、八自由度的二维链。固定 $\omega=1.4$，首节点受 $(\cos\theta,\sin\theta)$ 激励，末端与首端之间有一个分离摩擦元件，$k_t=2,\ \mu=0.3$。两组试验的 $(H,P,k_n)$ 分别为 $(7,0,1315)$ 和 $(31,0.15,570)$。这些是独立的小模型诊断，不计入固定版本的双机基准。
+
+~~~bash
+python -m research.sparse_solvers.contact_branch --case 7 --orders 8 15 31
+python -m research.sparse_solvers.contact_branch --case 31 --orders 32 47 63 --step 6.25e-6
+python -m research.sparse_solvers.contact_shooting --case 31 --stiffness 560 570 --difference
+~~~
+
+**先保留折返次序。** 取 $y=(d,\alpha\log k_n)$，$\alpha=0.005$。按实 Fourier 坐标复用线性响应列、解析事件导数和原有的伪弧长校正器。方程与最后一列切线为
+
+$
+R=d+GF(d,k_n)-g,\qquad R_{y_{\rm last}}=(k_n/\alpha)\,G F_{k_n}.
+$
+
+[弧长校正](../../nhp/continuation/arclength.py)同时约束平衡与预测截面。每步在同一刚度重新求解，复核全场残差、逐阶和整周期功。沿弧长两次跨过目标刚度时分别插值，再做定刚度校正。`branch.csv` 中 `norm` 是增广方程的缩放残差，`section` 为截面误差。最大采样刚度只定位折返附近。`roots.csv` 逐阶列出两侧独立补零校正结果，`separation` 只在两次都通过时给出系数最大绝对差。两次合并、失败或保持分离都不能保证所有解已经找齐。
+
+**再重做一个周期。** [多重射击](contact_shooting.py)把两个 HB 解的位移、速度和事件时刻作为初猜。`--stiffness` 指定重新求解的实际刚度，`seed_k` 保留起点刚度。每项均从相同两份初猜独立校正。改变刚度后需单独解释，不能据此宣称已经追踪到相连的物理分支。当前仅处理每次开离之后先粘着、再单向滑移、随后分离的事件序列。
+
+令 $d=V^T x$，试算法向力 $N=P+k_n d_n$。在最长开离段内固定起始相位。各段用矩阵指数推进 $(x,\dot x,\cos\theta,\sin\theta,1,T)$。开离时 $T=0$，粘着时从零累计 $\dot T=k_t\dot d_t$，滑移时直接使用 $T=\sigma\mu N$。重接和分离要求 $N=0$，入滑移要求 $\sigma T-\mu N=0$。校正内点连续性、事件和周期闭合后，再从初值独立跑满一周，复核未缩放力残差、事件次序、横截条件和每段内部的不等式。开离段还用斜率变号查找可能漏掉的再接触。有限采样无法排除全部退化事件。
+
+**只给通过的轨道判稳。** 固定激励相位，记初始机械状态为 $s$，事件相位与段间状态合写为 $v$。末态为 $E(s,v)$，除周期闭合外的方程为 $G(s,v)=0$。消元给出
+
+$
+\Phi=E_s-E_v G_v^{-1}G_s,\qquad
+\lambda_{\max}=\frac{\omega}{2\pi}\log\rho(\Phi).
+$
+
+`shooting.csv` 中 `closure` 为机械状态闭合误差，`guard` 为事件力误差，`gap_peak` 为检查到的开离段试算法向力局部极大值，`gap_phase` 用弧度。`--difference` 再用两个步长扰动全部 16 个初始分量，只重求 $G=0$，核对返回映射矩阵和谱半径。仅在 `passed=True` 时解读 `radius` 和 `growth`。谱半径小于 1 表示线性渐近稳定，大于 1 表示不稳定，接近 1 应复核精度。多重射击失败或事件序列失效不能推出周期解不存在。
+
 ## 方程已经平衡，峰力和耗散也收敛了吗？
 
 [接触阶次对照](contact_order.py)在同一个两端接触的二维链上逐阶重解。保持频率、预压和力律固定，每次用上次通过验收的端口位移补零作为初值。`--compare-starts` 再从无接触线性响应单独校正，`start_difference` 比较两条解的相对均方根差。不同初值收敛到同一解不能证明唯一性。
