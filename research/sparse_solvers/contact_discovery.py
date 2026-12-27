@@ -81,6 +81,10 @@ def step_row(step):
         matches=step.matches,
         probe_order=probe.order if probe else None,
         probe_reason=probe.reason if probe else "",
+        probe_error=probe.error if probe else None,
+        probe_initial=probe.initial_error if probe else None,
+        probe_newton=probe.newton_error if probe else None,
+        probe_refined=probe.refined_error if probe else None,
         probe_phase=probe.phase if probe else None,
         probe_duration=probe.duration if probe else None,
     )

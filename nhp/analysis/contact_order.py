@@ -21,10 +21,12 @@ class ContactProbe:
 
     order: int
     reason: str
-    initial_error: float
+    initial_error: float | None
     refined_error: float | None
     phase: float | None = None
     duration: float | None = None
+    newton_error: float | None = None
+    error: str | None = None
 
 
 @dataclass(frozen=True)
@@ -188,13 +190,17 @@ class AdaptiveContact:
             refine=True,
             timing_hook=options.get("timing_hook"),
         )
-        initial, error = trial.initial_error, trial.refined_error
+        initial, first, error = trial.initial_error, trial.newton_error, trial.refined_error
+        probe = ContactProbe(
+            h, "residual", initial, error, newton_error=first, error=trial.tangent_error
+        )
         if (
             trial.refined is None
             or error is None
-            or not (error <= options.get("max_err", 1e-10) or error < initial)
+            or first is None
+            or not (error <= options.get("max_err", 1e-10) or error < min(initial, first))
         ):
-            return ContactProbe(h, "residual", initial, error)
+            return probe
         cycle, switches = _inspect(law, trial.refined)
         check = self._compare(
             ContactStep(h, cycle, tuple(m for m, _ in switches)),
@@ -204,7 +210,7 @@ class AdaptiveContact:
             np.pad(d, ((0, self.probe), (0, 0))),
             events,
         )
-        return ContactProbe(h, check.reason, initial, error, check.phase, check.duration)
+        return replace(probe, reason=check.reason, phase=check.phase, duration=check.duration)
 
     def solve(
         self,
@@ -219,7 +225,10 @@ class AdaptiveContact:
         on_step=None,
         **options,
     ):
-        """Use ContactHarmonics.solve and reuse its response cache. Solver errors propagate.
+        """Use ContactHarmonics.solve and reuse its response cache.
+
+        Equilibrium failures propagate. Numerical errors in the optional probe
+        veto a stop without erasing the completed equilibrium or supplying a seed.
 
         amplitudes has a real DC row followed by the forced harmonics, all within
         the first order. config sets the backend and a common sample count.
@@ -278,7 +287,10 @@ class AdaptiveContact:
             ):
                 step = replace(step, reason="unexpected sequence", matches=0)
             if self.probe and step.matches >= self.confirmations:
-                probe = self._probe(solver, omega, b, law, config, step, d, events, options)
+                try:
+                    probe = self._probe(solver, omega, b, law, config, step, d, events, options)
+                except (np.linalg.LinAlgError, ArithmeticError) as exc:
+                    probe = ContactProbe(h + self.probe, "failed", None, None, error=str(exc))
                 step = replace(step, probe=probe)
                 if probe.reason != "match":
                     step = replace(step, reason="probe", matches=0)

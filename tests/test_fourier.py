@@ -20,7 +20,9 @@ class FourierTests(unittest.TestCase):
             points, w = roots_legendre(max(40, 2 * nh))
             values = basis(a + (points + 1) * (b - a) / 2, nh)
             expected = (values.T * w) @ values * weights(nh)[:, None] * ((b - a) / 2)
-            np.testing.assert_allclose(interval_matrix(nh, a, b), expected, atol=5e-14 * (b - a))
+            np.testing.assert_allclose(
+                interval_matrix(nh, a, b), expected, atol=5e-14 * (b - a), rtol=0
+            )
 
     def test_public_imports(self):
         self.assertIs(HB, HarmonicBalance)

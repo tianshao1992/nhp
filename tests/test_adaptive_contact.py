@@ -70,16 +70,50 @@ class ContactOrderTests(unittest.TestCase):
     def test_unreliable_predictor_prevents_acceptance(self):
         class BadProbe(Sequence):
             def predict(self, *args, **kwargs):
-                return SimpleNamespace(initial_error=1.0, refined_error=2.0, refined=response(7))
+                return SimpleNamespace(
+                    initial_error=1.0,
+                    newton_error=0.01,
+                    refined_error=0.8,
+                    refined=response(7),
+                    tangent_error=None,
+                )
 
         run = AdaptiveContact((1, 3, 5), probe=2).solve(
             BadProbe(response(1), response(3), response(5)), 1, [[0]], law(0), HBConfig()
         )
         self.assertFalse(run.converged)
         self.assertEqual(run.history[-1].probe.reason, "residual")
+        self.assertEqual(run.history[-1].probe.newton_error, 0.01)
         for p in (-1, True, 1.5):
             with self.assertRaisesRegex(ValueError, "probe"):
                 AdaptiveContact((1, 3), probe=p)
+
+    def test_singular_probe_keeps_the_equilibrium_and_does_not_hide_memory_errors(self):
+        class FailedProbe(Sequence):
+            def predict(self, *args, **kwargs):
+                raise failure
+
+        def attempt():
+            return AdaptiveContact((1, 3, 5), probe=2).solve(
+                FailedProbe(response(1), response(3), response(5)),
+                1,
+                [[0]],
+                law(0),
+                HBConfig(),
+                on_step=steps.append,
+            )
+
+        steps = []
+        failure = np.linalg.LinAlgError("singular H7")
+        run = attempt()
+        self.assertFalse(run.converged)
+        self.assertEqual([s.order for s in steps], [1, 3, 5])
+        self.assertEqual(steps[-1].matches, 0)
+        self.assertEqual(steps[-1].probe.order, 7)
+        self.assertEqual(steps[-1].probe.error, "singular H7")
+        failure = MemoryError("budget")
+        with self.assertRaisesRegex(MemoryError, "budget"):
+            attempt()
 
     def test_small_coefficient_change_can_hide_three_impacts_instead_of_one(self):
         a, b = response(1), response(3, mode=3)
