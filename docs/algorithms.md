@@ -148,6 +148,38 @@ assert sweep.failure is None
 
 **初值也可以来自另一条延拓。** `FrequencySweep(...).solve(problem, initial=q0)` 会先在起点校正给定的 Fourier 系数，若配置了探测点，再用校正后的解启动探测。流式接口 `.steps(problem, initial=q0)` 遵循同一规则。[Petrov 零间隙算例](../papers/2003_friction_interface/cases.py) 先固定 $\omega=20$ rad/s，逐渐增加刚度至 $2.4\times10^6$，再从高频反向扫频。事件积分使力投影在狭窄接触窗内仍然可靠，刚度延拓有助于找到目标解支的起点。
 
+### 探测点也可能换支
+
+对 $\ddot x+0.4\dot x+40x+kx^3=10\sin(\omega t)$，令 $k=2$。从 6.7 rad/s 升频到 7.2，割线探测点为 7.1。令 $B=A_1^2$，单谐波平衡满足 $B[(40-\omega^2+1.5B)^2+0.16\omega^2]=100$。起点只有一个正根，探测点有三个。独立地用线性解启动探点 Newton 会落到低支，随后沿另一条路径抵达终点。两次计算的力平衡残差都小于 $7\times10^{-10}$，单靠残差发现不了这次换支。
+
+| 驱动频率 rad/s | 单谐波正幅值 | 探点重新取线性解 | 探点沿用起点校正解 |
+|---|---|---:|---:|
+| 6.7 | 2.340569 | 2.340569 | 2.340569 |
+| 7.1 | 1.107674、2.092093、2.876839 | 1.107674 | 2.876839 |
+| 7.2 | 0.910722、2.438740、3.001633 | 2.438740 | 3.001633 |
+
+[扫频](../nhp/continuation/frequency.py)和[扫参](../nhp/continuation/parameter.py)现在都使用起点校正解作为探测初值。是否显式传入同一个起点不再改变探点的初值策略。参数网格仍逐个建立独立工况。过大的探测距离仍可能跨支，实际研究还应缩短探点距离或用小弧长交叉核对。不能用频率排序代替支连续性检查。
+
+~~~python
+from nhp import FrequencySweep, HarmonicBalance, HarmonicLoad, HBConfig, Model
+from nhp.forces import Cubic
+import numpy as np
+
+duffing = HarmonicBalance(
+    Model(K=40, C=0.4, M=1), HarmonicLoad((0,), sine=10),
+    Cubic((0,), k=2), HBConfig(7, 32, "analytic"),
+)
+scan = FrequencySweep(6.7, 7.2, probe=7.1, secant=True, endpoints=True)
+curve = scan.solve(duffing)
+assert curve.failure is None
+a1 = np.linalg.norm(curve.coefficients[[1, -1], 0, 2:4], axis=1)
+np.testing.assert_allclose(a1, [2.864096390607, 2.987485481016], rtol=1e-8)
+~~~
+
+这里的七阶对照取自独立时域升频。用 DOP853 从静止出发，每次增频 0.05 rad/s，沿用上一频率相位零点的稳态。以相位为自变量，每周期至少 40 步，前 120 周期用于消除瞬态。连续三周期首尾状态无穷范数差小于 $2\times10^{-11}$ 后，再积分两周期，末周期取 1024 个等相位点做基频投影。把频率步长、最大相位步长都加倍，投影点数减半，共有频率处的最大幅值差小于 $2\times10^{-11}$。时域只核对此路径可达的解。单谐波截断与七阶数值有差别，须在相同阶次下比较探点策略。
+
+运行 `python -m unittest tests.test_sweep tests.test_workflow tests.test_collocation` 还可复核自动探点、固定频率 6.725 下的刚度扫参、终点回退与[配点法](../nhp/harmonic/collocation.py)定频复算。配点法只需固定参数的平衡接口。求峰的参数覆盖只在谐波平衡高次响应的初值校正时传入。
+
 ## 5. 直接校正共振峰
 
 已知 $p$ 时求解 $R=0$ 及 $g=(Pq)^\mathsf{T}Pv=0$，其中 $Jv=-R_\omega$。$P$ 提取指定自由度的一对谐波系数。对任意扰动，令 $J^\mathsf{T}\lambda=P^\mathsf{T}Pq$，可写出增广切线的最后一行

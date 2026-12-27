@@ -209,7 +209,7 @@ for p in (points[0], points[-1]):
 </tr>
 <tr>
 <td>从模型推到残差和灵敏度</td>
-<td><a href="#theory">基本理论</a> · <a href="#algorithms">求解器算法与峰值尺度</a> · <a href="#lab02">隐式求导</a></td>
+<td><a href="#theory">基本理论</a> · <a href="#algorithms">探测点换支与峰值尺度</a> · <a href="#lab02">隐式求导</a></td>
 </tr>
 <tr>
 <td>复算文献</td>
@@ -1683,6 +1683,60 @@ assert sweep.failure is None</code></pre>
 <p>这里的 <code>probe=12.2</code> 只用来估计初始弦长，方向由 <code>start</code> 和 <code>stop</code> 决定。输出包含 7 个点，最后在 11 rad/s 精确校正。若用 <code>secant=True</code>，探测点也会进入曲线，必须沿目标方向给出。也可不用探测点，直接传 <code>arc_len</code>。频率折返时不能排序，否则会把不同解支错误地连在一起。</p>
 <p><code>Sweep.values</code> 是沿弧长排列的横坐标。<code>amplitude</code> 每列对应一个活动自由度的全波形采样峰值。<code>iterations</code> 记录缩步重试次数和 Newton 迭代次数。<code>force</code> 与 <code>displacement</code> 保存最后一个接受点的局部时程。需要全部位移时程时传 <code>keep_history=True</code>。</p>
 <p><strong>初值也可以来自另一条延拓。</strong> <code>FrequencySweep(...).solve(problem, initial=q0)</code> 会先在起点校正给定的 Fourier 系数，若配置了探测点，再用校正后的解启动探测。流式接口 <code>.steps(problem, initial=q0)</code> 遵循同一规则。<a href="../papers/2003_friction_interface/cases.py">Petrov 零间隙算例</a> 先固定 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>ω</mi><mo>=</mo><mn>20</mn></mrow><annotation encoding="application/x-tex">\omega=20</annotation></semantics></math> rad/s，逐渐增加刚度至 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>2.4</mn><mo>×</mo><msup><mn>10</mn><mn>6</mn></msup></mrow><annotation encoding="application/x-tex">2.4\times10^6</annotation></semantics></math>，再从高频反向扫频。事件积分使力投影在狭窄接触窗内仍然可靠，刚度延拓有助于找到目标解支的起点。</p>
+<h2>探测点也可能换支</h2>
+<p>对 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mover><mi>x</mi><mo accent="true">̈</mo></mover><mo>+</mo><mn>0.4</mn><mover><mi>x</mi><mo accent="true">̇</mo></mover><mo>+</mo><mn>40</mn><mi>x</mi><mo>+</mo><mi>k</mi><msup><mi>x</mi><mn>3</mn></msup><mo>=</mo><mn>10</mn><mrow><mi mathvariant="normal">sin</mi><mo>&#8289;</mo></mrow><mo stretchy="false" form="prefix">(</mo><mi>ω</mi><mi>t</mi><mo stretchy="false" form="postfix">)</mo></mrow><annotation encoding="application/x-tex">\ddot x+0.4\dot x+40x+kx^3=10\sin(\omega t)</annotation></semantics></math>，令 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>k</mi><mo>=</mo><mn>2</mn></mrow><annotation encoding="application/x-tex">k=2</annotation></semantics></math>。从 6.7 rad/s 升频到 7.2，割线探测点为 7.1。令 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>B</mi><mo>=</mo><msubsup><mi>A</mi><mn>1</mn><mn>2</mn></msubsup></mrow><annotation encoding="application/x-tex">B=A_1^2</annotation></semantics></math>，单谐波平衡满足 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>B</mi><mo stretchy="false" form="prefix">[</mo><mo stretchy="false" form="prefix">(</mo><mn>40</mn><mo>−</mo><msup><mi>ω</mi><mn>2</mn></msup><mo>+</mo><mn>1.5</mn><mi>B</mi><msup><mo stretchy="false" form="postfix">)</mo><mn>2</mn></msup><mo>+</mo><mn>0.16</mn><msup><mi>ω</mi><mn>2</mn></msup><mo stretchy="false" form="postfix">]</mo><mo>=</mo><mn>100</mn></mrow><annotation encoding="application/x-tex">B[(40-\omega^2+1.5B)^2+0.16\omega^2]=100</annotation></semantics></math>。起点只有一个正根，探测点有三个。独立地用线性解启动探点 Newton 会落到低支，随后沿另一条路径抵达终点。两次计算的力平衡残差都小于 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>7</mn><mo>×</mo><msup><mn>10</mn><mrow><mi>−</mi><mn>10</mn></mrow></msup></mrow><annotation encoding="application/x-tex">7\times10^{-10}</annotation></semantics></math>，单靠残差发现不了这次换支。</p>
+<table style="width:100%;">
+<colgroup>
+<col style="width: 21%" />
+<col style="width: 21%" />
+<col style="width: 28%" />
+<col style="width: 28%" />
+</colgroup>
+<thead>
+<tr>
+<th>驱动频率 rad/s</th>
+<th>单谐波正幅值</th>
+<th style="text-align: right;">探点重新取线性解</th>
+<th style="text-align: right;">探点沿用起点校正解</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>6.7</td>
+<td>2.340569</td>
+<td style="text-align: right;">2.340569</td>
+<td style="text-align: right;">2.340569</td>
+</tr>
+<tr>
+<td>7.1</td>
+<td>1.107674、2.092093、2.876839</td>
+<td style="text-align: right;">1.107674</td>
+<td style="text-align: right;">2.876839</td>
+</tr>
+<tr>
+<td>7.2</td>
+<td>0.910722、2.438740、3.001633</td>
+<td style="text-align: right;">2.438740</td>
+<td style="text-align: right;">3.001633</td>
+</tr>
+</tbody>
+</table>
+<p><a href="../nhp/continuation/frequency.py">扫频</a>和<a href="../nhp/continuation/parameter.py">扫参</a>现在都使用起点校正解作为探测初值。是否显式传入同一个起点不再改变探点的初值策略。参数网格仍逐个建立独立工况。过大的探测距离仍可能跨支，实际研究还应缩短探点距离或用小弧长交叉核对。不能用频率排序代替支连续性检查。</p>
+<pre class="python"><code>from nhp import FrequencySweep, HarmonicBalance, HarmonicLoad, HBConfig, Model
+from nhp.forces import Cubic
+import numpy as np
+
+duffing = HarmonicBalance(
+    Model(K=40, C=0.4, M=1), HarmonicLoad((0,), sine=10),
+    Cubic((0,), k=2), HBConfig(7, 32, &quot;analytic&quot;),
+)
+scan = FrequencySweep(6.7, 7.2, probe=7.1, secant=True, endpoints=True)
+curve = scan.solve(duffing)
+assert curve.failure is None
+a1 = np.linalg.norm(curve.coefficients[[1, -1], 0, 2:4], axis=1)
+np.testing.assert_allclose(a1, [2.864096390607, 2.987485481016], rtol=1e-8)</code></pre>
+<p>这里的七阶对照取自独立时域升频。用 DOP853 从静止出发，每次增频 0.05 rad/s，沿用上一频率相位零点的稳态。以相位为自变量，每周期至少 40 步，前 120 周期用于消除瞬态。连续三周期首尾状态无穷范数差小于 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>2</mn><mo>×</mo><msup><mn>10</mn><mrow><mi>−</mi><mn>11</mn></mrow></msup></mrow><annotation encoding="application/x-tex">2\times10^{-11}</annotation></semantics></math> 后，再积分两周期，末周期取 1024 个等相位点做基频投影。把频率步长、最大相位步长都加倍，投影点数减半，共有频率处的最大幅值差小于 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>2</mn><mo>×</mo><msup><mn>10</mn><mrow><mi>−</mi><mn>11</mn></mrow></msup></mrow><annotation encoding="application/x-tex">2\times10^{-11}</annotation></semantics></math>。时域只核对此路径可达的解。单谐波截断与七阶数值有差别，须在相同阶次下比较探点策略。</p>
+<p>运行 <code>python -m unittest tests.test_sweep tests.test_workflow tests.test_collocation</code> 还可复核自动探点、固定频率 6.725 下的刚度扫参、终点回退与<a href="../nhp/harmonic/collocation.py">配点法</a>定频复算。配点法只需固定参数的平衡接口。求峰的参数覆盖只在谐波平衡高次响应的初值校正时传入。</p>
 <h2>5. 直接校正共振峰</h2>
 <p>已知 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>p</mi><annotation encoding="application/x-tex">p</annotation></semantics></math> 时求解 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>R</mi><mo>=</mo><mn>0</mn></mrow><annotation encoding="application/x-tex">R=0</annotation></semantics></math> 及 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>g</mi><mo>=</mo><mo stretchy="false" form="prefix">(</mo><mi>P</mi><mi>q</mi><msup><mo stretchy="false" form="postfix">)</mo><mi>𝖳</mi></msup><mi>P</mi><mi>v</mi><mo>=</mo><mn>0</mn></mrow><annotation encoding="application/x-tex">g=(Pq)^\mathsf{T}Pv=0</annotation></semantics></math>，其中 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>J</mi><mi>v</mi><mo>=</mo><mi>−</mi><msub><mi>R</mi><mi>ω</mi></msub></mrow><annotation encoding="application/x-tex">Jv=-R_\omega</annotation></semantics></math>。<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>P</mi><annotation encoding="application/x-tex">P</annotation></semantics></math> 提取指定自由度的一对谐波系数。对任意扰动，令 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msup><mi>J</mi><mi>𝖳</mi></msup><mi>λ</mi><mo>=</mo><msup><mi>P</mi><mi>𝖳</mi></msup><mi>P</mi><mi>q</mi></mrow><annotation encoding="application/x-tex">J^\mathsf{T}\lambda=P^\mathsf{T}Pq</annotation></semantics></math>，可写出增广切线的最后一行</p>
 <p><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>δ</mi><mi>g</mi><mo>=</mo><mo stretchy="false" form="prefix">(</mo><mi>P</mi><mspace width="0.167em"></mspace><mi>δ</mi><mi>q</mi><msup><mo stretchy="false" form="postfix">)</mo><mi>𝖳</mi></msup><mi>P</mi><mi>v</mi><mo>−</mo><msup><mi>λ</mi><mi>𝖳</mi></msup><mo minsize="120%" maxsize="120%" stretchy="true" form="prefix">[</mo><mo stretchy="false" form="prefix">(</mo><mi>δ</mi><mi>J</mi><mo stretchy="false" form="postfix">)</mo><mi>v</mi><mo>+</mo><mi>δ</mi><msub><mi>R</mi><mi>ω</mi></msub><mo minsize="120%" maxsize="120%" stretchy="true" form="postfix">]</mo><mi>.</mi></mrow><annotation encoding="application/x-tex">
