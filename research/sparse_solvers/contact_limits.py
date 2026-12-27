@@ -7,7 +7,7 @@ import numpy as np
 
 from nhp.fem import ContactHarmonics
 from nhp.tools.Results import write_csv
-from research.sparse_solvers.contact_branch import CASES, branch, correct, forcing
+from research.sparse_solvers.contact_branch import CASES, branch, correct
 from research.sparse_solvers.contact_harmonics import chain
 from research.sparse_solvers.contact_survey import intersections
 from research.sparse_solvers.contact_validation import retrace
@@ -74,13 +74,17 @@ def compare_arcs(solver, case, arcs, targets):
     return rows
 
 
-def experiment(folder, targets, order=383, step=3e-6):
+def experiment(folder, targets, order=383, step=3e-6, krylov_order=None, crossing_tol=1e-10):
     """Reproduce the high-stiffness window on the four-node chain."""
     if order < 223 or (order - 223) % 32 or not 0 < step < np.inf:
         raise ValueError("Use H223 + 32j and a positive finite step")
-    anchor = min(targets)
-    if not all(177.83 < k < 6000 for k in targets):
+    if not 0 < crossing_tol < np.inf or (
+        krylov_order is not None and not 0 <= krylov_order < order
+    ):
+        raise ValueError("Need positive finite tolerance and 0 <= Krylov order < H")
+    if not targets or not all(177.83 < k < 6000 for k in targets):
         raise ValueError("Targets must be inside the loading window")
+    anchor = min(targets)
     solver = ContactHarmonics(*chain(4))
     case = replace(CASES[31], omega=1.44, preload=0.13, step=3e-4)
     (start,) = retrace(solver, case, 10, (177.83, 6000), 1800, [223])
@@ -92,16 +96,14 @@ def experiment(folder, targets, order=383, step=3e-6):
     for i, seed in enumerate(seeds):
         d = seed.displacement
         for h in range(223, order + 1, 32):
-            load, config = forcing(h)
-            d = solver.solve(
-                case.omega,
-                load,
+            d = correct(
+                solver,
                 case.law(anchor),
-                config,
-                initial=np.pad(d, ((0, h + 1 - len(d)), (0, 0))),
+                h,
+                np.pad(d, ((0, h + 1 - len(d)), (0, 0))),
+                omega=case.omega,
                 krylov_order=95,
                 max_err=5e-14,
-                port_atol=2e-10,
             ).displacement
         arc = list(
             branch(solver, fine, anchor, d, bounds=(anchor, 6000), limit=100, step=step / (i + 1))
@@ -117,7 +119,8 @@ def experiment(folder, targets, order=383, step=3e-6):
             ],
         )
         arcs.append(arc)
-    rows = compare_arcs(solver, fine, arcs, targets)
+    final = replace(fine, crossing_krylov=krylov_order, crossing_tol=crossing_tol)
+    rows = compare_arcs(solver, final, arcs, targets)
     write_csv(folder / "counts.csv", rows)
     return rows
 
@@ -127,6 +130,10 @@ def main():
     parser.add_argument("--order", type=int, default=383)
     parser.add_argument("--targets", nargs="+", type=float, default=[4453.5, 4454.4, 4454.65])
     parser.add_argument("--step", type=float, default=3e-6)
+    parser.add_argument(
+        "--krylov-order", type=int, help="Newton-GMRES for final intersections only"
+    )
+    parser.add_argument("--crossing-tol", type=float, default=1e-10)
     args = parser.parse_args()
     with record("local-fold", vars(args)) as folder:
         for row in experiment(folder, **vars(args)):

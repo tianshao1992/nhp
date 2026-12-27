@@ -33,6 +33,9 @@ class Case:
     omega: float = OMEGA
     kt: float = 2.0
     mu: float = 0.3
+    # Only correct bracketed intersections. 弧长追踪和折返定位的配置保持独立。
+    crossing_krylov: int | None = None
+    crossing_tol: float = 1e-10
 
     def law(self, k):
         return Friction((0, 1), self.kt, k, self.preload, self.mu, integration="event")
@@ -110,12 +113,23 @@ class _Path:
         return torch.from_numpy(r)[None], j
 
 
-def correct(solver, law, order, seed, *, omega=OMEGA, verify_only=False):
+def correct(
+    solver, law, order, seed, *, omega=OMEGA, verify_only=False, krylov_order=None, max_err=1e-10
+):
     b, cfg = forcing(order)
     if verify_only:
         return solver.recover(omega, b, law, cfg, seed)
     return solver.solve(
-        omega, b, law, cfg, initial=seed, reuse_state=True, polish=True, port_atol=2e-10
+        omega,
+        b,
+        law,
+        cfg,
+        initial=seed,
+        reuse_state=True,
+        polish=True,
+        port_atol=2e-10,
+        krylov_order=krylov_order,
+        max_err=max_err,
     )
 
 
@@ -284,7 +298,15 @@ def crossing(solver, case, target, left, right):
     if target == k1:
         return correct(solver, case.law(target), case.order, d1, omega=case.omega, verify_only=True)
     seed = d0 + (d1 - d0) * ((target - k0) / (k1 - k0))
-    out = correct(solver, case.law(target), case.order, seed, omega=case.omega)
+    out = correct(
+        solver,
+        case.law(target),
+        case.order,
+        seed,
+        omega=case.omega,
+        krylov_order=case.crossing_krylov,
+        max_err=case.crossing_tol,
+    )
     # Use the same scaled chart as the corrector, even for a fully open contact.
     width = SCALE * np.log(k1 / k0)
     if not np.linalg.norm(out.displacement - seed) <= np.hypot(np.linalg.norm(d1 - d0), width):

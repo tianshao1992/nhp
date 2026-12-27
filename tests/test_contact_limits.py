@@ -7,8 +7,10 @@ from unittest.mock import patch
 
 import numpy as np
 
-from research.sparse_solvers.contact_branch import Point
-from research.sparse_solvers.contact_limits import bracket, compare_arcs
+from nhp.fem import ContactHarmonics
+from research.sparse_solvers.contact_branch import CASES, Point, correct, crossing
+from research.sparse_solvers.contact_harmonics import chain
+from research.sparse_solvers.contact_limits import bracket, compare_arcs, experiment
 
 
 def peak_arc(sign):
@@ -20,6 +22,26 @@ def peak_arc(sign):
 
 
 class LocalFoldTests(unittest.TestCase):
+    def test_crossing_solver_is_independent_of_arc_search(self):
+        solver = ContactHarmonics(*chain(4))
+        case = CASES[7]
+
+        def end(k):
+            return k, correct(solver, case.law(k), case.order, None).displacement
+
+        left, right = end(9.99), end(10.01)
+        base = crossing(solver, case, 10, left, right)
+        fine = replace(case, crossing_tol=5e-14, crossing_krylov=3)
+        with patch.object(solver, "solve", wraps=solver.solve) as solve:
+            out = crossing(solver, fine, 10, left, right)
+            self.assertEqual(solve.call_args.kwargs["krylov_order"], 3)
+            self.assertEqual(solve.call_args.kwargs["max_err"], 5e-14)
+        self.assertLess(out.field_residual, 1e-10)
+        np.testing.assert_allclose(out.displacement, base.displacement, atol=1e-10)
+        for kwargs in (dict(crossing_tol=0), dict(krylov_order=383)):
+            with self.assertRaisesRegex(ValueError, "tolerance"):
+                experiment(None, [4453.5], **kwargs)
+
     def test_never_count_an_incomplete_or_reversing_flank(self):
         left, peak, right = peak_arc(1)
         for arc in (
