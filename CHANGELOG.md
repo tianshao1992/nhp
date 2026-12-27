@@ -34,6 +34,15 @@ python -m docs.build_pages
 
 </details>
 
+## 2026-12-28 · 扫频、扫参与已保存曲线的截面校正
+
+**影响** 终点被严格夹住时，先在两端解的全部系数上插值。校正距离超过一整段弦长时，从参数更近的端点重试一次。两次校正均失败时保留失败诊断。已保存曲线的横截查询采用相同检查。距离只是局部筛查条件，不能保证穿过折返后解支唯一。见[同频多解对照](docs/reuse_and_checks.md)。
+
+**复核** 本机专项通过 35 项。对照 Duffing 降频低支、升频中支与刚度扫参，在一至七阶奇数截断下分别采用解析导数和自动微分，粗步与细步的全系数及力平衡联合验收从 6/24 增至 24/24。另用单谐波幅相方程核验多根，仅对七阶降频低支做独立时域对照。高刚度限位算例也复核了端点残差。
+
+- [3054e0e](https://github.com/tianshao1992/nhp/commit/3054e0e2e1ddeab4c38c186b8dc7283d675f7245) Explain branch checks for coarse sweep endpoints and transverse sections
+- [17aa750](https://github.com/tianshao1992/nhp/commit/17aa75052af3fcd10fb9f03a88326b69d88cb6d6) Guard continuation endpoints and saved crossings against converged distant roots
+
 ## 2026-12-28 · 实数锚点和复频率扫频
 
 **影响** `ShiftedKrylov(..., real_basis=True)` 允许直接传入实数回代。仅当两矩阵、锚点和载荷为实且逆算子返回实数组时适用。两组大基容量减半，目标移位和响应仍可为复数，默认行为不变。参见[静刚度与通道误差对照](docs/reuse_and_checks.md)。
