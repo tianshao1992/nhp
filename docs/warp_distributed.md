@@ -25,7 +25,7 @@ $$
 
 固定相位时去掉秩一项。在实系数表示下，每阶 $G^T$ 的作用对应复柔度的共轭转置。一次转置求解 $J^T z=\nabla_q A$ 后，可用 $-z^T R_p$ 求不显含参数的幅值 $A$ 对多个接触参数 $p$ 的导数。切换、擦边和病态闭合默认报错，不能据非光滑点的有限差分回退宣称得到解析灵敏度。
 
-| 环节 | 原实现 JenkinsBalance | 可选 WarpJenkinsBalance |
+| 环节 | 原实现 JenkinsBalance | WarpJenkinsBalance 的默认配置 |
 |---|---|---|
 | 法向开闭事件、弧长及傅里叶投影 | 主机 | 主机，沿用相同事件与积分规则 |
 | 切力时间推进、局部导数推进 | NumPy | 设备上按点和导数列并行，每列按时间顺序推进 |
@@ -68,7 +68,7 @@ python -m research.cuda_fem.warp_distributed --device cuda:0 --repeat 3
 python -m research.cuda_fem.warp_distributed_scale --device cuda:0 --repeat 3
 ~~~
 
-## 结果怎样读
+## 默认配置的结果怎样读
 
 叶盘对照需要已经缓存的 NDCSI4 H8 网格，见[扇区网格](../research/sector_mesh/README.md)。两法使用相同的全阶柔度和全粘预测，每次独立起步。每组预热一次，交替次序，三次正式计时取中位数。端口 Newton 计时排除柔度生成和构造，伴随计时包括重新线性化。额外的主机重放、稀疏全阶回代和末轮全场伴随核对不计时。
 
@@ -82,3 +82,57 @@ python -m research.cuda_fem.warp_distributed_scale --device cuda:0 --repeat 3
 在上述 16 点 H3、256 相位工况，单线程 CPU 与 Warp CUDA 的端口 Newton 中位耗时之比在 A40、RTX 3090 上分别约 2.86 和 2.41。4 分区的重新线性化加伴随在两机均以原 CPU 实现更快。结果限该配置，不能外推整机速度。每次返回后用 CPU 核对端口残差小于 $2\times10^{-9}$ µm、转置相对残差小于 $10^{-8}$，并检查位移、反力、开离比例、滑移集合、接触功和全阶场平衡。
 
 规模对照单独用种子 413 的已知解构造 16、128、512 点方程，施加相同的邻近初值扰动，包含全粘、滑移和开离。H3、128 相位，独立重放残差不超过 $2\times10^{-10}$ µm，位移相对差不超过 $10^{-8}$。这些方程只用于端口求解对照。相同离散下的解一致不能证明连续滑移、解支唯一或物理叶盘实验已经验证。
+
+## 如何分开比较每项优化
+
+旧版设备接口默认保持原有配置。大数组回传、事件搜索、切线求解的开销随工况改变。以下开关可以独立选择。
+
+| 选项 | 关闭 | 开启 | 失败或代价 |
+|---|---|---|---|
+| resident | 整圈试探、切线逐样本返回主机 | 滑移整周偏移、力和导数投影在设备完成 | 偏移不闭合则从原初值按旧路径整组重放 |
+| fast_windows | 逐点搜索法向驻点 | 首谐波占优时批量定位两个法向零点 | 证明条件不足、近擦边、跨周期切点附近均回到逐点算法 |
+| tiled | 实系数逐行求和 | 复相量成对分块归约，共轭转置不额外复制柔度 | 小矩阵启动成本占比可能增加 |
+| policy | 固定 Warp GMRES | 正向和伴随分别实测 CPU 和 Warp，每次核对真实残差 | 首次需要预热和计时，推荐同一工况多次求解时使用 |
+
+### 整周强制核验
+
+[设备闭合](../nhp/forces/warp_periodic.py)使用同一对圆盘初值，先循环试算，随后用两方向偏移扰动近似闭合映射的导数。最多进行八次设备迭代，病态逆或未收敛时不能直接接受终点。每次都从候选初值重放一整周，要求偏移无穷范数差小于 $10^{-10}$ N，否则由主机按原伪逆算法重新求解。closure_fallbacks 记录要求重放的批次数。开离窗口仍使用原来的弧段推进。
+
+对切力导数，令 $A_j$ 是固定初值对位移系数的导数，$B_j$ 是对初始切力的导数。周期性给出 $(I-B_m)C=A_m$。因 $C$ 与样本序号无关，傅里叶投影满足 $P(A+B C)=P(A)+P(B)C$。设备只回传投影块和末端两行等数据，主机仍检查最小奇异值并求解该 $2\times2$ 系统。切换与病态阈值不变。这里的常驻范围限于一批整周滑移点的试算、导数和投影。
+
+### 单窗判据
+
+令法向力 $N=P+A\cos(\theta-\phi)+R$，高阶项以 $B=\sum_{h\ge 2}A_h$ 和 $D=\sum_{h\ge 2} h A_h$ 分别约束 $|R|$ 与 $|R'|$。对含舍入余量的容差 $t$，若
+
+$$
+c=|P|+B+t<A,\qquad \sqrt{(A-c)(A+c)}>D+t ,
+$$
+
+则两个半周期端点异号，在 $|N|\le t$ 内导数由基波决定符号，每半周只有一个横穿零点。[批量定位](../nhp/forces/jenkins_windows.py)还检查根的方向、残差和周期切点。没有通过的点继续搜索全部窗口。CPU 的 JenkinsBalance 同样接受 fast_windows。
+
+### 分阶段选择
+
+~~~python
+from nhp.harmonic.jenkins_policy import JenkinsPolicy
+
+policy = JenkinsPolicy(repeat=3, margin=0.1)
+accelerated = WarpJenkinsBalance(*data, grid=grid, device="cpu",
+                                resident=True, fast_windows=True, policy=policy)
+solution = accelerated.newton()
+state = accelerated.linearize(pairs(solution.displacement.reshape(free.shape)))
+dual = state.solve(rhs, transpose=True)
+assert np.linalg.norm(ref.jacobian.T @ dual.ravel() - rhs.ravel()) < 1e-8
+assert set(policy.choices) == {False, True}
+~~~
+
+此例接续前面的最小复算，正式设备测试将 device 改为 "cuda:0"。每个模型使用独立的 [JenkinsPolicy](../nhp/harmonic/jenkins_policy.py)。每个方向的第一个非零右端各预热一次，再交替计时。两种解均通过时，只有 CPU 比原 Warp 时间缩短超过指定余量才选择 CPU。复用的是策略，后续每次仍独立检查当前切线方程。容差改变会重新校准。负载或接触状态明显变化后调用 policy.reset()。数值失败会尝试另一个可验证后端，两个后端均失败时报告错误。选择 CPU 时接触推进仍在 Warp 上。
+
+~~~bash
+python -m unittest tests.test_jenkins_windows tests.test_jenkins_policy tests.test_warp_periodic tests.test_warp_transfer
+python -m research.cuda_fem.warp_distributed --device cuda:0 --repeat 3 --compare
+python -m research.cuda_fem.warp_distributed_scale --device cuda:0 --repeat 3 --compare
+~~~
+
+配对中 cpu 和 warp 分别保留原路径，cpu_fast 打开单窗，resident 打开整周设备路径，events 叠加单窗，构造解中的 tiled 再叠加分块。adaptive 在叶盘以 events 为基础，在构造解以 tiled 为基础。五组叶盘在两台设备上均选 CPU 解切线；512 点构造解两机均选 Warp，固定分块方案的整步计时却更短。策略自身的残差复核与调度也有成本。
+
+16 点 H3、256 相位的叶盘对照中，A40 的 CPU、原 Warp、整周设备路径、自适应路径的暖态 Newton 中位数依次约 997、349、273、208 ms，RTX 3090 对应 657、273、221、176 ms。首轮包含校准且不纳入上述中位数。以此算例的伴随为例，首轮自适应在 A40、3090 分别约 44、32 ms，暖态约 8、6 ms。只做一次求解应把首次成本一起考虑。
