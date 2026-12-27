@@ -67,20 +67,40 @@ def _probe(solver):
     return micros(solver.operator.matvec), micros(solver._precondition)
 
 
-def cache_cases(methods, budgets, pilot=False, batch_size=(1,)):
+def mixed_loads(system, labels, idle, layout):
+    """Change the prescribed interface displacements, then permute the same loads."""
+    n = system.b.shape[1]
+    if not 0 <= idle <= n or layout not in ("first", "last", "spread"):
+        raise ValueError("Choose 0 to n idle columns and a valid layout")
+    if not idle:
+        return system
+    x = system.reference.copy()
+    x[labels == -1, :idle] = 0
+    order = np.arange(n)
+    if layout == "last":
+        order = np.roll(order, -idle)
+    elif layout == "spread":
+        slots = np.zeros(n, dtype=bool)
+        slots[np.arange(idle) * n // idle] = True
+        order[slots], order[~slots] = np.arange(idle), np.arange(idle, n)
+    x = x[:, order]
+    return System(system.name + "-mixed", system.a, system.a @ x, x, observer=system.observer)
+
+
+def cache_cases(methods, budgets, pilot=False, batch_size=(1,), *, pack=False):
     """Pair each Schur method with each budget, keeping controls unique."""
     if not budgets or min(budgets) < 0 or len(set(budgets)) != len(budgets):
         raise ValueError("Choose distinct nonnegative cache sizes in KiB")
     if not batch_size or min(batch_size) < 1 or len(set(batch_size)) != len(batch_size):
         raise ValueError("Choose distinct positive batch sizes")
-    if pilot and 1 not in batch_size:
+    if pilot and not pack and 1 not in batch_size:
         raise ValueError("Include batch size 1 for first-column calibration")
     return [
         (method, kib, calibrate, width)
         for method in methods
         for kib in (budgets if method.startswith("Schur") else (0,))
         for width in (batch_size if method.startswith("Schur") else (1,))
-        for calibrate in ((False, True) if pilot and kib and width == 1 else (False,))
+        for calibrate in ((False, True) if pilot and kib and (pack or width == 1) else (False,))
     ]
 
 
@@ -98,19 +118,25 @@ def measure(
     cache_kib=0,
     pilot=False,
     batch_size=1,
+    pack=False,
 ):
     """Time from assembled inputs. A factorization serves all load columns."""
     if method not in METHODS:
         raise ValueError(f"Unknown method {method}")
-    if pilot and batch_size != 1:
+    pack = pack and method.startswith("Schur")
+    if pilot and not pack and batch_size != 1:
         raise ValueError("First-column calibration models single-vector actions")
+    if batch_size < 1 or maxiter < 1 or not 0 < rtol < 1:
+        raise ValueError("Check solve limits and batch size")
     a, b = system.a, system.b
     factor_nnz = rank = trace_bytes = coarse_nnz = 0
     interior_nnz = largest_nnz = 0
     cached_bytes = cached_domains = trace_columns = cached_columns = 0
-    pilot_steps = forecast = 0
+    pilot_steps = forecast = forecast_width = retries = 0
     tune = calibration = 0.0
     policy = "pilot" if pilot else ("shortest" if cache_kib else "none")
+    if pilot and pack:
+        policy = "active"
     start = perf_counter()
     direct = method in ("SuperLU", "SuperLU-Symmetric")
     if direct:
@@ -159,22 +185,47 @@ def measure(
             checks.append((out.converged, out.residual, out.scaled_residual))
             steps.append(out.steps)
     else:
-        split = pilot and b.shape[1] > 1
+        split = pilot and not pack and b.shape[1] > 1
         if split:
             # Keep the first solution. Never inspect future convergence before selection.
             first = solver.solve(b[:, 0], rtol=rtol, maxiter=maxiter)
             pilot_steps = int(first.steps[0])
             checks.append((first.converged, first.residual[0], first.scaled_residual[0]))
             steps.append(pilot_steps)
+            retries += int(first.restarts[0])
             if first.converged and pilot_steps:
                 before = perf_counter()
                 forecast = pilot_steps * int(np.count_nonzero(b[:, 1:].any(axis=0)))
+                forecast_width = 1
                 solver = solver.with_cache(cache_kib * 1024, actions=forecast)
                 tune = perf_counter() - before
                 calibration = solver.calibration_seconds
-        out = solver.solve(
-            b[:, 1:] if split else b, rtol=rtol, maxiter=maxiter, batch_size=batch_size
-        )
+        if pilot and pack:
+
+            def select(counts, remaining):
+                nonlocal solver, forecast, forecast_width, pilot_steps, tune, calibration
+                before = perf_counter()
+                # 仅使用已验收的首批步数，尾批折算为等效工作量。
+                pilot_steps = float(np.median(counts))
+                forecast_width = min(batch_size, remaining)
+                forecast = int(pilot_steps * remaining / forecast_width)
+                solver = solver.with_cache(
+                    cache_kib * 1024, actions=forecast, batch_size=forecast_width
+                )
+                tune = perf_counter() - before
+                calibration = solver.calibration_seconds
+                return solver
+
+            out = solver._packed(b, rtol, maxiter, batch_size, select)
+        else:
+            out = solver.solve(
+                b[:, 1:] if split else b,
+                rtol=rtol,
+                maxiter=maxiter,
+                batch_size=batch_size,
+                pack=pack,
+            )
+        retries += int(out.restarts.sum())
         x = np.column_stack((first.x, out.x)) if split else out.x
         checks.append((out.converged, out.residual.max(), out.scaled_residual.max()))
         steps.extend(out.steps.tolist())
@@ -192,12 +243,18 @@ def measure(
     total = (done - start) + (verification - release)
     err, accepted = verified_errors(system, x, checks)
     verify = perf_counter() - verification
+    # Exact iteration-panel counts only when no column restarts separately.
+    actions = None
+    if method.startswith("Schur") and not retries:
+        used = [n for n in steps if n] if pack else steps
+        actions = sum(max(used[i : i + batch_size]) for i in range(0, len(used), batch_size))
     return dict(
         case=system.name,
         n=a.shape[0],
         nnz=a.nnz,
         columns=b.shape[1],
         batch_size=batch_size if method.startswith("Schur") else None,
+        packed=pack,
         parts=parts,
         interface=int((labels == -1).sum()),
         method=method,
@@ -211,6 +268,10 @@ def measure(
         policy=policy,
         pilot_steps=pilot_steps,
         forecast_actions=forecast,
+        forecast_width=forecast_width,
+        iteration_panels=actions,
+        iterating_columns=np.count_nonzero(steps) if method.startswith("Schur") else None,
+        schur_restarts=retries if method.startswith("Schur") else None,
         calibration_ms=calibration * 1e3,
         tune_ms=tune * 1e3,
         cached_bytes=cached_bytes,
@@ -243,7 +304,10 @@ def main():
     parser.add_argument("--batch-size", type=int, nargs="+", default=[1])
     parser.add_argument("--methods", choices=METHODS, nargs="+", default=list(DEFAULT_METHODS))
     parser.add_argument("--cache-kib", type=int, nargs="+", default=[0])
-    parser.add_argument("--pilot", action="store_true", help="Also try first-load cache selection")
+    parser.add_argument("--pilot", action="store_true", help="Also try pilot cache selection")
+    parser.add_argument("--pack", action="store_true", help="Group active interface loads together")
+    parser.add_argument("--idle", type=int, default=0, help="Manufactured zero-trace columns")
+    parser.add_argument("--layout", choices=("first", "last", "spread"), default="first")
     parser.add_argument(
         "--probe", action="store_true", help="Time separate Schur and preconditioner actions"
     )
@@ -252,7 +316,9 @@ def main():
     parser.add_argument("--rtol", type=float, default=1e-8)
     parser.add_argument("--maxiter", type=int, default=1500)
     args = parser.parse_args()
-    cases = cache_cases(args.methods, args.cache_kib, args.pilot, args.batch_size)
+    cases = cache_cases(args.methods, args.cache_kib, args.pilot, args.batch_size, pack=args.pack)
+    if not 0 <= args.idle <= args.loads or (args.idle and not args.manufactured):
+        parser.error("--idle requires --manufactured and a count no larger than --loads")
     if args.loads < 1 or (not args.manufactured and args.loads > 3):
         parser.error("Use 1 to 3 tip loads or --manufactured with a positive count")
     if min(args.parts) < 2 or args.nx < 2 * max(args.parts) or args.width < 1:
@@ -266,10 +332,11 @@ def main():
         size = 8 * 3 * (args.width + 1) ** 2 * 6 * (max(args.parts) - 1) ** 2
         print(f"Largest dense trace basis: {size / 2**20:.1f} MiB per copy", flush=True)
     with record("schur", vars(args)) as directory:
-        system, modes = beam(args.nx, args.width, args.loads, args.manufactured)
+        original, modes = beam(args.nx, args.width, args.loads, args.manufactured)
         rows = []
         for parts in args.parts:
             labels = partition(args.nx, args.width, parts)
+            system = mixed_loads(original, labels, args.idle, args.layout)
             for trial in range(args.repeat + 1):
                 i = trial % len(cases)
                 for method, kib, pilot, width in cases[i:] + cases[:i]:
@@ -286,6 +353,7 @@ def main():
                         cache_kib=kib,
                         pilot=pilot,
                         batch_size=width,
+                        pack=args.pack,
                     )
                     rows.append(row)
                     write_csv(directory / "schur.csv", rows)

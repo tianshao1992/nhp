@@ -38,16 +38,34 @@ python -m research.sparse_solvers.reservoir_schur --seeds 0 --radius 8 --parts 2
 
 ### 分批共享三角回代
 
-同一个载荷矩阵上，`--batch-size` 改变每次一起推进的载荷列数，`--loads` 保持不变。每列仍有独立的 PCG 系数和步数预算。与跨右端混合搜索方向的块 PCG 区分开。梁的端点力最多三列，使用 `--manufactured` 可生成更多列。若同时给出 `--pilot`，仅在宽度 1 运行首列校准。整块直接法始终一起回代所有列。各方法分别检查残差、测点和整次时间，`steps` 仍按列累计，不能当作多列矩阵乘法的调用次数。
+同一个载荷矩阵上，`--batch-size` 改变每次一起推进的载荷列数，`--loads` 保持不变。每列仍有独立的 PCG 系数和步数预算。与跨右端混合搜索方向的块 PCG 区分开。梁的端点力最多三列，使用 `--manufactured` 可生成更多列。未重排时，`--pilot` 仅在宽度 1 运行首列校准。整块直接法始终一起回代所有列。各方法分别检查残差、测点和整次时间，`steps` 仍按列累计，不能当作多列矩阵乘法的调用次数。
 
 ~~~bash
 python -m research.sparse_solvers.schur --nx 30 --width 5 --parts 5 --manufactured --loads 16 --batch-size 1 4 16 --methods Schur Schur-Sparse SuperLU-Symmetric --cache-kib 0 2048
 python -m research.sparse_solvers.reservoir_schur --seeds 0 --radius 8 --parts 2 --loads 16 --batch-size 1 4 16 --methods Schur-Principal SuperLU-Symmetric --cache-kib 0 8192
 ~~~
 
+### 按界面活跃列重排和校准
+
+[梁试验](schur.py)支持 `--manufactured --idle k`，把前 $k$ 列制造位移的界面分量设为零，保留其内部位移，再用同一矩阵生成右端。`--layout first`、`last`、`spread` 只改变这批载荷的顺序。分区变化会改变制造解，应固定分区作配对。`--idle 0` 保留全部原始制造列。
+
+~~~bash
+python -m research.sparse_solvers.schur --manufactured --loads 12 --idle 1 --layout first --cache-kib 0 512 --pilot --methods Schur
+python -m research.sparse_solvers.schur --manufactured --loads 12 --idle 1 --layout first --cache-kib 0 512 --pilot --methods Schur --pack --batch-size 1 4 12
+python -m research.sparse_solvers.reservoir_schur --seeds 1908733 --radius 8 --parts 3 --loads 16 --methods Schur-Principal SuperLU-Symmetric --cache-kib 0 2048 --pack --pilot --batch-size 4
+~~~
+
+梁与气藏试验均可用 `--pack` 启用[活跃列分组](../../docs/fem.md)。同时指定 `--pilot` 时，按每种批宽在正预算下增加 `active` 策略。先求第一批真正需要界面迭代的载荷。只有首批整组通过原方程复核、没有缺陷重启且还有活跃列时才校准。首批解保留，不重复凝聚载荷或分解内点。将首批步数中位数记为 $s$，剩余活跃列数为 $m$，用下式估算等效批次数，按宽度 $q$ 测局部回代与稠密乘法。
+
+$$
+q=\min(m,\mathrm{batch\_size}),\qquad N=\lfloor s\,m/q\rfloor.
+$$
+
+`forecast_width` 和 `forecast_actions` 是 $q,N$。`iterating_columns` 为实际迭代过的列数。无重启时 `iteration_panels` 统计各批最大迭代步数之和，包含首批，排除粗空间初值的作用。有重启时留空。等效预测忽略了尾批的非线性耗时和各列中途退出，不能与实际调用数直接等同。首批仍可能不具代表性。`tune_ms` 包含校准与建缓存费用。比较 `verified_ms`，气藏含分区用 `cold_verified_ms`。保留零预算、不重排和固定预存的对照，特别关注只有一批和几乎没有界面工作时的额外开销。
+
 ### 用首列校准回代成本
 
-加 `--pilot` 后，对每个正预算同时测试按短界面预存的 `shortest` 和[首列校准](../../docs/fem.md)的 `pilot`。给出 0 预算以保留逐次回代的 `none` 对照。直接法与节点块 Jacobi 各运行一次，不重复计为不同预算。
+仅加 `--pilot` 而未启用重排时，对每个正预算同时测试按短界面预存的 `shortest` 和[首列校准](../../docs/fem.md)的 `pilot`。给出 0 预算以保留逐次回代的 `none` 对照。直接法与节点块 Jacobi 各运行一次，不重复计为不同预算。
 
 ~~~bash
 python -m research.sparse_solvers.schur --parts 4 --loads 3 --methods Schur Schur-Sparse --cache-kib 0 128 512 --pilot

@@ -31,8 +31,9 @@ def study(
     probe=False,
     pilot=False,
     batch_size=(1,),
+    pack=False,
 ):
-    requested = cache_cases(methods, cache_kib, pilot, batch_size)
+    requested = cache_cases(methods, cache_kib, pilot, batch_size, pack=pack)
     block, nodes, cut = neighborhood(a, seed, radius, max_nodes=max_nodes)
     # Match all load columns in reservoir.py, even as the batch grows.
     system = manufactured(f"guenda11m-fixed-{seed}-r{radius}", block, loads=loads)
@@ -74,6 +75,7 @@ def study(
                 cache_kib=kib,
                 pilot=calibrate,
                 batch_size=width,
+                pack=pack,
             )
             yield dict(
                 seed=seed,
@@ -96,7 +98,8 @@ def main():
     parser.add_argument("--parts", type=int, nargs="+", default=[2, 4])
     parser.add_argument("--methods", nargs="+", choices=METHODS, default=list(METHODS))
     parser.add_argument("--cache-kib", type=int, nargs="+", default=[0])
-    parser.add_argument("--pilot", action="store_true", help="Also try first-load cache selection")
+    parser.add_argument("--pilot", action="store_true", help="Also try pilot cache selection")
+    parser.add_argument("--pack", action="store_true", help="Group active interface loads together")
     parser.add_argument("--probe", action="store_true", help="Time warmed interface actions")
     parser.add_argument("--loads", type=int, default=1)
     parser.add_argument("--batch-size", type=int, nargs="+", default=[1])

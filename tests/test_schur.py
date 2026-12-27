@@ -14,7 +14,15 @@ from nhp.fem import SchurPCG, layer_partition
 from nhp.fem.schur import _costs, _factor, _select_cache
 from research.sparse_solvers.reservoir import node_graph
 from research.sparse_solvers.reservoir_schur import study
-from research.sparse_solvers.schur import METHODS, beam, cache_cases, measure, partition
+from research.sparse_solvers.schur import (
+    METHODS,
+    beam,
+    cache_cases,
+    measure,
+    mixed_loads,
+    partition,
+)
+from research.sparse_solvers.systems import System
 
 
 def chain(n=8):
@@ -22,6 +30,56 @@ def chain(n=8):
 
 
 class SchurTests(unittest.TestCase):
+    def test_active_pilot_discards_interior_only_loads_but_keeps_all_solutions(self):
+        a = chain(41)
+        labels = layer_partition(a, 6)
+        ref = np.random.default_rng(97).normal(size=(41, 12))
+        source = System("chain", a, a @ ref, ref.copy())
+
+        def run(idle, layout, width, cap=100, pack=True):
+            model = mixed_loads(source, labels, idle, layout)
+            return measure(
+                model,
+                labels,
+                None,
+                6,
+                "Schur",
+                1,
+                1e-9,
+                cap,
+                cache_kib=8,
+                pilot=True,
+                batch_size=width,
+                pack=pack,
+            )
+
+        with patch("nhp.fem.schur._costs", return_value=(4, 1, 1)):
+            first = run(1, "first", 1, pack=False)
+            self.assertEqual(first["forecast_actions"], 0)
+            for layout in ("first", "last", "spread"):
+                row = run(4, layout, 3)
+                self.assertEqual(row["policy"], "active")
+                self.assertEqual(row["iterating_columns"], 8)
+                self.assertEqual(row["forecast_width"], 3)
+                self.assertEqual(row["forecast_actions"], int(row["pilot_steps"] * 5 / 3))
+                self.assertGreater(row["cached_bytes"], 0)
+                self.assertTrue(row["passed"])
+                self.assertLess(row["forward"], 1e-8)
+                self.assertLessEqual(row["iteration_panels"], 15)
+            self.assertEqual(run(7, "last", 3)["forecast_width"], 2)
+        with patch.object(SchurPCG, "with_cache", side_effect=AssertionError("No useful pilot")):
+            for idle in (9, 11, 12):
+                row = run(idle, "first", 3)
+                self.assertTrue(row["passed"])
+                self.assertEqual(row["forecast_actions"], 0)
+                self.assertEqual(row["iterating_columns"], 12 - idle)
+            self.assertFalse(run(0, "last", 2, cap=1)["passed"])
+        assert_array_equal(source.reference, ref)
+        self.assertEqual(len(cache_cases(["Schur"], [0, 8], True, [3], pack=True)), 3)
+        for idle, layout in ((-1, "last"), (13, "first"), (0, "other")):
+            with self.assertRaises(ValueError):
+                mixed_loads(source, labels, idle, layout)
+
     def test_pack_by_condensed_load_after_coarse_projection(self):
         a = chain(19)
         labels = np.array([0] * 7 + [-1] * 5 + [1] * 7)
