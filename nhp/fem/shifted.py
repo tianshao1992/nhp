@@ -28,6 +28,7 @@ class ShiftedResult:
     dimension: int
     residual: float
     converged: bool
+    refinements: int = 0
 
 
 class ShiftedKrylov:
@@ -37,10 +38,12 @@ class ShiftedKrylov:
     matrices, factorization and load direction fixed throughout the sweep.
     Matrix products and true residual checks are on the host. No inverse of
     M is needed. Storage for the two complex bases is 16 n (2m + 1) bytes.
-    仅适用单参数矩阵族。基耗尽时返回未收敛状态，需分段重建或直接求解。
+    At the basis limit, a failed cancellation-sensitive check permits up to
+    refine_steps projected corrections. Only strict improvements are retained.
+    仅适用单参数矩阵族。校正后仍超差则返回未收敛状态，需分段重建或直接求解。
     """
 
-    def __init__(self, k, m, b, anchor, inverse, *, max_basis=20):
+    def __init__(self, k, m, b, anchor, inverse, *, max_basis=20, refine_steps=2):
         if not issparse(k) or not issparse(m) or k.ndim != 2 or k.shape != m.shape:
             raise ValueError("Expected matching sparse K and M")
         n = k.shape[0]
@@ -49,6 +52,13 @@ class ShiftedKrylov:
             raise ValueError("Expected square matrices, one vector and an anchor solve")
         if isinstance(max_basis, bool) or not isinstance(max_basis, Integral) or max_basis < 1:
             raise ValueError("Expected a positive basis size")
+        if (
+            isinstance(refine_steps, bool)
+            or not isinstance(refine_steps, Integral)
+            or refine_steps < 0
+        ):
+            raise ValueError("Expected a nonnegative refinement count")
+        self.refine_steps = int(refine_steps)
         self.k, self.m = k.tocsr(), m.tocsr()
         self._k_error, self._m_error = _roundoff_scale(self.k), _roundoff_scale(self.m)
         self.anchor, self.inverse = complex(anchor), inverse
@@ -88,22 +98,55 @@ class ShiftedKrylov:
             self.v[:, j + 1] = w / length
         self.dimension += 1
 
-    def _project(self, shift):
+    def _projected_matrix(self, shift):
         # (K − σ M) Uⱼ = Vⱼ₊₁ [Ī − (σ − anchor) H̄ⱼ].
         j = self.dimension
-        small = np.eye(j + 1, j) - (shift - self.anchor) * self.h[: j + 1, :j]
+        return np.eye(j + 1, j) - (shift - self.anchor) * self.h[: j + 1, :j]
+
+    def _project(self, shift):
+        j = self.dimension
+        small = self._projected_matrix(shift)
         rhs = np.zeros(j + 1)
         rhs[0] = self.load
         return small, rhs, np.linalg.lstsq(small, rhs, rcond=None)[0]
 
-    def _check(self, shift, x, residual, rtol):
+    def _refine(self, shift, x, defect, value, rtol):
+        j = self.dimension
+        small = self._projected_matrix(shift)
+        # At Arnoldi breakdown no final orthogonal vector was stored.
+        width = j + int(self.h[j, j - 1] != 0)
+        rhs = np.zeros(j + 1, dtype=complex)
+        accepted = 0
+        for _ in range(self.refine_steps):
+            rhs[:width] = (defect.conj() @ self.v[:, :width]).conj()
+            try:
+                y = np.linalg.lstsq(small, rhs, rcond=None)[0]
+                candidate = x + self.u[:, :j] @ y
+                if not np.isfinite(candidate).all() or np.array_equal(candidate, x):
+                    break
+                r = _pencil_residual(self.k, self.m, shift, candidate, self.b)
+            except (np.linalg.LinAlgError, ArithmeticError):
+                break
+            updated = norm(r, check_finite=False) / self.load
+            if not updated < value:
+                break
+            x, defect, value = candidate, r, updated
+            accepted += 1
+            if value <= rtol:
+                break
+        return ShiftedResult(x, j, float(value), bool(value <= rtol), accepted)
+
+    def _check(self, shift, x, residual, rtol, dimension):
         value = norm(residual) / self.load
         # Near resonance, both a zero and a large computed residual can be
         # misleading. Only replay columns close to the decision at this scale.
         error = (self._k_error + abs(shift) * self._m_error) * (norm(x) / self.load)
         if abs(value - rtol) <= error + 8 * np.finfo(float).eps:
-            value = norm(_pencil_residual(self.k, self.m, shift, x, self.b)) / self.load
-        return float(value)
+            defect = _pencil_residual(self.k, self.m, shift, x, self.b)
+            value = norm(defect) / self.load
+            if value > rtol and dimension == self._limit and self.refine_steps:
+                return self._refine(shift, x, defect, value, rtol)
+        return ShiftedResult(x, dimension, float(value), bool(value <= rtol))
 
     def solve(self, shift, *, rtol=1e-8):
         """Extend only when the true residual at this shift exceeds tolerance."""
@@ -117,9 +160,9 @@ class ShiftedKrylov:
             _, _, y = self._project(shift)
             x = self.u[:, :j] @ y
             r = self.b - (self.k @ x - shift * (self.m @ x))
-            residual = self._check(shift, x, r, rtol)
-            if residual <= rtol or j == self._limit:
-                return ShiftedResult(x, j, float(residual), bool(residual <= rtol))
+            result = self._check(shift, x, r, rtol, j)
+            if result.converged or j == self._limit:
+                return result
             self._extend()
 
     def solve_many(self, shifts, *, rtol=1e-8, block=8):
@@ -162,11 +205,9 @@ class ShiftedKrylov:
         residual -= self.k @ x
         residual += self.b[:, None]
         for col, shift in enumerate(shifts):
-            value = self._check(shift, x[:, col], residual[:, col], rtol)
-            if value > rtol and dimensions[col] < self._limit:
+            result = self._check(shift, x[:, col].copy(), residual[:, col], rtol, dimensions[col])
+            if not result.converged and result.dimension < self._limit:
                 # Inexact inverse or accumulated Arnoldi error. Keep true checks.
                 yield self.solve(shift, rtol=rtol)
             else:
-                yield ShiftedResult(
-                    x[:, col].copy(), dimensions[col], float(value), bool(value <= rtol)
-                )
+                yield result

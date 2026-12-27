@@ -64,7 +64,9 @@ class ShiftedTests(unittest.TestCase):
         np.testing.assert_array_equal(_pencil_residual(k, empty, shift, x, b), b - (3 + 2j) * x)
 
     def test_replay_is_limited_to_questionable_columns(self):
-        basis = ShiftedKrylov(sparse.eye(1) * 3, sparse.eye(1), [1.0], 0, lambda r: r / 3)
+        basis = ShiftedKrylov(
+            sparse.eye(1) * 3, sparse.eye(1), [1.0], 0, lambda r: r / 3, refine_steps=0
+        )
         shift = 3.0 - (1 + 1j) * 2.0**-40
         with patch("nhp.fem.shifted._pencil_residual", wraps=_pencil_residual) as replay:
             first, near, last = basis.solve_many([0, shift, 0.1j])
@@ -74,6 +76,51 @@ class ShiftedTests(unittest.TestCase):
         expected = abs(1 - (3 - shift) * near.x[0])
         self.assertAlmostEqual(near.residual, expected, delta=1e-15)
         self.assertEqual(near.converged, expected <= 1e-8)
+
+    def test_projected_correction_recovers_resonance_without_new_anchor_solve(self):
+        k, m = sparse.eye(1) * 3, sparse.eye(1)
+        shift = 3.0 - 2.0**-40
+        previous = np.inf
+        for budget in (0, 1, 2):
+            inverse = Mock(side_effect=lambda r: r / 3)
+            basis = ShiftedKrylov(k, m, [1.0], 0, inverse, refine_steps=budget)
+            result = basis.solve(shift)
+            first, far, last = basis.solve_many([shift, 0.0, shift])
+            self.assertTrue(far.converged)
+            self.assertEqual(far.refinements, 0)
+            self.assertFalse(np.shares_memory(first.x, last.x))
+            for point in (result, first, last):
+                actual = abs(1 - (3 - shift) * point.x[0])
+                self.assertLess(actual, previous)
+                self.assertAlmostEqual(point.residual, actual, delta=1e-15)
+                self.assertEqual(point.converged, actual <= 1e-8)
+                self.assertEqual(point.dimension, 1)
+                self.assertEqual(point.refinements, budget)
+            previous = result.residual
+            self.assertEqual(inverse.call_count, 1)
+        self.assertTrue(result.converged)
+
+    def test_singular_shift_does_not_gain_a_spurious_correction(self):
+        basis = ShiftedKrylov(sparse.eye(1) * 4, sparse.eye(1), [1.0], 0, lambda r: r / 4)
+        failed = basis.solve(4)
+        self.assertFalse(failed.converged)
+        self.assertEqual(failed.refinements, 0)
+        self.assertEqual(failed.residual, 1.0)
+
+        # A bad anchor on a stiff pair reverses the translation. The suggested
+        # correction increases the defect and must leave the first iterate intact.
+        c = 2.0**50
+        stiffness = sparse.csr_matrix([[1 + c, -c], [-c, 1 + c]])
+        wrong = ShiftedKrylov(stiffness, sparse.eye(2), [1, 1], 0, np.negative)
+        rejected = wrong.solve(0.0)
+        self.assertFalse(rejected.converged)
+        self.assertEqual(rejected.refinements, 0)
+        self.assertAlmostEqual(rejected.residual, 2.0)
+        assert_allclose(rejected.x, -np.ones(2))
+
+        for steps in (-1, 0.5, True):
+            with self.assertRaisesRegex(ValueError, "refinement"):
+                ShiftedKrylov(sparse.eye(1), sparse.eye(1), [1.0], 0, np.copy, refine_steps=steps)
 
     def test_one_anchor_for_complex_shifts_noncommuting_and_singular_mass(self):
         k = sparse.diags([0.3, 4.0, -1.0], [-1, 0, 1], shape=(12, 12), format="csr")
