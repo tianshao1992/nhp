@@ -9,10 +9,11 @@ from scipy.integrate import solve_ivp
 from research.sparse_solvers.contact_branch import CASES, OMEGA, trace
 from research.sparse_solvers.contact_duration import crossings, follow, grazing
 from research.sparse_solvers.contact_harmonics import chain
+from research.sparse_solvers.contact_refinement import spectrum
 from research.sparse_solvers.contact_shooting import SIZE, _Cycle, _seed, diagnose
 
 
-def integrate(initial, start, k):
+def integrate(initial, start, k, *, samples=None):
     """Independent DOP853 integration. Detect the next event without a prescribed phase."""
     fe, ports, loads = chain(4)
     vt, vn = ports.toarray().T
@@ -58,12 +59,18 @@ def integrate(initial, start, k):
             state,
             events=events,
             method="DOP853",
+            dense_output=samples is not None,
             atol=3e-15,
             rtol=3e-13,
             max_step=0.0125 if mode == "open" else 0.002,
         )
         if not sol.success or sol.t[-1] <= left:
             raise ArithmeticError("Time integration did not advance")
+        if samples is not None:
+            phases, values = samples
+            mask = (phases >= left) & (phases < sol.t[-1])
+            if mask.any():
+                values[mask] = (ports.T @ sol.sol(phases[mask])[:8]).T
         left, state = sol.t[-1], sol.y[:, -1]
         if sol.status == 0:
             return state, modes, edges
@@ -143,7 +150,15 @@ class ShootingTests(unittest.TestCase):
         pair = list(crossings(path, 562.6, samples=128, difference=True))
         a, b = [row for row, _, _ in pair]
         for row, cycle, u in pair:
-            end, modes, edges = integrate(u[:SIZE], cycle.start, 562.6)
+            phases = cycle.start + tau * np.arange(8192) / 8192
+            values = np.full((len(phases), 2), np.nan)
+            end, modes, edges = integrate(u[:SIZE], cycle.start, 562.6, samples=(phases, values))
+            # Independent uniform FFT catches DC normalization, sign and phase errors.
+            coeff = np.fft.rfft(values, axis=0)[:96] * (2 / len(values))
+            coeff[0] *= 0.5
+            coeff *= np.exp(-1j * cycle.start * np.arange(len(coeff)))[:, None]
+            seed = spectrum(cycle, u, chain(4)[1], 95)
+            np.testing.assert_allclose(seed, coeff, atol=1e-10, rtol=0)
             self.assertEqual(modes, cycle.modes)
             np.testing.assert_allclose(edges, u[cycle.n :], atol=1e-9, rtol=0)
             np.testing.assert_allclose(end, u[:SIZE], atol=1e-9, rtol=0)

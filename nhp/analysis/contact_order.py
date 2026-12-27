@@ -30,6 +30,7 @@ class ContactStep:
     loss: float | None = None
     matches: int = 0
     reason: str = "initial"
+    starts: tuple[float, ...] = ()  # One transition into each mode, modulo 2π.
 
 
 @dataclass(frozen=True)
@@ -210,7 +211,12 @@ class AdaptiveContact:
             )
             d = out.displacement
             cycle, events = _inspect(law, d)
-            step = ContactStep(h, cycle, tuple(m for m, _ in events))
+            step = ContactStep(
+                h,
+                cycle,
+                tuple(m for m, _ in events),
+                starts=tuple(float(t % tau) for _, t in events),
+            )
             if history:
                 step = self._compare(step, d, events, history[-1], seed, prior)
             if (

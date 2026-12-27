@@ -60,6 +60,9 @@ class ContactOrderTests(unittest.TestCase):
         self.assertEqual([s.matches for s in result.history], [0, 1, 0, 1])
         self.assertIn("phase", result.history[2].reason)
         self.assertAlmostEqual(result.history[2].phase, 0.02)
+        for step in result.history:
+            self.assertEqual(len(step.modes), len(step.starts))
+            self.assertTrue(all(0 <= t < tau for t in step.starts))
         self.assertFalse(result.converged)
 
     def test_large_dc_must_not_hide_a_reversed_dynamic_axis(self):
