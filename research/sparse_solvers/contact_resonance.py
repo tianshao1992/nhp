@@ -81,9 +81,20 @@ def reference(frequency=7.0, damping=1e-4, *, panels=2048):
     d = -np.array([-5j, frequency**2 - 1]) / np.array([1 + 0.1j, frequency**2 - 1 + 1j * damping])
     guess = np.r_[d.real, -d.imag, 5 * pi / 3, tau + 0.4, 7 * pi / 3]
     y = root(match, guess, tol=1e-12).x
-    # 近共振时允许一次信赖域重启。Keep the same equations and acceptance tests.
-    if np.isfinite(y).all() and np.max(abs(match(y))) >= 1e-10:
-        y = root(match, y, tol=1e-12).x
+    if not np.max(abs(match(y))) < 1e-10:
+        # Near resonance the seven-variable solve can stall. For fixed switches,
+        # 先解 (I - A) u₀ = b 消去初态，再求三个事件，最后回原方程精化。
+        def periodic(edges):
+            cycle = np.eye(8)
+            widths = np.diff(np.r_[pi, edges, 3 * pi])
+            for matrix, width in zip(systems, widths, strict=True):
+                cycle = expm(matrix * width) @ cycle
+            load = cycle[:4, 4:] @ [0.0, -1.0, 1.0, 0.0]
+            state = np.linalg.solve(np.eye(4) - cycle[:4, :4], load)
+            return np.r_[state, edges]
+
+        edges = root(lambda t: match(periodic(t))[4:], guess[4:], tol=1e-12).x
+        y = root(match, periodic(edges), tol=1e-12).x
     if not np.max(abs(match(y, check=True))) < 1e-10:
         raise ArithmeticError("Affine reference did not close")
     return tuple(zip(("elastic", "positive", "open"), y[4:], strict=True))

@@ -4,8 +4,10 @@ import unittest
 from dataclasses import astuple
 from math import tau
 from types import SimpleNamespace
+from unittest.mock import patch
 
 import numpy as np
+from scipy.optimize import root
 
 from nhp import HBConfig
 from nhp.analysis import AdaptiveContact, contact_cycle
@@ -83,6 +85,22 @@ class ContactOrderTests(unittest.TestCase):
         self.assertGreater(coarse["duration"], 0.15)
         self.assertLess(fine["duration"], 1e-5)
         self.assertTrue(fine["passed"])
+
+    def test_affine_reference_eliminates_initial_state_after_stagnation(self):
+        sizes = []
+
+        def stall_once(fun, guess, **options):
+            sizes.append(len(guess))
+            if len(sizes) == 1:
+                return SimpleNamespace(x=guess)
+            return root(fun, guess, **options)
+
+        with patch("research.sparse_solvers.contact_resonance.root", stall_once):
+            events = reference(16.9999, 1e-5)
+        self.assertEqual(sizes, [7, 3, 7])
+        np.testing.assert_allclose(
+            [t for _, t in events], [5.2140923, 6.76554981, 7.28494153], rtol=0, atol=5e-7
+        )
 
     def test_omitted_resonant_harmonic_vetoes_an_apparent_stop(self):
         base, probed = compare(7, 1e-4, [0, 2])
