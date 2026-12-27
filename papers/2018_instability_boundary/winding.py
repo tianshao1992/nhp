@@ -131,7 +131,7 @@ class Strip:
             raise ArithmeticError("complete-mode and direct FE transfer disagree")
         return error
 
-    def step(self, z, J, limit):
+    def _interval(self, z, J, limit):
         """Control the nuclear norm of δA A⁻¹ by a sum of row norms."""
         g, radius, gamma = self.transfer(z, limit is not None)
         A = np.eye(len(J)) + g[:, :, None] * J
@@ -139,15 +139,21 @@ class Strip:
         if not np.all(abs(sign) > 0):
             raise ArithmeticError("singular contour")
         if limit is None:
-            return sign, None
+            return sign, None, None, None
         # Solve for (J A⁻¹)ᵀ. The same contact block acts on both spatial parities.
         rows = np.linalg.solve(A.transpose(0, 2, 1), np.broadcast_to(J.T, A.shape))
-        rate = np.max(np.sum(gamma * np.linalg.norm(rows, axis=1), axis=1))
+        norms = np.linalg.norm(rows, axis=1)
+        rate = np.max(np.sum(gamma * norms, axis=1))
+        if not np.isfinite(rate) or np.any(gamma < 0):
+            raise ArithmeticError("invalid contour variation")
         if rate:
             radius = min(radius, limit / rate)
         if not (1e-13 < radius < np.inf):
             raise ArithmeticError("near-singular contour or stalled step")
-        return sign, radius
+        return sign, radius, rate, norms
+
+    def step(self, z, J, limit):
+        return self._interval(z, J, limit)[:2]
 
     def trace(self, J, limit=0.9):
         """Upper half of the boundary, for a real orbit with conjugate Fourier pairs.
@@ -167,6 +173,14 @@ class Strip:
         bounds = np.linalg.eigvalsh(J)
         if bounds[0] < -1e-10 or bounds[-1] > KN + 1e-10:
             raise ValueError("Projected contact stiffness must lie between zero and kn")
+        # Reflect (h, k) to (−h, −k) in both wave-number groups.
+        indices = np.arange(n).reshape(-1, 4)[::-1]
+        for parity, columns in enumerate(([0, 3, 2, 1], [3, 2, 1, 0])):
+            if not self.residue[parity::2].any():
+                continue  # G ≡ 0 for the entire group, so its determinant is identically one.
+            reverse = indices[:, columns].ravel()
+            if not np.allclose(J[np.ix_(reverse, reverse)], J.conj(), rtol=0, atol=1e-11):
+                raise ValueError("half-contour requires conjugate symmetry")
         z = self.right
         signs = []
         for target in (self.right + 0.5j, 0.5j, 0j):

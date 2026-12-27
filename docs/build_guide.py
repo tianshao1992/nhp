@@ -51,6 +51,12 @@ CHAPTERS.extend(
         ("shroud-full-symmetry", "全阶错开解、擦边与折叠", DOCS / "shroud_full_symmetry.md"),
         ("shroud-winding", "整环 Hill 增长指数计数", DOCS / "shroud_winding.md"),
         ("shroud-mesh-symmetry", "网格加密与非对称解的临界点", DOCS / "shroud_mesh_symmetry.md"),
+        ("shroud-port-folds", "端口方向校正与折点复核", DOCS / "shroud_port_folds.md"),
+        (
+            "shroud-projected-winding",
+            "有限阶失稳计数与投影误差",
+            DOCS / "shroud_projected_winding.md",
+        ),
         ("jenkins-reference", "连续滑移与投影误差", DOCS / "jenkins_reference.md"),
         ("jenkins-open", "重接触与零摩擦半径", DOCS / "jenkins_open.md"),
         ("jenkins-half-angle", "用半角向量复核连续滑移力", DOCS / "jenkins_half_angle.md"),
