@@ -60,6 +60,18 @@ class Orbit:
         product = self.reaction[:, :, 1:] * self.displacement[:, :, 1:].conj()
         return np.pi * np.arange(len(product)) @ product.imag.sum(axis=2)
 
+    def contact_arcs(self, law):
+        """Number of closed arcs per patch, 0 for separated and −1 for always closed."""
+        normal = law.kn * self.displacement[:, :, 0].T
+        normal[:, 0] += law.preload
+        if self.preload_offset is not None:
+            normal[:, 0] += self.preload_offset
+        count = np.empty(len(normal), dtype=int)
+        for j, row in enumerate(normal):
+            arcs, full = closed_windows(np.stack([row.real, -row.imag], axis=1))
+            count[j] = -1 if full else len(arcs)
+        return count
+
     def false_stick(self, law):
         """Reject impossible stick histories, globally or within one closed arc."""
         if law.mu == 0:

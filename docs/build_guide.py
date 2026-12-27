@@ -74,6 +74,7 @@ CHAPTERS.extend(
         ("shroud-continuous", "重新求峰与导数变号", DOCS / "shroud_continuous.md"),
         ("shroud-pressure", "总预载、径向分布与峰高曲率", DOCS / "shroud_pressure.md"),
         ("shroud-installation", "装配过盈、初始间隙与峰高导数", DOCS / "shroud_installation.md"),
+        ("fit-sensitivity", "未压紧区域的装配灵敏度", DOCS / "fit_sensitivity.md"),
         ("shroud-stiffness", "刚度折回与谐波截断", DOCS / "shroud_stiffness.md"),
         ("normal-shooting", "用时域打靶复核刚度折点", DOCS / "normal_shooting.md"),
         ("period-doubling", "双周期分支与半频谐波", DOCS / "period_doubling.md"),

@@ -112,3 +112,5 @@ $$
 在单周期解的乘子穿过 −1 后，运行 `python -m papers.2003_friction_interface.period_doubling --orders 6 14 30 62 82`。用[双周期轨道及半频响应](../../docs/period_doubling.md)检查追踪到的多解能否由另一套时间离散重现。
 
 [装配与复核](installation.py)先求静态接触力和剩余间隙，再从总位移和增量位移两种坐标独立求振动响应。见[装配方程与刚度导数对照](../../docs/shroud_installation.md)。运行 `python -m papers.2003_friction_interface.installation --harmonics 7 --continuous`，改用 `--stiffness` 可比较同一条峰在固定过盈和固定预载下的灵敏度。
+
+运行 `python -m papers.2003_friction_interface.fit_sensitivity` 比较[装配形状的两种导数](../../docs/fit_sensitivity.md)。加入 `--unloaded`，只移动静态没有压力的节点对，检验振动时的重新接触。

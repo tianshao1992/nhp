@@ -64,7 +64,7 @@ for label, p in s.stiffness_events(path.linearize, points, [192]):
 
 ## 两个必须分开加密的量
 
-下面先用返回映射跟踪解支，再对折点和交点使用连续滑移的切线重新定位。前 3 档用每弧 64 个间隔预测，其余用 256 个间隔。折点按弧长先后排列，刚度单位为 N/µm。交点数只计本次穿过的支路。
+下面先用返回映射跟踪解支，再对折点和交点使用连续滑移的切线重新定位。H3 至 H15 采用每弧 64 个间隔预测，H31 至 H127 用 256 个，H255 用 512 个。折点按弧长先后排列，刚度单位为 N/µm。交点数只计本次穿过的支路。
 
 | H | 第一个折点 | 第二个折点 | 50 处交点数 | 192 处交点数 | 10000 处耗能 µJ |
 |---:|---:|---:|---:|---:|---:|
@@ -74,8 +74,9 @@ for label, p in s.stiffness_events(path.linearize, points, [192]):
 | 31 | 63.91185 | 35.40568 | 3 | 1 | 0.00027855 |
 | 63 | 63.90922 | 35.40572 | 3 | 1 | 0.00018145 |
 | 127 | 63.90903 | 35.40574 | 3 | 1 | 0.00012773 |
+| 255 | 63.90903 | 35.40574 | 3 | 1 | 0.00011137 |
 
-H31 到 H63 第一个折点只改变约 0.004%。但在更高刚度处，耗能仍改变约 35%。从 H63 到 H127 耗能再减少约 30%。应分别判断折点和耗能的收敛。更高刚度下，受力时间变短，截断的高频项可能主导接触脉冲。
+H31 到 H63 第一个折点只改变约 0.004%。但在更高刚度处，耗能仍改变约 35%。从 H63 到 H127 耗能再减少约 30%。H127 到 H255 第一个折点只改变约 $3.46\times10^{-6}$ N/µm，耗能仍减少约 12.8%。应分别判断折点和耗能的收敛。更高刚度下，受力时间变短，截断的高频项可能主导接触脉冲。
 
 再固定 H3 和 192 N/µm，按弧长顺序比较积分。表中的黏着矛盾是闭合弧两端均要求零切力、但同一黏着偏置无法同时满足时的下界，见[推导](shroud_branch_resolution.md)。
 
@@ -97,6 +98,7 @@ python -m papers.2003_friction_interface.stiffness --harmonics 15 --continuous
 python -m papers.2003_friction_interface.stiffness --harmonics 31 --samples 256 --targets 50 192 10000 --continuous
 python -m papers.2003_friction_interface.stiffness --harmonics 63 --samples 256 --targets 50 192 10000 --continuous
 python -m papers.2003_friction_interface.stiffness --harmonics 127 --samples 256 --targets 50 192 10000 --continuous
+python -m papers.2003_friction_interface.stiffness --harmonics 255 --samples 512 --targets 50 192 10000 --continuous
 ~~~
 
 结果保存在本篇的 `results/fem/`。带 `_path` 的表记录按弧长排列的离散预测支。其余表记录独立校正的特殊点。在 `--targets 192` 后加 `--stop 300` 才能在 H3 越过两个折点。默认走到最大的目标刚度第一次被跨过。符号变化只能检测被步长分辨的简单穿越，建议减半步长复算。本方法不保证找到孤立支、切触交点或相邻采样之间的多次穿越，也未判定摩擦解的稳定性。

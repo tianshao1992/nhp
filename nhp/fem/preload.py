@@ -64,6 +64,34 @@ class NormalState:
             result[closed] = weight * cho_solve((L, True), weight * d[closed])
         return result
 
+    def step_limit(self, direction):
+        """Distance to the nearest static switch along either sign of δ + t d."""
+        d = np.asarray(direction)
+        if d.ndim != 1:
+            raise ValueError("Expected one real overlap direction")
+        dn = self.derivative(d)
+        closed = self.load > 0
+        # Active loads and inactive gaps are affine up to the first switch.
+        margin = np.where(closed, self.load, self.gap)
+        rate = np.where(closed, dn, self.flexibility @ dn - d)
+        moving = rate != 0
+        return np.min(margin[moving] / abs(rate[moving]), initial=np.inf)
+
+    def pullback(self, load_gradient, gap_gradient):
+        """dJ/dδ from derivatives w.r.t. patch loads and positive clearances.
+
+        Only open patches contribute to dg = G dN − dδ. The closed-set
+        compliance inverse dN/dδ is symmetric. One solve handles every patch.
+        """
+        force, gap = map(np.asarray, (load_gradient, gap_gradient))
+        if any(
+            a.shape != self.load.shape or np.iscomplexobj(a) or not np.isfinite(a).all()
+            for a in (force, gap)
+        ):
+            raise ValueError("Expected two real gradient vectors, one value per patch")
+        active = np.where(self.load > 0, 0.0, gap)
+        return self.derivative(force + self.flexibility @ active) - active
+
 
 def normal_contact(flexibility, stiffness, overlap):
     """Solve N=k[δ−G N]₊ in small port space, independent of the FE driver.

@@ -177,13 +177,16 @@ def field_slope(frames, hz, case, solver="scipy"):
     return pairs(result.reshape(len(result), -1))
 
 
-def field_adjoint(frames, hz, case, lin, gradient, solver="scipy", *, limit=4, by_point=False):
+def field_adjoint(
+    frames, hz, case, lin, gradient, solver="scipy", *, limit=4, by_point=False, offset=False
+):
     """全阶伴随校正 / Apply the exact transposed transfer to the dual loads.
 
     Only for real EO4 constraints and complex symmetric dynamic stiffness.
     Use the interpolated Jacobian as a preconditioner. The final residual
     and all five sensitivities use sparse harmonic solves with no modal cutoff.
     Set by_point to return arrays for the contact parameters, keeping hz scalar.
+    With offset=True, also return the DC port gradient ∂J/∂offset at every patch.
     """
     if np.max(abs(case.orbit.reaction - lin.reaction)) > 1e-9:
         raise ValueError("The tangent must refer to the recovered orbit")
@@ -214,6 +217,9 @@ def field_adjoint(frames, hz, case, lin, gradient, solver="scipy", *, limit=4, b
                 slopes = lin.contributions(z)
                 if not by_point:
                     slopes = {name: values.sum() for name, values in slopes.items()}
+                if offset:
+                    # R = q + G F − free. The offset enters only the DC term of free.
+                    slopes["offset"] = dual[:, :, 0].copy()
                 slopes["hz"] = -np.vdot(phasors(dual), column).real
                 return slopes, history
             if step < limit:
