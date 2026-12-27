@@ -43,8 +43,6 @@ def locate(solver, case, bounds, limit, offsets=()):
     fine, path = arcs[-1]
     peak = next(p for p in path if p.turn)
     targets = [peak.k * (1 - x) for x in offsets]
-    if targets and min(targets) <= max(max(p[-1].k, p[0].k) for _, p in arcs):
-        raise ArithmeticError("Target below the return range")
     return arcs, fine, peak, targets
 
 
@@ -136,6 +134,72 @@ def matching(events, references, policy):
     return found
 
 
+def _candidates(solver, arcs, targets, first, last):
+    """Share a turn trace, then retry only missing pairs. No time data enter the search.
+
+    已找到的两根不因其他目标升阶而改变。窗口以外、零交点和校正失败分别记录。
+    """
+    counts, selected = [], {}
+    anchor, base = arcs[-1]
+
+    def record(k, h, tip, count, error):
+        counts.append(
+            dict(
+                k=k,
+                order=h,
+                maximum=tip.k if tip else None,
+                fallback=tip.fallback if tip else "",
+                count=count,
+                error=error,
+            )
+        )
+
+    def check(level, points, pending):
+        tip = next(p for p in points if p.turn)
+        for k in tuple(pending):
+            if k <= max(points[0].k, points[-1].k):
+                record(k, level.order, tip, None, "Target below the return range")
+                pending.remove(k)
+                continue
+            try:
+                seeds = intersections(solver, level, points, k)
+                record(k, level.order, tip, len(seeds), "")
+            except FAILURES as exc:
+                seeds = []
+                record(k, level.order, tip, None, str(exc))
+            if level.order >= first and (len(seeds) == 2 or level.order == last):
+                selected[k] = level, seeds
+                pending.remove(k)
+
+    def follow(pending, start):
+        # Keep the original H159 flanks as a fallback if a later chart fails.
+        levels = range(start, last + 1, 32)
+        h = start
+        try:
+            trace = transfer_arcs(solver, anchor, base, levels, targets=pending)
+            next(trace)  # H159 already counted
+            for h in levels:
+                level, points = next(trace)
+                if level.order != h:
+                    raise ArithmeticError("Missing restart order")
+                check(level, points, pending)
+                if not pending:
+                    break
+        except (StopIteration, *FAILURES) as exc:
+            # A wide bracket can fail even if a shorter one would work.
+            for k in pending:
+                record(k, h, None, None, str(exc) or "Missing restart order")
+                if len(pending) > 1:
+                    follow([k], h)
+
+    pending = list(targets)
+    for level, points in arcs:
+        check(level, points, pending)
+    if pending:
+        follow(pending, anchor.order + 32)
+    return counts, selected
+
+
 def validate(
     folder,
     case,
@@ -150,22 +214,26 @@ def validate(
     margin_factor=0.0,
     krylov_order=None,
     restart_order=159,
+    retry_until=None,
     targets=None,
     stop_duration=0.02,
 ):
     """Fix targets at H159, optionally follow the turn, then restart at the requested order.
 
-    中间某阶无交点时保留零计数。只用重启阶的交点作初值，时域峰仍由 H159 初始化。
+    中间某阶无交点时保留零计数。可指定更高的最后搜根阶次，时域峰仍由 H159 初始化。
     Explicit stiffness targets take precedence over offsets and never move with the peak.
     """
+    last = restart_order if retry_until is None else retry_until
     if (
         case.order != 95
         or restart_order < 159
         or (restart_order - 159) % 32
-        or ceiling < restart_order + 64
+        or last < restart_order
+        or (last - restart_order) % 32
+        or ceiling < last + 64
         or (ceiling - 159) % 32
     ):
-        raise ValueError("Use H95, restart at 159+32j and allow at least two more orders")
+        raise ValueError("Use H95, search at 159+32j and allow at least two more orders")
     if targets is None:
         if (
             not offsets
@@ -201,17 +269,6 @@ def validate(
             targets = generated
         else:
             offsets = [1 - k / peak.k for k in targets]
-            if min(targets) <= max(max(p[-1].k, p[0].k) for _, p in arcs):
-                raise ArithmeticError("Target below the return range")
-        requests = list(zip(offsets, targets, strict=True))
-        if restart_order > anchor.order:
-            orders = range(anchor.order + 32, restart_order + 1, 32)
-            follow = transfer_arcs(solver, anchor, arcs[-1][1], orders, targets=targets)
-            next(follow)  # already in arcs
-            arcs.extend(follow)
-        fine = arcs[-1][0]
-        if fine.order != restart_order:
-            raise ArithmeticError("Missing restart order")
     except FAILURES as exc:
         # H159 未夹住时只有相对偏移量。Keep every request, without inventing k.
         write_csv(
@@ -231,26 +288,11 @@ def validate(
             ],
         )
         raise
-    counts, paths, history, decisions = [], [], [], []
-    for k in targets:
-        for level, points in arcs:
-            tip = next(p for p in points if p.turn)
-            try:
-                seeds = intersections(solver, level, points, k)
-                count, error = len(seeds), ""
-            except FAILURES as exc:
-                seeds, count, error = [], None, str(exc)
-            counts.append(
-                dict(
-                    k=k,
-                    order=level.order,
-                    maximum=tip.k,
-                    fallback=tip.fallback,
-                    count=count,
-                    error=error,
-                )
-            )
-        write_csv(folder / "counts.csv", counts)
+    counts, selected = _candidates(solver, arcs, targets, restart_order, last)
+    write_csv(folder / "counts.csv", counts)
+    paths, history, decisions = [], [], []
+    for k, (fine, seeds) in selected.items():
+        active = replace(policy, orders=tuple(range(fine.order, ceiling + 1, 32)))
         for index, seed in enumerate(seeds):
             row, steps, out = solve_path(
                 solver,
@@ -258,7 +300,7 @@ def validate(
                 fine,
                 k,
                 seed,
-                policy,
+                active,
                 index=index,
                 check_each=check_each,
                 krylov_order=krylov_order,
@@ -275,14 +317,16 @@ def validate(
     for offset, k in zip(offsets, targets, strict=True):
         group = [d for d in decisions if d[0]["k"] == k]
         # 停阶可从严，事后验收的 2% 不变。
+        fine = selected[k][0] if k in selected else anchor
         rows = _recheck(fine, group, replace(policy, duration_rtol=0.02), difference)
         from_time.extend(rows)
-        search = next(c for c in counts if c["k"] == k and c["order"] == fine.order)
+        search = next(c for c in reversed(counts) if c["k"] == k)
         coverage.append(
             dict(
                 offset=offset,
                 k=k,
                 expected=2,
+                search_order=search["order"],
                 found=search["count"],
                 search_error=search["error"],
                 accepted=sum(r["accepted"] for r in rows),
@@ -327,6 +371,9 @@ def main():
         "--targets", nargs="+", type=float, help="Keep the same stiffness across runs"
     )
     parser.add_argument("--restart-order", type=int, default=159)
+    parser.add_argument(
+        "--retry-until", type=int, help="Recheck missing pairs every 32 orders up to this limit"
+    )
     parser.add_argument("--stop-duration", type=float, default=0.02)
     parser.add_argument("--probe", type=int, default=47)
     parser.add_argument(
@@ -356,6 +403,7 @@ def main():
             offsets=args.offsets,
             targets=args.targets,
             restart_order=args.restart_order,
+            retry_until=args.retry_until,
             stop_duration=args.stop_duration,
             probe=args.probe,
             ceiling=args.ceiling,

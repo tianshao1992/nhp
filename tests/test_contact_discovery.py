@@ -23,7 +23,13 @@ from research.sparse_solvers.contact_survey import (
     scan,
     transfer_arcs,
 )
-from research.sparse_solvers.contact_validation import _recheck, assess, matching, validate
+from research.sparse_solvers.contact_validation import (
+    _candidates,
+    _recheck,
+    assess,
+    matching,
+    validate,
+)
 
 
 class ContactDiscoveryTests(unittest.TestCase):
@@ -226,7 +232,8 @@ class ContactDiscoveryTests(unittest.TestCase):
         case = replace(CASES[31], order=95)
         fine = replace(case, order=159)
         tip = Point(10.0, None, 0, 0, "max")
-        arc = [(fine, [tip])]
+        end = Point(9.9, None, 0, 0)
+        arc = [(fine, [end, tip, end])]
         ref = SimpleNamespace(plus_one_distance=0, phase=0, closure=0)
         module = "research.sparse_solvers.contact_validation."
         with (
@@ -255,6 +262,47 @@ class ContactDiscoveryTests(unittest.TestCase):
             with self.assertRaisesRegex(ArithmeticError, "bracket"):
                 crossing(None, case, 2, (1, d), (3, d))
 
+    def test_retry_search_preserves_pairs_and_separates_uncovered_targets(self):
+        end, tip = Point(9.9, None, 0, 0), Point(10.0, None, 0, 0, "max")
+        arcs = [(replace(CASES[31], order=h), [end, tip, end]) for h in (159, 191, 223, 255)]
+        module = "research.sparse_solvers.contact_validation."
+        calls = []
+
+        def roots(_, case, points, k):
+            calls.append((case.order, k))
+            if k == 9.99 and case.order == 223:
+                return []
+            return [k, -k]
+
+        with (
+            patch(module + "transfer_arcs", return_value=iter(arcs)),
+            patch(module + "intersections", roots),
+        ):
+            counts, pairs = _candidates(None, arcs[:1], [1.0, 9.96, 9.99], 223, 255)
+        self.assertNotIn(1.0, pairs)
+        self.assertIn("range", counts[0]["error"])
+        self.assertNotIn((255, 9.96), calls)
+        self.assertEqual([r["count"] for r in counts if r["k"] == 9.99], [2, 2, 0, 2])
+        self.assertEqual([pairs[k][0].order for k in (9.96, 9.99)], [223, 255])
+
+    def test_failed_group_bracket_does_not_discard_a_narrower_target(self):
+        end, tip = Point(9.9, None, 0, 0), Point(10.0, None, 0, 0, "max")
+        arcs = [(replace(CASES[31], order=h), [end, tip, end]) for h in (159, 191)]
+        module = "research.sparse_solvers.contact_validation."
+
+        def follow(*args, targets):
+            if 9.92 in targets:
+                raise ArithmeticError("unresolved flank")
+            yield from arcs
+
+        with (
+            patch(module + "transfer_arcs", follow),
+            patch(module + "intersections", return_value=[1, 2]),
+        ):
+            counts, pairs = _candidates(None, arcs[:1], [9.92, 9.99], 191, 191)
+        self.assertEqual(list(pairs), [9.99])
+        self.assertTrue(any(r["error"] == "unresolved flank" for r in counts))
+
     def test_restart_uses_new_seeds_but_preserves_target_and_audit_tolerance(self):
         case = replace(CASES[31], order=95)
         tip = Point(10.0, None, 0, 0, "max")
@@ -274,7 +322,14 @@ class ContactDiscoveryTests(unittest.TestCase):
             patch(module + "correct"),
             patch(module + "time_maximum", return_value=(10, 1, 0, ref)) as time_check,
         ):
-            validate(Path(tmp), case, targets=[9.999], restart_order=223, stop_duration=0.01)
+            validate(
+                Path(tmp),
+                case,
+                targets=[9.999],
+                restart_order=191,
+                retry_until=223,
+                stop_duration=0.01,
+            )
             with (Path(tmp) / "counts.csv").open() as f:
                 rows = list(csv.DictReader(f))
             self.assertEqual([r["count"] for r in rows], ["2", "0", "2"])
@@ -282,6 +337,7 @@ class ContactDiscoveryTests(unittest.TestCase):
             self.assertEqual(solve.call_args.args[2].order, 223)
             self.assertEqual(solve.call_args.args[3], 9.999)
             self.assertEqual(solve.call_args.args[5].duration_rtol, 0.01)
+            self.assertEqual(solve.call_args.args[5].orders[0], 223)
             self.assertEqual(audit.call_args.args[2].duration_rtol, 0.02)
             self.assertEqual(time_check.call_args.args[0].order, 159)
 
