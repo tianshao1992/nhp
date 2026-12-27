@@ -34,6 +34,17 @@ python -m docs.build_pages
 
 </details>
 
+## 2026-12-27 · 叶冠分区、全阶回代与切向微滑漏判
+
+**影响** `nhp.fem.port_receptance` 按列块投影端口柔度。`nhp.harmonic.jenkins` 提供双切向平衡、全粘反证和切向步数加密，`refine_jenkins` 默认要求连续两次通过，预算耗尽时需检查最后一项 `passed`。2019 年算例复用同一求解器。新增[加密叶冠算例](docs/shroud_patches.md)和[实验 18](docs/methods/18_shroud_stick.ipynb)。保留原有面积平均模型与论文复算边界。
+
+**复核** 用 `python -m papers.2020_blade_root_joint.patches --split 1` 运行 SciPy 与可选 PARDISO，细网格分阶段复用相同 H8 节点柔度。核查四档网格、最多 256 对接触节点、227 条定频记录、120 个频响采样点和 12 个峰旁全阶解。保留假全粘与初次迭代失败。仅核查局部采样最大值，未验证全盘稳定性或工业叶根。重跑 2019 与 2020 两个基础算例。`python -m unittest discover -s tests -v` 本机 741 项通过。Ruff、空内核重放、82 页离线 HTML、文献索引与合集均已核对。
+
+- [5e63f64](https://github.com/tianshao1992/nhp/commit/5e63f648d70f87d9a5c36ccd1f7e84f81e82744d) Explain FE contact resolution and reproduce missed slip in numerical lab 18
+- [d0bf7c5](https://github.com/tianshao1992/nhp/commit/d0bf7c51a188afa36afc995f760b5b1bbb05cb96) Verify distributed shroud contact with refined H8 sectors and successive time-grid checks
+- [1ab1404](https://github.com/tianshao1992/nhp/commit/1ab140423570201a7dc1e3ce627f6844f35c2acf) Check two-tangent stick feasibility between samples and refine friction histories
+- [0478082](https://github.com/tianshao1992/nhp/commit/0478082e3ef8725b9323dc4315d058abfba10a1b) Condense sparse port responses in bounded blocks without retaining full fields
+
 ## 2026-12-27 · Petrov 逐篇有限元类比、网格加密与多解核验
 
 **影响** [论文索引](papers/README.md)中 30 篇 Petrov 文献均有独立八叶盘类比，保留原模型输入与复算范围。新增旋转晶体、静力开离、行波失谐、合成标距信号、对称破缺、扫频和多种接头模型。`nhp.fem.refine_h8` 按拓扑细分 C3D8，`papers.disk.problem` 增加 `split` 和 `solver`。可选单线程 PARDISO，默认 SciPy。新[网格实验](docs/disk_refinement.md)按谐波分解动态刚度，回代核查峰值、预压灵敏度及三个共存解。
