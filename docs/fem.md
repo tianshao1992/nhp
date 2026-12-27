@@ -6,6 +6,8 @@ Warp 可选求解路径 · [常驻块稀疏静力](warp_static.md) · [无矩阵
 
 [大型系统的三组验证](../research/benchmarks/gpu_validation/README.md)涵盖 `PCG(..., preconditioner="elastic", candidates=B)`、`SchurPCG` 与 `ContactHarmonics`。前两项限实正定问题，第三项对每个谐波的复动刚度做稀疏分解。
 
+完整实正定矩阵在相同稀疏模式下改变系数时，`nhp.fem.cudss_sequence` 可复用符号分析。`solve_layers(..., cuda=True)` 也可用于变对角的分层系统。参见[输入条件、分解失效与复算](reuse_and_checks.md)。
+
 ## 节点 AMG 的最细层
 
 对消除刚体零模态后的实正定刚度阵，按完整 xyz 节点提供三列平移或六列刚体候选。三种选项复用相同的聚合规则。每个求解器对象可以服务多个载荷。

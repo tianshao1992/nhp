@@ -30,6 +30,50 @@ x = solve_layers(sparse.eye(1), [0.0], b)
 np.testing.assert_allclose(x, b, rtol=1e-15, atol=0)
 ~~~
 
+## 改变数值后，GPU 能沿用什么
+
+载荷变、矩阵不变时，已有分解可以直接回代。刚度变、稀疏模式不变时，旧因子一般不能再用。此时可以节省排序、符号分析和反复申请工作区的开销。用 [cudss_sequence](../nhp/fem/_cudss.py) 在一条 CUDA 流上保留 CSR 坐标、数值缓冲和右端工作区。初始分析一次，后续将新数值复制到原地址，每次都重新执行 `FACTORIZATION`。Warp 装配与这里的 cuDSS 直接求解可以独立选择。
+
+~~~python
+import numpy as np
+from scipy.sparse import diags
+from nhp.fem import cudss_sequence
+
+A = diags([-1., 3., -1.], [-1, 0, 1], shape=(40, 40), format="csr")
+B = np.column_stack((np.ones(40), np.linspace(-1., 1., 40)))
+A1 = A.copy()
+A1.setdiag(A.diagonal() + 0.1)
+with cudss_sequence(A, width=2) as solve:
+    X = solve(B)
+    solve.refactor(A1)
+    Y = solve(B)
+np.testing.assert_allclose(A @ X, B, atol=1e-12)
+np.testing.assert_allclose(A1 @ Y, B, atol=1e-12)
+~~~
+
+要求 cuDSS 1.x、CuPy 与 nvmath。输入为主机端完整双精度实正定 CSR。合并重复坐标后检查整套行指针和列号，包含显式零。相同非零元个数并不能保证可以复用。右端形状可取 `(n,)`、`(n, 1)` 或 `(n, width)`，解返回主机。仅在创建时的线程和设备上使用。更新失败后退出上下文并重新创建，防止误用旧因子。正对角只是必要条件，仍须检查分解状态和逐列真残差。复动刚度、不定系统及接触状态引起的模式变化都超出适用范围。
+
+[序列实验](../research/sparse_solvers/sequence_benchmark.py)以 $K_j=K+\alpha_j\operatorname{diag}(K)$ 表示原矩阵加对角扰动，$\alpha_j$ 依次为 $0,10^{-5},10^{-3},10^{-2}$。每个矩阵共用八列载荷。对每列分别检查 $\|K_j x-b\|_2/\|b\|_2$、相对独立 SuperLU 解的差及两条路径的解差，原矩阵另有一列已知制造解。验收阈值为 $10^{-9}$。计时从主机输入到主机输出，含四次数值分解、回代、传输和释放，独立参考与精度检查另计。
+
+[八层实验](../research/sparse_solvers/layered.py)对非均匀热源用 `solve_layers(A, d, b, cuda=True)`。正逆余弦变换和移位矩阵形成留在 CPU，GPU 逐模态分解和回代。默认路径用 SuperLU。`pardiso_threads` 启用 CPU PARDISO，不能同时指定 `cuda=True`。无耦合时，最后不足整块的多列右端补零回代，再只取原列。回到完整耦合方程检查原始与对角缩放残差，独立核对六个测点。轴向热流在求和时抵消，横向散热 $Q$ 应等于总输入。用 $|Q-\sum b_i|/\sum |b_i|$ 避免热源与热汇相抵时除零，全零输入单列为无效基准。
+
+| 同机对照，提交 `34a1e71` | 基线 | 改动 | RTX 5090 Laptop | A40 | RTX 3090 |
+|---|---|---|---:|---:|---:|
+| Rail 79,841，四个矩阵 | cuDSS 每次分析 | cuDSS 分析一次 | 3.43 倍 | 3.58 倍 | 3.52 倍 |
+| 相同序列，CPU | PARDISO 每次分析 | PARDISO 分析一次 | 1.84 倍 | 1.67 倍 | 1.98 倍 |
+| 派生八层，638,728 自由度 | PARDISO 分析一次 | cuDSS 分析一次 | 1.92 倍 | 2.20 倍 | 1.81 倍 |
+
+每列对应一台主机，CPU 与 BLAS 限一线程。预热后轮换次序四轮，取两组中位耗时之比。首行各轮比值合计范围 3.27–3.59，最后一行 1.80–2.22。八层使用公开截面和七个循环热源，人为指定轴向耦合，完整方程相对残差低于 $6\times10^{-13}$，测点相对差低于 $2\times10^{-13}$。不同平台第五列渐变载荷和耦合系数的浮点末位有差异，仅作同机比较。小问题上即便 GPU 复用有收益，CPU 也可能更快。没有测多线程 CPU 最优值和峰值显存。
+
+按[公开数据说明](../research/sparse_solvers/README.md)准备缓存。无公开数据时可先将序列的 `--case` 改为 `tridiagonal`。序列输出 JSON，`layered.csv` 记录各轮残差、热平衡与测点差。复核 [GPU 状态和变模式反例](../tests/test_cudss_sequence.py)及[基准失效处理](../tests/test_sequence_benchmark.py)时，须单列缺少后端导致的跳过。
+
+~~~bash
+python -m unittest tests.test_cudss_sequence tests.test_layers tests.test_sequence_benchmark
+python -m research.sparse_solvers.sequence_benchmark --backend cudss --case rail79841 --repeat 4
+python -m research.sparse_solvers.sequence_benchmark --backend pardiso --case rail79841 --repeat 4
+python -m research.sparse_solvers.layered --section 79841 --layers 8 --strength 1 --threads 1 --methods DCT-cuDSS --repeat 4 --rtol 1e-8
+~~~
+
 ## 复移位扫频共用 Krylov 空间
 
 固定载荷及矩阵，令 $P=(K-\sigma_0 M)^{-1}$。把一个右预条件 Arnoldi 基扩展到 $j$ 列，记 $U_j=P V_j$，则

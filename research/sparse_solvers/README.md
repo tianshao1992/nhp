@@ -1,5 +1,7 @@
 # 大型稀疏求解器怎样选？
 
+同模式实正定矩阵用 [sequence_benchmark](sequence_benchmark.py) 比较重复分析与一次分析。运行 `python -m research.sparse_solvers.sequence_benchmark --case tridiagonal --backend cudss --repeat 4` 可以直接从合成问题开始。换用 `pardiso` 比较单线程 CPU。派生钢轨可用 `--threads 1 --methods DCT-cuDSS` 将 PARDISO 与 cuDSS 两条分层路径放在同一轮，热平衡误差按载荷绝对值之和归一化。见[八层算例及逐列核对](../../docs/reuse_and_checks.md)。
+
 用 `python -m research.sparse_solvers.reuse_benchmark --repeat 4` 交替比较无耦合、等载、一般分层系统和复移位扫频。仅使用合成矩阵。每组都回到原方程逐层或逐移位验算。见[适用条件、内存和误差](../../docs/reuse_and_checks.md)。
 
 [RTX 3090 与 A40 分阶段验证](../benchmarks/gpu_validation/README.md)包含 [H8 弹性多重网格](elasticity.py)、[界面 Schur 迭代](schur.py)和[摩擦接触谐波复用](contact_harmonics.py)的公式、验收方法与资源边界。运行 `python -m research.sparse_solvers.campaign` 可预览命令。
