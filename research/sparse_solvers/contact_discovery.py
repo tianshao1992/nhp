@@ -91,7 +91,9 @@ def step_row(step):
     )
 
 
-def solve_path(solver, model, case, k, seed, policy, *, check_each=True, **label):
+def solve_path(
+    solver, model, case, k, seed, policy, *, check_each=True, krylov_order=None, **label
+):
     """Only frequency-domain quantities participate in the stopping decision."""
     fe, _, loads = model
     cfg = HBConfig(case.order, 4 * (policy.orders[-1] + policy.probe), "analytic")
@@ -130,6 +132,9 @@ def solve_path(solver, model, case, k, seed, policy, *, check_each=True, **label
             verify=verify if check_each else None,
             reuse_state=True,
             polish=True,
+            krylov_order=krylov_order,
+            # A small warm-start residual may still spoil a short event window.
+            max_err=1e-10 if krylov_order is None else 5e-14,
             port_atol=2e-10,
         )
         out = result.solution

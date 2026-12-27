@@ -19,7 +19,8 @@ SIZE = 16
 
 def _seed(law, omega, x, d):
     """Cut the cycle inside the longest gap. The initial traction then has no memory."""
-    p = prepare(law, np.stack((d.real, -d.imag), axis=1), None)
+    # Only panel endpoints supply a seed. No dense F′ is needed at high order.
+    p = prepare(law, np.stack((d.real, -d.imag), axis=1), None, matrix_free=True)
     panels = [(a, b, mode) for a, b, mode, *_ in p.panels(0)]
     gaps = [(b - a, i) for i, (a, b, mode) in enumerate(panels) if mode == "open"]
     if not gaps or len(panels) == 1:

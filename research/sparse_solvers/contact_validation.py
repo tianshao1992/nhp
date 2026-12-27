@@ -147,6 +147,7 @@ def validate(
     difference=False,
     check_each=True,
     margin_factor=0.0,
+    krylov_order=None,
 ):
     """Validate every candidate from the final search order, including budget exhaustion."""
     if case.order != 95 or ceiling < 223 or (ceiling - 159) % 32:
@@ -192,7 +193,15 @@ def validate(
         write_csv(folder / "counts.csv", counts)
         for index, seed in enumerate(seeds):
             row, steps, out = solve_path(
-                solver, model, fine, k, seed, policy, index=index, check_each=check_each
+                solver,
+                model,
+                fine,
+                k,
+                seed,
+                policy,
+                index=index,
+                check_each=check_each,
+                krylov_order=krylov_order,
             )
             paths.append(row)
             history.extend(dict(k=k, index=index, **step_row(s)) for s in steps)
@@ -260,6 +269,11 @@ def main():
     parser.add_argument("--ceiling", type=int, default=511)
     parser.add_argument("--difference", action="store_true")
     parser.add_argument(
+        "--krylov-order",
+        type=int,
+        help="Use Newton–GMRES for enrichment, with low-order LU (0 for none)",
+    )
+    parser.add_argument(
         "--end-only", action="store_true", help="Defer field and work checks to the final order"
     )
     args = parser.parse_args()
@@ -276,6 +290,7 @@ def main():
             difference=args.difference,
             check_each=not args.end_only,
             margin_factor=args.margin_factor,
+            krylov_order=args.krylov_order,
         )
 
 
