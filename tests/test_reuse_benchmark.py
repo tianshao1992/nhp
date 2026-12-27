@@ -46,6 +46,31 @@ class ReuseBenchmarkTests(unittest.TestCase):
             )
         self.assertEqual(result["median_ms"], {"baseline": 3000, "reuse": 2000})
         self.assertEqual(result["speedup"], 1.5)
+        self.assertAlmostEqual(result["paired_speedup"]["median"], 5 / 3)
+        self.assertAlmostEqual(result["paired_speedup"]["minimum"], 4 / 3)
+        self.assertEqual(result["paired_speedup"]["maximum"], 2)
+
+    def test_pair_before_replay_and_matching_input_validation(self):
+        self.enterContext(patch.object(bench, "perf_counter", side_effect=range(8)))
+        calls = []
+
+        def check(_):
+            calls.append("check")
+            return np.ones((1, 1)), [0.0], {}
+
+        bench._paired(
+            "mock",
+            1,
+            lambda: calls.append("a"),
+            lambda: calls.append("b"),
+            check,
+            rtol=1e-9,
+            agreement=1e-9,
+        )
+        self.assertEqual(calls, ["a", "b", "check", "check", "b", "a", "check", "check"])
+        for solve in (bench._dct, bench.solve_layers):
+            with self.assertRaises(ValueError):
+                solve(bench._section(2), -np.ones(4), np.ones((2, 4)))
 
     def test_invalid_fields_and_failed_solves_excluded(self):
         a, b = bench._section(3), np.ones((2, 9))
@@ -62,6 +87,7 @@ class ReuseBenchmarkTests(unittest.TestCase):
             self.assertFalse(case["passed"])
             self.assertIsNone(case["median_ms"])
             self.assertIsNone(case["speedup"])
+            self.assertIsNone(case["paired_speedup"])
             json.dumps(case, allow_nan=False)
 
     def test_bad_sizes(self):

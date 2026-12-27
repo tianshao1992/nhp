@@ -32,12 +32,35 @@ def _section(side):
 
 
 def _dct(a, d, b):
-    """Original cost model: one independent factor per cosine mode, even when D=0."""
-    rhs = dct(b, axis=0, norm="ortho")
+    """Replay 04d4f8f with the same validation, CSR preparation and LU lifetime."""
+    d, b = np.asarray(d), np.asarray(b)
+    if not sparse.issparse(a) or a.ndim != 2 or np.iscomplexobj(a):
+        raise ValueError("Expected a real sparse cross-section")
+    n = a.shape[0]
+    if (
+        not n
+        or a.shape != (n, n)
+        or d.shape != (n,)
+        or b.ndim != 2
+        or not len(b)
+        or b.shape[1] != n
+    ):
+        raise ValueError("Expected a square section, one coupling per dof and a load per layer")
+    if any(v.dtype.kind not in "fiu" or not np.isfinite(v).all() for v in (d, b)) or np.any(d < 0):
+        raise ValueError("Expected finite real loads and nonnegative coupling")
+    a = sparse.csr_matrix(a, dtype=float, copy=True)
+    a.sum_duplicates()
+    a.eliminate_zeros()
+    if not np.isfinite(a.data).all() or np.any(a.diagonal() <= 0) or (a - a.T).nnz:
+        raise ValueError("Expected a finite symmetric positive definite cross-section")
+
+    rhs = dct(b.astype(float, copy=False), axis=0, norm="ortho")
+    eigenvalues = 4 * np.sin(np.arange(len(b)) * np.pi / (2 * len(b))) ** 2
     diagonal = sparse.diags(d, format="csr")
-    for j, lam in enumerate(4 * np.sin(np.arange(len(b)) * np.pi / (2 * len(b))) ** 2):
-        matrix = (a + lam * diagonal).tocsc()
-        rhs[j] = splu(matrix, permc_spec="MMD_AT_PLUS_A").solve(rhs[j])
+    for j, lam in enumerate(eigenvalues):
+        lu = splu((a + lam * diagonal).tocsc(), permc_spec="MMD_AT_PLUS_A")
+        rhs[j] = lu.solve(rhs[j])
+        del lu
     return idct(rhs, axis=0, norm="ortho", overwrite_x=True)
 
 
@@ -48,18 +71,26 @@ def _paired(name, repeat, baseline, reuse, check, *, rtol, agreement, **settings
     for trial in range(repeat + 1):
         order = list(reversed(methods)) if trial % 2 else list(methods)
         row = dict(warmup=trial == 0, order=order)
-        fields = {}
+        results, fields = {}, {}
         for key in order:
             item = row[key] = {}
             try:
                 start = perf_counter()
-                result = methods[key]()
+                results[key] = methods[key]()
                 item["ms"] = 1000 * (perf_counter() - start)
                 if not 0 < item["ms"] < np.inf:
                     del item["ms"]
                     raise ArithmeticError("Invalid elapsed time")
-                x, residuals, details = check(result)
-                del result
+            except (ArithmeticError, RuntimeError, ValueError) as exc:
+                results.pop(key, None)
+                errors[key + ".exception"] += 1
+                item["exception"] = f"{type(exc).__name__}: {exc}"
+
+        # Defer both independent checks so neither warms the cache for the second solve.
+        for key in results:
+            item = row[key]
+            try:
+                x, residuals, details = check(results[key])
                 if not np.isfinite(residuals).all():
                     raise ArithmeticError("Nonfinite residual")
                 item.update(details, max_relative_residual=float(max(residuals)))
@@ -71,6 +102,7 @@ def _paired(name, repeat, baseline, reuse, check, *, rtol, agreement, **settings
                     errors[key + ".convergence"] += 1
                 if not bad and not item.get("unconverged"):
                     fields[key] = x
+                del x
             except (ArithmeticError, RuntimeError, ValueError) as exc:
                 errors[key + ".exception"] += 1
                 item["exception"] = f"{type(exc).__name__}: {exc}"
@@ -82,10 +114,12 @@ def _paired(name, repeat, baseline, reuse, check, *, rtol, agreement, **settings
             if not delta <= agreement:
                 errors["agreement"] += 1
         trials.append(row)
-    times = speedup = None
+    times = speedup = paired = None
     if not errors:
         times = {key: median(t[key]["ms"] for t in trials[1:]) for key in methods}
         speedup = times["baseline"] / times["reuse"]
+        ratios = [t["baseline"]["ms"] / t["reuse"]["ms"] for t in trials[1:]]
+        paired = dict(median=median(ratios), minimum=min(ratios), maximum=max(ratios))
     return dict(
         name=name,
         **settings,
@@ -96,6 +130,7 @@ def _paired(name, repeat, baseline, reuse, check, *, rtol, agreement, **settings
         passed=not errors,
         median_ms=times,
         speedup=speedup,
+        paired_speedup=paired,
     )
 
 
@@ -121,7 +156,7 @@ def _layers(name, repeat, a, d, b):
         section_nnz=int(a.nnz),
         layers=len(b),
         seed=448,
-        timing="DCT reference vs solve_layers, including factors, excluding assembly and checks",
+        timing="DCT vs solve_layers including input validation and factors, excluding replay",
         validation="Worst layer relative flux-balance residual and worst layer field difference",
     )
 
@@ -208,7 +243,9 @@ def benchmark(repeat=3, *, layer_side=96, layers=24, shift_side=144, shifts=96):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--repeat", type=int, default=3)
+    parser.add_argument(
+        "--repeat", type=int, default=3, help="Use an even count to balance measured order"
+    )
     args = parser.parse_args()
     if args.repeat < 1:
         parser.error("Require a positive repeat count")
