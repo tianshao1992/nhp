@@ -182,7 +182,11 @@ class Events:
             return self.cycle(x, phase)[0][:6] - x
 
         ans = root(residual, seed, method="hybr", options=dict(xtol=1e-10, eps=1e-14))
-        x = ans.x
+        row = self.measure(ans.x, phase, eps)
+        return ans.x, dict(**row, move_um=max(abs(ans.x - seed)), nfev=ans.nfev)
+
+    def measure(self, x, phase, eps=1e-6):
+        """Check a closed orbit without repeating a fixed-stiffness solve at a fold."""
         y, times = self.cycle(x, phase)
         defect = max(abs(y[:6] - x))
         if not defect < 1e-8:
@@ -204,19 +208,28 @@ class Events:
             raise ArithmeticError("Different switching counts")
         plus, minus = np.split(np.array([f[:6] for f, _ in diff]), 2)
         phi = (plus - minus).T / (2 * eps)
-        return x, dict(
+        roots = np.linalg.eigvals(phi)
+        return dict(
             closure_um=defect,
-            move_um=max(abs(x - seed)),
+            fold_det=np.linalg.det(np.eye(6) - phi),
+            flip_det=np.linalg.det(np.eye(6) + phi),
+            near_plus=min(abs(roots - 1)),
+            near_minus=min(abs(roots + 1)),
             normal_um=np.hypot(*y[8:10]) / np.pi,
             work_uJ=y[6],
             slip_work_uJ=y[11],
             balance_uJ=abs(error),
-            radius=max(abs(np.linalg.eigvals(phi))),
+            radius=max(abs(roots)),
             arcs=len(times),
             slip_rad=min(b - a for _, a, b, _ in times),
             tail_rad=max(t[-1] for t in times),
-            nfev=ans.nfev,
         )
+
+
+def accuracy(refine):
+    if refine:
+        return dict(panels=96, rtol=1e-12, tail=1e-7), 5e-7
+    return {}, 1e-6
 
 
 def closure_distance(a, b):
@@ -230,8 +243,7 @@ def study(*, refine=False, until=1e6, step=0.2, harmonics=15, extra=()):
     """Correct HB seeds independently, then continue the primary k=192 orbit in log k."""
     if not 1e4 <= until <= 1e12 or not 0.01 <= step <= 0.4:
         raise ValueError("Expected a stiffness endpoint in [1e4,1e12] and a log step in [0.01,0.4]")
-    controls = dict(panels=96, rtol=1e-12, tail=1e-7) if refine else {}
-    eps = 5e-7 if refine else 1e-6
+    controls, eps = accuracy(refine)
 
     def solve(trial, state, phase):
         with np.errstate(over="raise", invalid="raise"):

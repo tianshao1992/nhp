@@ -1,6 +1,6 @@
 # 摩擦分离的时域射击，怎样分清短滑移、重复根和漏解？
 
-[双斑块模型](shroud_stiffness.md) · [中央差分重放](friction_replay.md) · [事件射击代码](../papers/2003_friction_interface/friction_shooting.py) · [回归测试](../tests/test_friction_shooting.py)
+[双斑块模型](shroud_stiffness.md) · [两条四段轨道的连接](friction_boundary.md) · [中央差分重放](friction_replay.md) · [事件射击代码](../papers/2003_friction_interface/friction_shooting.py) · [回归测试](../tests/test_friction_shooting.py)
 
 同一刚度、同一载荷，三条谐波初值全部收敛，可能只得到两个周期解。这里把谐波平衡用作初值生成器，再用独立的物理坐标方程求周期解。检查分三步进行。先确认每次闭合、入滑和分离的顺序，再核对功和稳定性，最后把不同截面的轨道对齐。
 
