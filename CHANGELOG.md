@@ -34,6 +34,19 @@ python -m docs.build_pages
 
 </details>
 
+## 2026-12-27 · 接触端口折返、多重射击与掠碰核验
+
+**影响** [接触研究命令](research/sparse_solvers/README.md)新增 `contact_branch`、`contact_shooting` 和 `contact_duration`。在四节点二维链上复用原弧长校正器追踪法向刚度。分别在目标刚度和更高谐波阶次重解，再以事件相位和中间状态作多重射击。计算强迫周期返回映射时一并消去事件时刻与内部状态。检查开离段内部法向力的局部极大值，并用第五次接触时长区分同一刚度的周期解。拒绝负粘着时长后可另试重接即滑移。这些是局部研究方法，未改变通用求解器或原双机基线。修正离线公式的下标渲染。工业命令测试临时屏蔽外部 `NHP_RUN_PARENT`，退出后恢复，防止测试清单写进实际试验目录。
+
+**复核** 已运行 `python -m unittest tests.test_contact_branch tests.test_contact_shooting tests.test_campaign`、相关接触回归和 Ruff。本机运行了两组弧长、升阶、射击、时长延拓及三方向补测。DOP853 从同一初态独立检测事件，另对 16 个初始分量做两档中心差分。闭合不等于满足接触条件，增长率只适用于验收过的既定事件序列。区间内有限采样和局部延拓不能排除漏解，改变刚度后的轨道需单独解释。新提交的双机补测方案与原固定版本分别运行。
+
+- [10f0ed6](https://github.com/tianshao1992/nhp/commit/10f0ed6c480edc2d9b53f114bca0b593abc46070) Isolate industrial test manifests from an inherited campaign output directory
+- [8f1cce6](https://github.com/tianshao1992/nhp/commit/8f1cce6a7bd4b8d36410e923fe2139496f70b3c2) Render phase and stiffness subscripts in the offline contact guide
+- [be49ea2](https://github.com/tianshao1992/nhp/commit/be49ea2567c082f5d5b99e3471968fedbc539fa1) Cross-check five-impact cycles with DOP853 and document isolated follow-up tests
+- [0f4a842](https://github.com/tianshao1992/nhp/commit/0f4a8424a8932c68842e68cd948365dbe7202ad6) Separate grazing from a periodic fold by continuing the fifth contact duration
+- [5d1ebb5](https://github.com/tianshao1992/nhp/commit/5d1ebb542ea22680b41b0d41fa6af5184e495b54) Validate coupled chain orbits and moving-event Floquet maps with multiple shooting
+- [1d90762](https://github.com/tianshao1992/nhp/commit/1d90762f9665d24edab3a2071168ceb5a276bf5c) Trace separated contact port folds with the existing arclength corrector and audit both roots
+
 ## 2026-12-27 · Schur 内点批量恢复与活跃载荷重排
 
 **影响** [SchurPCG](docs/fem.md) 在分批求解时共享内点回代和全场残差乘法，仅对未通过且仍有预算的列单独重启。可选 `solve(..., batch_size=q, pack=True)` 按凝聚和粗空间校正后的实际残差重排，再按输入顺序返回结果。额外存储一份界面乘载荷列数的残差数组，单批直接跳过。默认仍逐列。`with_cache(..., actions=N, batch_size=q)` 按批宽测局部成本，N 计批作用次数。[梁和气藏试验](research/sparse_solvers/README.md)支持 `--pack --pilot`，梁可指定 `--idle` 和 `--layout` 检验首列偏差。
