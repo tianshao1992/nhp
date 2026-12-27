@@ -10,7 +10,7 @@ from nhp.tools.Results import write_csv
 from research.sparse_solvers.contact_branch import CASES, branch, correct
 from research.sparse_solvers.contact_harmonics import chain
 from research.sparse_solvers.contact_survey import intersections
-from research.sparse_solvers.contact_validation import retrace
+from research.sparse_solvers.contact_validation import FAILURES, retrace
 from research.sparse_solvers.run import record
 
 
@@ -36,17 +36,17 @@ def bracket(points, anchor):
     return peak
 
 
-def compare_arcs(solver, case, arcs, targets):
+def compare_arcs(solver, case, arcs, targets, *, keep_failures=False):
     """Count local intersections only after both traversals agree on the fold."""
-    anchor = min(targets)
-    if len(arcs) != 2 or not 0 < anchor or not all(np.isfinite(targets)):
+    if len(arcs) != 2 or not targets or not 0 < min(targets) or not all(np.isfinite(targets)):
         raise ValueError("Need two arcs and finite positive targets")
+    anchor = min(targets)
     a, b = [bracket(arc, anchor) for arc in arcs]
     gap = abs(a.k - b.k)
     if gap > 1e-5 or not np.max(abs(a.d - b.d)) < 1e-8:
         raise ArithmeticError("Different local maxima on the two traversals")
-    rows = []
-    for k in targets:
+
+    def count(k):
         # Near the peak leave the count unresolved instead of rounding it to zero.
         # 这条保护带只处理重复计算的数值差异，不能界定谐波截断误差。
         if abs(k - a.k) <= max(1e-7, 2 * gap):
@@ -61,16 +61,23 @@ def compare_arcs(solver, case, arcs, targets):
         ]
         if diff and not max(diff) < 1e-8:
             raise ArithmeticError("The traversals do not recover the same roots")
-        rows.append(
-            dict(
-                k=k,
-                first=a.k,
-                second=b.k,
-                count=expected,
-                mismatch=max(diff, default=None),
-                field=max((x.field_residual for x in left + right), default=None),
-            )
+        return dict(
+            count=expected,
+            mismatch=max(diff, default=None),
+            field=max((x.field_residual for x in left + right), default=None),
         )
+
+    rows = []
+    for k in targets:
+        row = dict(k=k, first=a.k, second=b.k, count=None, mismatch=None, field=None, error="")
+        try:
+            row.update(count(k))
+        except FAILURES as exc:
+            if not keep_failures:
+                raise
+            # A rejected crossing has unknown count. 空值与实测的零个交点分开记录。
+            row["error"] = str(exc)
+        rows.append(row)
     return rows
 
 
@@ -120,7 +127,7 @@ def experiment(folder, targets, order=383, step=3e-6, krylov_order=None, crossin
         )
         arcs.append(arc)
     final = replace(fine, crossing_krylov=krylov_order, crossing_tol=crossing_tol)
-    rows = compare_arcs(solver, final, arcs, targets)
+    rows = compare_arcs(solver, final, arcs, targets, keep_failures=True)
     write_csv(folder / "counts.csv", rows)
     return rows
 

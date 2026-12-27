@@ -60,8 +60,11 @@ def intersections(solver, case, points, target):
         if any(np.max(abs(out.displacement - other.displacement)) <= 1e-7 for other in roots):
             raise ArithmeticError("Distinct brackets led to unresolved or repeated roots")
         roots.append(out)
-    if not all(out.field_residual <= 1e-8 for out in roots):
-        raise ArithmeticError("Fixed-stiffness field check failed")
+    for out in roots:
+        if not out.field_residual <= 1e-8:
+            raise ArithmeticError(
+                f"Fixed-stiffness field check failed at k={target}: {out.field_residual:.6g}"
+            )
     return roots
 
 

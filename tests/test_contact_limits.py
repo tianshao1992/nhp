@@ -56,6 +56,8 @@ class LocalFoldTests(unittest.TestCase):
 
     def test_compare_both_directions_before_reporting_zero(self):
         def roots(solver, case, arc, k):
+            if k == 1.5:
+                raise ArithmeticError("Rejected field")
             if k > 2:
                 return []
             return [
@@ -68,6 +70,11 @@ class LocalFoldTests(unittest.TestCase):
             self.assertEqual([r["count"] for r in rows], [2, 0])
             self.assertEqual(rows[0]["mismatch"], 0)
             self.assertIsNone(rows[1]["field"])
+            audit = compare_arcs(None, None, [left, right], [1, 1.5, 2, 2.01], keep_failures=True)
+            self.assertEqual([r["count"] for r in audit], [2, None, None, 0])
+            self.assertIn("Rejected field", audit[1]["error"])
+            self.assertIn("close", audit[2]["error"])
+            self.assertFalse(audit[3]["error"])
             with self.assertRaisesRegex(ArithmeticError, "close"):
                 compare_arcs(None, None, [left, right], [1, 2.0])
             with self.assertRaisesRegex(ArithmeticError, "same roots"):
