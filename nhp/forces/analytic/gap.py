@@ -1,5 +1,6 @@
 """Analytic Fourier projection and derivatives for a unilateral spring."""
 
+from copy import copy
 from functools import cached_property
 
 import numpy as np
@@ -113,7 +114,12 @@ class _GapProjection:
             i for i, value in enumerate((stiffness, gap)) if value.size == 1
         )
         self.parameters = tuple(("k", "g")[i] for i in self._parameter_indices)
+        self._snapshot = None
         if force.integration == "event":
+            # Keep values and shapes before broadcasting: scalar parameters
+            # supply derivative columns even when all channel values coincide.
+            self.pairs = pairs.copy()
+            self._snapshot = stiffness.copy(), gap.copy()
             stiffness = np.broadcast_to(stiffness.reshape(-1), (width,))
             gap = np.broadcast_to(gap.reshape(-1), (width,))
             self._channels = [
@@ -132,6 +138,23 @@ class _GapProjection:
         self.force = np.column_stack([channel.force for channel in self._channels]).reshape(
             pairs.shape
         )
+
+    def matches(self, force, pairs):
+        """Only identical local histories and parameters share event cuts."""
+        return (
+            self._snapshot is not None
+            and force.integration == "event"
+            and np.array_equal(self.pairs, pairs)
+            and np.array_equal(self._snapshot[0], _parameter(force.k))
+            and np.array_equal(self._snapshot[1], _parameter(force.g))
+        )
+
+    def saved_law(self, force):
+        """Reconstruct sampled diagnostics with the parameters at projection time."""
+        law = copy(force)
+        law.integration = "event"
+        law.k, law.g = self._snapshot
+        return law
 
     @cached_property
     def jacobian(self):

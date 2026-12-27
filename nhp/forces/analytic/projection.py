@@ -22,7 +22,7 @@ class DeriveAFT(HarmonicProjection):
     def __init__(self, Nh, Nt, Nf, force, device=torch.device("cpu"), *, timing_hook=None):
         super().__init__(Nh, Nt, Nf, force, device=device, timing_hook=timing_hook)
         self._uses_fft_samples = False
-        self._event_friction = False
+        self._can_reuse_events = False
         self._local_projection = None
         prepare = getattr(force, "prepare_analytic", None)
         if callable(prepare):
@@ -31,7 +31,7 @@ class DeriveAFT(HarmonicProjection):
             return
         if isinstance(force, Friction):
             self._uses_fft_samples = force.integration == "aft"
-            self._event_friction = type(force) is Friction and force.integration == "event"
+            self._can_reuse_events = type(force) is Friction and force.integration == "event"
             prepare = sampled_friction.prepare if self._uses_fft_samples else friction.prepare
             self._prepare = partial(prepare, force)
             return
@@ -45,6 +45,7 @@ class DeriveAFT(HarmonicProjection):
             if isinstance(force, law):
                 self._prepare = partial(prepare, force)
                 self._uses_fft_samples = uses_fft_samples
+                self._can_reuse_events = type(force) is Gap
                 return
         raise TypeError(f"no analytic projection registered for {type(force).__name__}")
 
@@ -53,11 +54,12 @@ class DeriveAFT(HarmonicProjection):
         self.dFdX = None
         self.x_freq = X.detach()
         pairs = self._harmonic_pairs(self.x_freq)
-        # 事件摩擦从谐波直接投影。Only reconstruct diagnostic samples when requested.
-        self._history = None if self._event_friction else self._sampled_history(pairs)
+        # Event laws project from harmonics. Reconstruct diagnostic samples on demand.
+        event = self._can_reuse_events and self.force.integration == "event"
+        self._history = None if event else self._sampled_history(pairs)
         local = pairs.cpu().numpy()
         reuse = (
-            self._event_friction
+            event
             and self._local_projection is not None
             and self._local_projection.matches(self.force, local)
         )
