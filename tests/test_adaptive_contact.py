@@ -135,6 +135,33 @@ class ContactOrderTests(unittest.TestCase):
             self.assertEqual(result.solution.displacement.shape, (6, 2))
             self.assertLess(result.solution.residual, 1e-10)
 
+    def test_coupled_recontact_with_slip_from_order_three(self):
+        force = Friction((0, 1), 2.0, 10.0, 0.15, 0.3, integration="event")
+        policy = AdaptiveContact((3, 5, 9, 13, 17, 21, 25, 31, 39))
+        results = []
+        for backend in ("analytic", "ad"):
+            result = policy.solve(
+                ContactHarmonics(*chain(4)),
+                1.4,
+                [[0, 0], [1, -1j]],
+                force,
+                HBConfig(3, 256, backend),
+                reuse_state=True,
+                polish=True,
+            )
+            last = result.history[-1]
+            self.assertTrue(result.converged)
+            self.assertEqual(last.matches, 2)
+            self.assertCountEqual(last.modes, ("open", "elastic", "negative"))
+            self.assertAlmostEqual(last.cycle.sliding_fraction, 0.489, delta=0.001)
+            self.assertLess(result.solution.residual, 1e-10)
+            results.append(result)
+        a, b = results
+        np.testing.assert_allclose(
+            a.solution.displacement, b.solution.displacement, atol=1e-10, rtol=0
+        )
+        np.testing.assert_allclose(a.history[-1].starts, b.history[-1].starts, atol=1e-9, rtol=0)
+
     def test_never_silently_drop_forcing_or_use_an_unsupported_contact(self):
         policy = AdaptiveContact((1, 3))
         b = np.array([[0, 0], [0, 0], [0, 1]])
