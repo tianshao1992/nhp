@@ -268,6 +268,47 @@ python -m research.sparse_solvers.gyro --methods Static-SuperLU Static-PARDISO-1
 
 本机 `be4dfc7` 对每个后端预热一轮，正式一轮。四种实锚点方法逐点复用同一个实基，每轮共十次回代。力容差 $10^{-8}$ 时，正式 20 点中有 4 点因 1800 Hz 的测点相对差超过 $10^{-7}$ 被拒绝，力残差却均低于 $4\times10^{-9}$。改用 $3\times10^{-9}$ 后正式 20 点均通过。第 0 轮单列时同样为 16 和 20 点通过。该观测用于验证筛查，不适合排速度名次。实际选容差时要重新核验关心的输出。
 
+**分解和回代次数不能代替计时。** 在提交 `7624fb3` 上比较同一五频序列，静刚度各分解一次。单线程 PARDISO 或 cuDSS 用作静刚度逆，GMRES 每次预条件用实虚两列，Static 用单列实基。两种方法的迭代都在 CPU。外部参考和测点复核不计入，内部原方程验收计入。每轮轮换方法顺序，预热一轮后取四轮全程中位数，单位毫秒。可把上面第二条命令的 methods 改为 `PARDISO-1 Static-PARDISO-1 cuDSS Static-cuDSS`，将 repeat 设为 4。
+
+| 主机 | GMRES 配 PARDISO | 实基配 PARDISO | GMRES 配 cuDSS | 实基配 cuDSS |
+|---|---:|---:|---:|---:|
+| Windows 笔记本 | 1874.73 | 845.67 | 436.16 | 712.09 |
+| A40 服务器 | 1904.95 | 715.77 | 361.45 | 587.45 |
+| RTX 3090 服务器 | 454.27 | 431.96 | 230.62 | 388.11 |
+
+正式轮共 240 个候选频点，全部通过联合验收。实基每轮只用十次回代，计时在三个 CPU 后端组合上均较短。cuDSS 的单次回代开销较低，这个频带反而是 GMRES 用时更短。这里比较整机求解路径，硬件、系统软件和主机内存带宽都可能影响结果。
+
+### 块内后续频点能补足前面的基吗
+
+同一载荷下，较早的移位可能在第 $j$ 列满足力残差，后续移位却需要 $m>j$ 列。默认保留前面的 $j$ 维投影。可选 `solve_many(..., enrich=True)` 在重建全场前，用已经生成的 $m$ 维小矩阵重新拟合这些早期列。每列多做一次小型最小二乘，保存原来的短系数，不为这次拟合增加锚点回代。若新解未通过原方程验收，还会重建原来短基对应的解并独立检查。若也失败，仍按常规规则尝试扩基。每个结果的 dimension 记录实际所用基维数。此选项不改变单点 solve 或前面的逐点计时。
+
+~~~python
+import numpy as np
+from scipy import sparse
+from nhp.fem import ShiftedKrylov
+
+K2 = sparse.eye(2)
+M2 = sparse.diags([0.125, 1.0])
+b2 = np.array([1.0, 1e-9])
+near = 1 / (1 + 0.0113j)
+for enrich in (False, True):
+    space = ShiftedKrylov(K2, M2, b2, 0, np.copy, real_basis=True)
+    first, last = space.solve_many([near, 8 - 0.5j], block=2, enrich=enrich)
+    assert first.converged and last.converged and space.dimension == 2
+    error = abs(first.x[1] / (b2[1] / (1 - near)) - 1)
+    assert (error < 1e-10) if enrich else (error > 0.99)
+~~~
+
+真实陀螺仪沿用上面的静刚度、单线程 PARDISO 和 cuDSS，力容差 $10^{-8}$，响应阈值 $10^{-7}$。以五个频率为一块，在每种顺序前重建基。下表是本机两种后端合计的首次通过数。
+
+| 频率次序，Hz | 默认 | 块内重新投影 |
+|---|---:|---:|
+| 1800、2300、2384、2398.8、2600 | 8/10 | 10/10 |
+| 2600、2398.8、2384、2300、1800 | 10/10 | 10/10 |
+| 1800、2600、2300、2398.8、2384 | 8/10 | 10/10 |
+
+默认策略下，1800 Hz 排在首位时使用八维基，后续才扩到十维。启用后直接利用十维基，达到检测目标。两组在已有基上再跑一遍均为 30/30。块宽为一时没有此机会。近似逆也可能让更大的基反而超差，见[短基回退测试](../tests/test_shifted.py)。即使力残差通过，仍应独立核验目标量。
+
 ## 谐波回代的量纲
 
 全阶复核要同时检测由端口反力和由恢复位移重新投影的反力。对 $Z_h=K-(h\omega)^2M+i h\omega C$，残差指标为

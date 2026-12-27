@@ -201,7 +201,7 @@ for p in (points[0], points[-1]):
 </tr>
 <tr>
 <td>检查复用收益与求解精度</td>
-<td><a href="#reuse-checks">分层耦合、cuDSS 重分解、三机复移位核验和终点换支</a> · <a href="../research/sparse_solvers/README.md">静刚度扫频与测点验收</a> · <a href="#warp-distributed">GPU 与 CPU 分阶段选择</a></td>
+<td><a href="#reuse-checks">分层耦合、cuDSS 重分解、块内重新投影与终点换支</a> · <a href="../research/sparse_solvers/README.md">静刚度扫频与测点验收</a> · <a href="#warp-distributed">GPU 与 CPU 分阶段选择</a></td>
 </tr>
 <tr>
 <td>找出扫频遗漏的孤立解</td>
@@ -2324,6 +2324,93 @@ for factorize in (lambda: pardiso_sequence(K, threads=1), lambda: cudss_sequence
 <pre class="bash"><code>python -m research.sparse_solvers.gyro --methods Static-SuperLU Static-PARDISO-1 Static-PARDISO-8 Static-cuDSS --maxiter 32 --rtol 1e-8 --response-rtol 1e-7 --repeat 1
 python -m research.sparse_solvers.gyro --methods Static-SuperLU Static-PARDISO-1 Static-PARDISO-8 Static-cuDSS --maxiter 32 --rtol 3e-9 --response-rtol 1e-7 --repeat 1</code></pre>
 <p>本机 <code>be4dfc7</code> 对每个后端预热一轮，正式一轮。四种实锚点方法逐点复用同一个实基，每轮共十次回代。力容差 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msup><mn>10</mn><mrow><mi>−</mi><mn>8</mn></mrow></msup><annotation encoding="application/x-tex">10^{-8}</annotation></semantics></math> 时，正式 20 点中有 4 点因 1800 Hz 的测点相对差超过 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msup><mn>10</mn><mrow><mi>−</mi><mn>7</mn></mrow></msup><annotation encoding="application/x-tex">10^{-7}</annotation></semantics></math> 被拒绝，力残差却均低于 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>4</mn><mo>×</mo><msup><mn>10</mn><mrow><mi>−</mi><mn>9</mn></mrow></msup></mrow><annotation encoding="application/x-tex">4\times10^{-9}</annotation></semantics></math>。改用 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>3</mn><mo>×</mo><msup><mn>10</mn><mrow><mi>−</mi><mn>9</mn></mrow></msup></mrow><annotation encoding="application/x-tex">3\times10^{-9}</annotation></semantics></math> 后正式 20 点均通过。第 0 轮单列时同样为 16 和 20 点通过。该观测用于验证筛查，不适合排速度名次。实际选容差时要重新核验关心的输出。</p>
+<p><strong>分解和回代次数不能代替计时。</strong> 在提交 <code>7624fb3</code> 上比较同一五频序列，静刚度各分解一次。单线程 PARDISO 或 cuDSS 用作静刚度逆，GMRES 每次预条件用实虚两列，Static 用单列实基。两种方法的迭代都在 CPU。外部参考和测点复核不计入，内部原方程验收计入。每轮轮换方法顺序，预热一轮后取四轮全程中位数，单位毫秒。可把上面第二条命令的 methods 改为 <code>PARDISO-1 Static-PARDISO-1 cuDSS Static-cuDSS</code>，将 repeat 设为 4。</p>
+<table>
+<colgroup>
+<col style="width: 15%" />
+<col style="width: 21%" />
+<col style="width: 21%" />
+<col style="width: 21%" />
+<col style="width: 21%" />
+</colgroup>
+<thead>
+<tr>
+<th>主机</th>
+<th style="text-align: right;">GMRES 配 PARDISO</th>
+<th style="text-align: right;">实基配 PARDISO</th>
+<th style="text-align: right;">GMRES 配 cuDSS</th>
+<th style="text-align: right;">实基配 cuDSS</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Windows 笔记本</td>
+<td style="text-align: right;">1874.73</td>
+<td style="text-align: right;">845.67</td>
+<td style="text-align: right;">436.16</td>
+<td style="text-align: right;">712.09</td>
+</tr>
+<tr>
+<td>A40 服务器</td>
+<td style="text-align: right;">1904.95</td>
+<td style="text-align: right;">715.77</td>
+<td style="text-align: right;">361.45</td>
+<td style="text-align: right;">587.45</td>
+</tr>
+<tr>
+<td>RTX 3090 服务器</td>
+<td style="text-align: right;">454.27</td>
+<td style="text-align: right;">431.96</td>
+<td style="text-align: right;">230.62</td>
+<td style="text-align: right;">388.11</td>
+</tr>
+</tbody>
+</table>
+<p>正式轮共 240 个候选频点，全部通过联合验收。实基每轮只用十次回代，计时在三个 CPU 后端组合上均较短。cuDSS 的单次回代开销较低，这个频带反而是 GMRES 用时更短。这里比较整机求解路径，硬件、系统软件和主机内存带宽都可能影响结果。</p>
+<h2>块内后续频点能补足前面的基吗</h2>
+<p>同一载荷下，较早的移位可能在第 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>j</mi><annotation encoding="application/x-tex">j</annotation></semantics></math> 列满足力残差，后续移位却需要 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>m</mi><mo>&gt;</mo><mi>j</mi></mrow><annotation encoding="application/x-tex">m&gt;j</annotation></semantics></math> 列。默认保留前面的 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>j</mi><annotation encoding="application/x-tex">j</annotation></semantics></math> 维投影。可选 <code>solve_many(..., enrich=True)</code> 在重建全场前，用已经生成的 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>m</mi><annotation encoding="application/x-tex">m</annotation></semantics></math> 维小矩阵重新拟合这些早期列。每列多做一次小型最小二乘，保存原来的短系数，不为这次拟合增加锚点回代。若新解未通过原方程验收，还会重建原来短基对应的解并独立检查。若也失败，仍按常规规则尝试扩基。每个结果的 dimension 记录实际所用基维数。此选项不改变单点 solve 或前面的逐点计时。</p>
+<pre class="python"><code>import numpy as np
+from scipy import sparse
+from nhp.fem import ShiftedKrylov
+
+K2 = sparse.eye(2)
+M2 = sparse.diags([0.125, 1.0])
+b2 = np.array([1.0, 1e-9])
+near = 1 / (1 + 0.0113j)
+for enrich in (False, True):
+    space = ShiftedKrylov(K2, M2, b2, 0, np.copy, real_basis=True)
+    first, last = space.solve_many([near, 8 - 0.5j], block=2, enrich=enrich)
+    assert first.converged and last.converged and space.dimension == 2
+    error = abs(first.x[1] / (b2[1] / (1 - near)) - 1)
+    assert (error &lt; 1e-10) if enrich else (error &gt; 0.99)</code></pre>
+<p>真实陀螺仪沿用上面的静刚度、单线程 PARDISO 和 cuDSS，力容差 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msup><mn>10</mn><mrow><mi>−</mi><mn>8</mn></mrow></msup><annotation encoding="application/x-tex">10^{-8}</annotation></semantics></math>，响应阈值 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msup><mn>10</mn><mrow><mi>−</mi><mn>7</mn></mrow></msup><annotation encoding="application/x-tex">10^{-7}</annotation></semantics></math>。以五个频率为一块，在每种顺序前重建基。下表是本机两种后端合计的首次通过数。</p>
+<table>
+<thead>
+<tr>
+<th>频率次序，Hz</th>
+<th style="text-align: right;">默认</th>
+<th style="text-align: right;">块内重新投影</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1800、2300、2384、2398.8、2600</td>
+<td style="text-align: right;">8/10</td>
+<td style="text-align: right;">10/10</td>
+</tr>
+<tr>
+<td>2600、2398.8、2384、2300、1800</td>
+<td style="text-align: right;">10/10</td>
+<td style="text-align: right;">10/10</td>
+</tr>
+<tr>
+<td>1800、2600、2300、2398.8、2384</td>
+<td style="text-align: right;">8/10</td>
+<td style="text-align: right;">10/10</td>
+</tr>
+</tbody>
+</table>
+<p>默认策略下，1800 Hz 排在首位时使用八维基，后续才扩到十维。启用后直接利用十维基，达到检测目标。两组在已有基上再跑一遍均为 30/30。块宽为一时没有此机会。近似逆也可能让更大的基反而超差，见<a href="../tests/test_shifted.py">短基回退测试</a>。即使力残差通过，仍应独立核验目标量。</p>
 <h2>谐波回代的量纲</h2>
 <p>全阶复核要同时检测由端口反力和由恢复位移重新投影的反力。对 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>Z</mi><mi>h</mi></msub><mo>=</mo><mi>K</mi><mo>−</mo><mo stretchy="false" form="prefix">(</mo><mi>h</mi><mi>ω</mi><msup><mo stretchy="false" form="postfix">)</mo><mn>2</mn></msup><mi>M</mi><mo>+</mo><mi>i</mi><mi>h</mi><mi>ω</mi><mi>C</mi></mrow><annotation encoding="application/x-tex">Z_h=K-(h\omega)^2M+i h\omega C</annotation></semantics></math>，残差指标为</p>
 <p><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>η</mi><mo>=</mo><mfrac><msup><mrow><mo stretchy="true" form="prefix">(</mo><munder><mo>∑</mo><mi>h</mi></munder><mo stretchy="false" form="postfix">∥</mo><msub><mi>Z</mi><mi>h</mi></msub><msub><mi>u</mi><mi>h</mi></msub><mo>+</mo><mi>V</mi><msub><mi>f</mi><mi>h</mi></msub><mo>−</mo><mi>L</mi><msub><mi>b</mi><mi>h</mi></msub><msubsup><mo stretchy="false" form="postfix">∥</mo><mn>2</mn><mn>2</mn></msubsup><mo stretchy="true" form="postfix">)</mo></mrow><mrow><mn>1</mn><mi>/</mi><mn>2</mn></mrow></msup><msup><mrow><mo stretchy="true" form="prefix">(</mo><munder><mo>∑</mo><mi>h</mi></munder><mo stretchy="false" form="postfix">∥</mo><mi>L</mi><msub><mi>b</mi><mi>h</mi></msub><msubsup><mo stretchy="false" form="postfix">∥</mo><mn>2</mn><mn>2</mn></msubsup><mo stretchy="true" form="postfix">)</mo></mrow><mrow><mn>1</mn><mi>/</mi><mn>2</mn></mrow></msup></mfrac><mi>.</mi></mrow><annotation encoding="application/x-tex">
