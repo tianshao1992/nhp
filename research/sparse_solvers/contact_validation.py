@@ -101,6 +101,8 @@ def _recheck(case, decisions, policy, difference):
                 fd_change=ref.fd_change,
                 fd_coarse=ref.fd_coarse,
                 fd_fine=ref.fd_fine,
+                flow_error=ref.flow_error,
+                flow_radius=ref.flow_radius,
                 replay_phase=ref.phase,
                 closure=ref.closure,
                 coefficients=np.linalg.norm(ref.displacement - out.displacement)

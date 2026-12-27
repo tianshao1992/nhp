@@ -79,6 +79,17 @@ class ShootingTests(unittest.TestCase):
             else:
                 self.assertIsNone(_hidden_entry(sol, lambda s: s[0]))
 
+    def test_smaller_steps_must_still_form_an_unbroken_pair(self):
+        def materialize(u, h):
+            if h >= 2e-7 / 64 or h == 2e-7 / 256:
+                raise ArithmeticError("changed sequence")
+            return np.eye(2)
+
+        model = SimpleNamespace(difference=materialize)
+        with self.assertRaisesRegex(ArithmeticError, "changed sequence"):
+            _difference_pair(model, None, levels=7)
+        self.assertEqual(_difference_pair(model, None)[2], 2e-7 / 1024)
+
     @classmethod
     def setUpClass(cls):
         cls.case = CASES[31]
@@ -125,6 +136,8 @@ class ShootingTests(unittest.TestCase):
             self.assertLess(row["guard"], 1e-8)
             self.assertLess(row["closure"], 1e-9)
             self.assertLess(row["fd_fine"], 1e-5)
+            self.assertLess(row["flow_error"], 1e-8)
+            self.assertAlmostEqual(row["radius"], row["flow_radius"], delta=1e-8)
             self.assertAlmostEqual(row["radius"], row["fd_radius"], delta=1e-5)
             self.assertEqual(row["growth"] > 0, impacts == 5)
 
@@ -156,6 +169,18 @@ class ShootingTests(unittest.TestCase):
         pair = list(crossings(path, 562.6, samples=128, difference=True))
         a, b = [row for row, _, _ in pair]
         for row, cycle, u in pair:
+            # 无预设切换时刻的定向差分，检验粘着记忆和连续机械扰动。
+            phi = cycle.flow(u)
+            direction = np.cos(np.arange(SIZE))
+            direction /= np.linalg.norm(direction)
+            step = 1e-7
+            plus, minus = [
+                integrate(u[:SIZE] + sign * step * direction, cycle.start, 562.6)[0]
+                for sign in (1, -1)
+            ]
+            np.testing.assert_allclose(
+                (plus - minus) / (2 * step), phi @ direction, rtol=3e-5, atol=2e-6
+            )
             phases = cycle.start + tau * np.arange(8192) / 8192
             values = np.full((len(phases), 2), np.nan)
             end, modes, edges = integrate(u[:SIZE], cycle.start, 562.6, samples=(phases, values))

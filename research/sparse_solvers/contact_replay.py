@@ -154,6 +154,8 @@ class Reference:
     fd_change: float | None
     fd_coarse: float | None
     fd_fine: float | None
+    flow_error: float
+    flow_radius: float
 
 
 def replay(case, k, out, *, difference=False, step_scale=1.0):
@@ -212,6 +214,8 @@ def _verify(case, cycle, state, difference, step_scale):
         check["fd_change"],
         check["fd_coarse"],
         check["fd_fine"],
+        check["flow_error"],
+        check["flow_radius"],
     )
 
 

@@ -210,6 +210,39 @@ class _Cycle:
                 worst = np.maximum(worst, abs(self.guards[i] @ end))
         return np.max(abs(state - u[:SIZE])), worst
 
+    def flow(self, u):
+        """Fixed-phase variational map without the shooting Jacobian.
+
+        连续力使机械扰动跨事件连续。重接进入粘着，δθ = −δN*/N*′，
+        δT = −T′δθ。滑移释放时两侧切力速率相同，继承 σμδN*。
+        Only use on a verified cycle cut inside a gap, away from grazing.
+        """
+        edges = np.r_[self.start, u[self.n :], self.start + tau]
+        state = u[:SIZE]
+        phi = np.eye(SIZE)
+        for i, mode in enumerate(self.modes):
+            z = self.lift(i, state, edges[i])
+            a = self.matrices[mode]
+            transfer = expm(a * (edges[i + 1] - edges[i]))
+            # Time, forcing phase and the affine coordinate are fixed.
+            perturbation = np.zeros((len(z), SIZE))
+            perturbation[:SIZE] = phi
+            if mode == "elastic":
+                before = self.modes[i - 1]
+                if before == "open":
+                    speed = self.normal @ a @ z
+                    if not speed > 1e-8:
+                        raise ArithmeticError("Nontransverse stick entry")
+                    scale = (self.rate @ z) / speed
+                    if not abs(scale) < self.mu:
+                        raise ArithmeticError("Inadmissible stick entry")
+                else:
+                    scale = SIGNS[before] * self.mu
+                perturbation[-1] = scale * (self.normal[:SIZE] @ phi)
+            phi = transfer[:SIZE] @ perturbation
+            state = transfer[:SIZE] @ z
+        return phi
+
     def advance(self, u, dx):
         """Fix x₀ + δx and solve only G. Never reimpose periodicity on perturbations."""
         initial = u[:SIZE] + dx
@@ -221,7 +254,8 @@ class _Cycle:
         result = root(events, u[SIZE:], jac=True, tol=1e-11)
         trial = np.r_[initial, result.x]
         r, _ = self.match(trial)
-        if not np.max(abs(r[SIZE:])) < 1e-11:
+        # The internal defect is divided by the initial perturbation in a difference.
+        if not np.max(abs(r[SIZE:])) < min(1e-11, 5e-5 * np.max(abs(dx))):
             raise ArithmeticError("Event correction failed at perturbed initial state")
         edges = np.r_[self.start, trial[self.n :], self.start + tau]
         if np.min(np.diff(edges)) <= 0:
@@ -241,7 +275,7 @@ def _radius(phi):
     return float(max(abs(np.linalg.eigvals(phi))))
 
 
-def _difference_pair(cycle, u):
+def _difference_pair(cycle, u, *, levels=12):
     """Choose h from adjacent return maps alone, before looking at the analytic tangent.
 
     近掠碰时相同的初值扰动会引发更大的事件平移。要求相邻两档中心差分
@@ -249,7 +283,7 @@ def _difference_pair(cycle, u):
     """
     coarse = None
     reason = "no stable adjacent pair"
-    for j in range(7):
+    for j in range(levels):
         h = 2e-7 / 2**j
         try:
             fine = cycle.difference(u, h)
@@ -299,6 +333,8 @@ def _audit(case, cycle, seed, *, samples, difference=False, correct=False):
         fd_radius=None,
         fd_step=None,
         fd_change=None,
+        flow_error=None,
+        flow_radius=None,
         passed=False,
         error="",
     )
@@ -329,6 +365,11 @@ def _audit(case, cycle, seed, *, samples, difference=False, correct=False):
         rho = _radius(phi)
         if not 0 < rho < np.inf:
             raise ArithmeticError("Invalid multiplier radius")
+        flow = cycle.flow(u)
+        row["flow_error"] = np.linalg.norm(flow - phi) / np.linalg.norm(phi)
+        row["flow_radius"] = _radius(flow)
+        if not (row["flow_error"] < 1e-6 and abs(row["flow_radius"] - rho) < 1e-6):
+            raise ArithmeticError("Segment flow differs from the eliminated shooting tangent")
         if difference:
             coarse, fine, row["fd_step"], row["fd_change"] = _difference_pair(cycle, u)
             row["fd_coarse"] = np.linalg.norm(coarse - phi) / np.linalg.norm(phi)

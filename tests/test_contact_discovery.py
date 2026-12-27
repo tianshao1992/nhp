@@ -184,6 +184,8 @@ class ContactDiscoveryTests(unittest.TestCase):
             fd_step=None,
             fd_change=None,
             fd_coarse=None,
+            flow_error=0.0,
+            flow_radius=1.0,
             fd_fine=None,
         )
         group = [
