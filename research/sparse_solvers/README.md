@@ -429,11 +429,16 @@ python -m research.sparse_solvers.industrial rail-79841 rail-317377 rail-1265537
 python -m research.sparse_solvers.industrial rail-79841 rail-317377 rail-1265537 --reference PARDISO-8 --methods CPU-V GPU-V --maxiter 200 --repeat 3
 python -m research.sparse_solvers.gyro --methods Fresh-8 Reuse-8 Shifted-8 --maxiter 16 --repeat 3
 python -m research.sparse_solvers.gyro --methods Static-SuperLU Static-PARDISO-1 Static-PARDISO-8 Static-cuDSS --maxiter 32 --rtol 3e-9 --response-rtol 1e-7 --repeat 1
+python -m research.sparse_solvers.gyro --methods Static-SuperLU Static-cuDSS Batch-SuperLU Batch-cuDSS --maxiter 32 --rtol 1e-8 --response-rtol 1e-7 --repeat 1 --block 5 --cuda-replay
 ~~~
 
-频响对照的 `Fresh-8` 逐频完整分析和分解，`Reuse-8` 只复用符号分析。`Shifted-8` 在首频点分解一次复矩阵。`Static-*` 分解一次实静刚度 K，每次只需一列实右端，允许实基恢复复响应。cuDSS 在 GPU 上分解和回代，基、正交化、测点与残差核验在主机上。没有前缀的 SuperLU、PARDISO-1、PARDISO-8 和 cuDSS 使用双列实回代做 GMRES 预条件。
+频响对照的 `Fresh-8` 逐频完整分析和分解，`Reuse-8` 只复用符号分析。`Shifted-8` 在首频点分解一次复矩阵。`Static-*` 分解一次实静刚度 K，每次只需一列实右端，允许实基恢复复响应。cuDSS 在 GPU 上分解和回代，基、正交化、测点与外部动刚度残差核验在主机上。没有前缀的 SuperLU、PARDISO-1、PARDISO-8 和 cuDSS 使用双列实回代做 GMRES 预条件。
 
-两种共用基的方法用 `--maxiter` 限制整段基维数。`steps` 为新增回代次数，`basis_size` 为累计维数，`basis_bytes` 只计两组大基数组的已分配容量。`shifted_residual` 对应归一化移位方程，`refinements` 为接受的投影修正次数。内部残差检查计入计时，外部统一复核另计。选择频点顺序会改变扩基时机。
+`Batch-*` 同样使用静刚度逆，按 `--block` 指定的频率数分块，默认 8。用块内扩充的基重新投影较早频点，仍需逐点核验。选择实静刚度方法或 `Shifted-8` 时可加 `--cuda-replay`，仅将有相消风险的内部补偿复核交给 CUDA。即使锚点用 CPU 求解也会用到 CuPy。未通过安全余量的列由 CPU 完整求和，校正步骤始终在 CPU。每个频点记录是否启用、采纳次数 `cuda_checks` 与退回次数 `cuda_fallbacks`。去掉该选项即可对照主机复核。
+
+分块时 `block_start` 标识组首，组内共同准备、扩基和重建时间记入组首。按同一次序的整段 `total_ms` 求和，每行不代表独立单频耗时。`field_dimension` 为当前位移实际采用的维数，可能比累计维数小。五频升序、块宽 5 的本机验证中，逐点法的 1800 Hz 检测向量超差，分块法通过，SuperLU 与 cuDSS 均仍需十次回代。力残差通过不保证弱测点正确。
+
+共用基的方法用 `--maxiter` 限制整段基维数。`steps` 为新增回代次数，`basis_size` 为累计维数，`basis_bytes` 只计两组大基数组的已分配容量。`shifted_residual` 对应归一化移位方程，`refinements` 为接受的投影修正次数。内部残差检查计入计时，外部统一复核另计。选择频点顺序会改变扩基时机。
 
 从 `31ec0e2` 起，`gyro.csv` 的 `passed` 要求 `info == 0`、`balance_passed` 和 `response_passed` 同时成立。原复动刚度残差与 `--rtol` 比较，全场 `forward` 和检测向量 `output_error` 分别与 `--response-rtol` 比较，后者默认 1e-7。老表可按这三个条件重新判定。保留 `MISS`，单独复核弱通道及相位。见[弱信号反例与真实五频对照](../../docs/reuse_and_checks.md)。
 
