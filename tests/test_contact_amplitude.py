@@ -19,6 +19,7 @@ from research.sparse_solvers import contact_amplitude as study
 from research.sparse_solvers.contact_branch import CASES, SCALE, _Path, forcing
 from research.sparse_solvers.contact_family import check_double
 from research.sparse_solvers.contact_harmonics import chain
+from research.sparse_solvers.contact_replay import _fit_double
 
 
 def branch(a):
@@ -63,6 +64,9 @@ class AmplitudeExperimentTests(unittest.TestCase):
         events = (("open", 0), ("elastic", 3))
         _, d = branch(0.1)
         ref = SimpleNamespace(
+            fit_method="lm",
+            lm_step=0,
+            fit_step=0,
             events=events,
             displacement=d.copy(),
             closure=0,
@@ -76,10 +80,33 @@ class AmplitudeExperimentTests(unittest.TestCase):
             row = check_double(None, 1, out, events)
             self.assertTrue(row["verified"])
             self.assertEqual(row["stability"], "unresolved")
+            ref.fd_radius = 1 - 1e-8
             ref.displacement[2, 1] += 0.0011
             failed = check_double(None, 1, out, events)
             self.assertFalse(failed["verified"])
+            self.assertEqual(failed["stability"], "unresolved")
             self.assertAlmostEqual(failed["error_over_odd"], 0.011)
+
+    def test_neutral_shooting_retries_from_the_seed_despite_a_tiny_residual(self):
+        # The residual is 1e-13 at x=0. The missing correction is still 1e-4.
+        cycle = SimpleNamespace(match=lambda x: (1e-9 * (x - 1e-4), np.array([[1e-9]])))
+        seed = np.array([2e-4])
+        with patch("research.sparse_solvers.contact_replay._fit", return_value=np.zeros(1)):
+            result, method, first, step = _fit_double(cycle, seed)
+            self.assertEqual(method, "hybr")
+            self.assertAlmostEqual(first, 1e-4)
+            self.assertLess(step, 1e-12)
+            np.testing.assert_allclose(result, 1e-4)
+            with patch("research.sparse_solvers.contact_replay.root") as retry:
+                retry.return_value.x = np.zeros(1)
+                with self.assertRaisesRegex(ArithmeticError, "shooting correction"):
+                    _fit_double(cycle, seed)
+                self.assertIs(retry.call_args.args[1], seed)
+
+    def test_singular_shooting_is_unresolved_even_at_zero_residual(self):
+        cycle = SimpleNamespace(match=lambda x: (np.zeros_like(x), np.zeros((1, 1))))
+        with self.assertRaisesRegex(ArithmeticError, "shooting correction"):
+            _fit_double(cycle, np.zeros(1))
 
     def test_failed_section_keeps_control_and_breaks_confirmation_chain(self):
         k, seed = branch(0.2)

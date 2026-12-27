@@ -173,6 +173,7 @@ class ShootingTests(unittest.TestCase):
         half = replace(self.case, omega=OMEGA / 2)
         even = SimpleNamespace(x=repeat(out.x), displacement=repeat(out.displacement))
         twice = replay(half, 560, even, drive=2, difference=True)
+        self.assertLessEqual(twice.fit_step, 1e-8)
         self.assertAlmostEqual(twice.radius, ref.radius**2, delta=1e-7)
         self.assertAlmostEqual(twice.growth, ref.growth, delta=1e-7)
         self.assertEqual(len(twice.events), 2 * len(ref.events))

@@ -175,15 +175,19 @@ def check_double(half, k, out, events, *, step_scale=1.0, phase_atol=1e-3):
     phase, duration = _timing(events, ref.events)
     error = np.linalg.norm(out.displacement - ref.displacement)
     # 奇次分量本身也要能和重积分区分开，防止退回单周期解。
+    verified = phase <= phase_atol and duration <= 0.02 and error < 0.01 * odd
     radii = np.array([ref.radius, ref.flow_radius, ref.fd_radius])
     # A small absolute difference can span 1. 谱半径跨过 1 时保留未判定。
     stability = "unresolved"
-    if (radii < 1).all():
+    if verified and (radii < 1).all():
         stability = "stable"
-    elif (radii > 1).all():
+    elif verified and (radii > 1).all():
         stability = "unstable"
     return dict(
-        verified=phase <= phase_atol and duration <= 0.02 and error < 0.01 * odd,
+        verified=verified,
+        fit_method=ref.fit_method,
+        lm_step=ref.lm_step,
+        fit_step=ref.fit_step,
         odd=odd,
         error_over_odd=error / odd,
         radius=ref.radius,
