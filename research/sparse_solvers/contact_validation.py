@@ -35,6 +35,23 @@ def _first_maximum(walk, fraction):
     raise ArithmeticError("Incomplete bracket for the first maximum")
 
 
+def retrace(solver, case, origin, bounds, limit, orders):
+    """Trace each requested order from a common H31 crossing beyond earlier folds."""
+    lo, _ = bounds
+    coarse = replace(case, order=31)
+    ramp = list(scan(solver, coarse, (origin, lo), limit))
+    (seed,) = intersections(solver, coarse, ramp, lo)
+    arcs = []
+    for h in orders:
+        level = replace(case, order=h)
+        d = np.pad(seed.displacement, ((0, h - 31), (0, 0)))
+        start = correct(solver, case.law(lo), h, d, omega=case.omega)
+        walk = branch(solver, level, lo, start.displacement, bounds=bounds, limit=limit)
+        points, _ = _first_maximum(walk, 0.02)
+        arcs.append((level, points))
+    return arcs
+
+
 def locate(solver, case, bounds, limit, offsets=(), *, retrace_from=None, restart=159):
     """Follow a rising branch across its first maximum at H95, H127 and H159.
 
@@ -51,17 +68,7 @@ def locate(solver, case, bounds, limit, offsets=(), *, retrace_from=None, restar
         lo, _ = bounds
         if not 0 < retrace_from < lo or restart < 159 or (restart - 159) % 32:
             raise ValueError("Require a lower loading origin and restart order 159+32j")
-        coarse = replace(case, order=31)
-        ramp = list(scan(solver, coarse, (retrace_from, lo), limit))
-        (seed,) = intersections(solver, coarse, ramp, lo)
-        arcs = []
-        for h in range(95, restart + 1, 32):
-            level = replace(case, order=h)
-            d = np.pad(seed.displacement, ((0, h - 31), (0, 0)))
-            start = correct(solver, case.law(lo), h, d, omega=case.omega)
-            walk = branch(solver, level, lo, start.displacement, bounds=bounds, limit=limit)
-            points, _ = _first_maximum(walk, 0.02)
-            arcs.append((level, points))
+        arcs = retrace(solver, case, retrace_from, bounds, limit, range(95, restart + 1, 32))
     # Keep targets tied to H159 even if the last independently traced order is higher.
     fine, path = next(pair for pair in arcs if pair[0].order == 159)
     peak = next(p for p in path if p.turn)
