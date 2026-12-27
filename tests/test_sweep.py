@@ -85,7 +85,54 @@ class SweepTests(unittest.TestCase):
         first, second, *_ = probe.steps(oscillator())
         self.assertLessEqual(max(first[-1].scaled_residual, second[-1].scaled_residual), 1e-12)
 
-    def test_retry_uses_the_whole_chord_and_keeps_failed_status(self):
+    def test_bracketed_endpoints_stay_on_the_local_duffing_branch(self):
+        # H=1 independently identifies all three periodic responses. A
+        # successful Newton solve can also select one of the other roots.
+        def root(w, k, index):
+            d, g, c = 40 - w**2, 0.4 * w, 0.75 * k
+            roots = np.roots([c**2, 2 * d * c, d**2 + g**2, -100])
+            self.assertTrue(np.all(np.isreal(roots)) and min(roots) > 0)
+            y = sorted(roots)[index]
+            return [0, 0, -g * y / 10, (d + c * y) * y / 10]
+
+        for method in ("analytic", "ad"):
+            p = HarmonicBalance(
+                Model(K=40, C=0.4, M=1),
+                HarmonicLoad((0,), sine=10),
+                Cubic((0,), k=2),
+                HBConfig(1, 32, method),
+            )
+            for start, stop, ds, index in (
+                (7.1, 7.09, 0.7, 0),
+                (7.4, 7.41, 0.5, 1),
+                (7.2, 7.44, 1.5, 2),
+            ):
+                initial = np.array(root(start, 2, index)) if index else None
+                with self.subTest(method=method, stop=stop):
+                    cfg = FrequencySweep(start, stop, arc_len=ds, endpoints=True)
+                    result = cfg.solve(p, initial=initial)
+                    self.assertIsNone(result.failure)
+                    self.assertEqual(result.values[-1], stop)
+                    np.testing.assert_allclose(
+                        result.coefficients[-1].ravel(), root(stop, 2, index), atol=1e-8, rtol=0
+                    )
+            # Even a converged chord seed can select the middle root when
+            # the whole bracket is on the upper branch. Test saved sections too.
+            upper = FrequencySweep(7.2, 7.5207, arc_len=1.5, endpoints=True)
+            curve = upper.solve(p, initial=np.array(root(7.2, 2, 2)))
+            for w in (7.42, 7.43, 7.44):
+                (q,) = curve.crossings(p, w)
+                np.testing.assert_allclose(q.numpy().ravel(), root(w, 2, 2), atol=1e-8, rtol=0)
+            with self.subTest(method=method, parameter="k"):
+                result = ParameterSweep("k", 7.2, 2.6, 2.77, 3.67, endpoints=True).solve(p)
+                self.assertIsNone(result.failure)
+                self.assertEqual(result.values[-1], 3.67)
+                np.testing.assert_allclose(
+                    result.coefficients[-1].ravel(), root(7.2, 3.67, 0), atol=1e-8, rtol=0
+                )
+                self.assertEqual(p.fn.k, 2)
+
+    def test_endpoint_chord_first_then_nearer_state_and_failed_status(self):
         solver = NewtonSolver(oscillator(), max_iter=0, max_err=1e-12)
         w = solver.balance.scalar(4.0)
         q = NewtonSolver(solver.balance).solve_w_X(w)
@@ -93,13 +140,29 @@ class SweepTests(unittest.TestCase):
         right = w - 1, q - 1
         x, info = _endpoint(solver, w, w, left, right)
         torch.testing.assert_close(x, q)
-        self.assertEqual((info.attempts, info.section), (2, "endpoint-chord"))
-        with self.assertRaisesRegex(SolverError, "chord retry") as error:
+        self.assertEqual((info.attempts, info.section), (1, "endpoint-chord"))
+        # With zero iterations only an already exact seed can succeed.
+        for before, after in (((w + 3, q + 3), (w - 1, q)), ((w - 1, q), (w + 3, q + 3))):
+            x, info = _endpoint(solver, w, w, before, after)
+            torch.testing.assert_close(x, q)
+            self.assertEqual((info.attempts, info.section), (2, "endpoint-nearest"))
+        with self.assertRaisesRegex(SolverError, "nearest-state retry") as error:
             _endpoint(solver, w, w, (w + 3, q + 4), right)
         self.assertEqual(error.exception.info.attempts, 2)
         with self.assertRaises(SolverError) as error:
             _endpoint(solver, w, w + 5, left, right)
         self.assertEqual(error.exception.info.attempts, 1)
+
+    def test_remote_roots_do_not_count_as_local_corrections(self):
+        solver = NewtonSolver(oscillator())
+        w = solver.balance.scalar(4)
+        q = solver.solve_w_X(w)
+        # Simulate two converged corrections that both left the local arc.
+        with patch.object(solver, "solve_w_X", return_value=q + 8):
+            with self.assertRaisesRegex(SolverError, "local chord") as failure:
+                _endpoint(solver, w, w, (w - 1, q), (w + 1, q + 1))
+        self.assertFalse(failure.exception.info.converged)
+        self.assertEqual(failure.exception.info.attempts, 2)
 
     def test_warm_start_corrects_both_seeds(self):
         problem = oscillator()

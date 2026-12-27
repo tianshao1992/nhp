@@ -54,7 +54,7 @@ class FrequencySweep:
         and the previous accepted point orients each step. endpoints=True retains
         the starting point and solves at the exact stopping frequency after a crossing.
         Both seeds and the endpoint inherit max_err unless overridden in newton_options.
-        After failure at the endpoint, retry once from the local chord, with the same tolerance.
+        Interpolate the bracketing states first. On failure, retry from the nearer state.
         """
         start, stop, probe = self.start, self.stop, self.probe
         secant, endpoints = self.secant, self.endpoints
