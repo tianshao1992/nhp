@@ -8,6 +8,13 @@ from scipy.linalg import norm
 from scipy.sparse import issparse
 
 
+def _column_norms(v):
+    """BLAS nrm2 scales each real vector before squaring. Check ratios at the caller."""
+    if v.ndim == 1:
+        return norm(v, check_finite=False)
+    return np.array([norm(col, check_finite=False) for col in v.T])
+
+
 def _split(x):
     """Dekker split in binary64. 工作量按非零元数分批限制。"""
     c = (2**27 + 1) * x
