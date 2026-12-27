@@ -10,17 +10,17 @@ from scipy.sparse.linalg import splu
 from ._pardiso import sequence
 
 
-def _factor(a, width, cuda, pardiso_threads):
+def _factor(a, width, cuda, pardiso_threads, order):
     if cuda:
         from ._cudss import sequence as cudss
 
         return cudss(a, width)
     if pardiso_threads is not None:
         return sequence(a, threads=pardiso_threads)
-    return nullcontext(splu(a.tocsc(), permc_spec="MMD_AT_PLUS_A").solve)
+    return nullcontext(splu(a.tocsc(), permc_spec=order).solve)
 
 
-def solve_layers(a, coupling, loads, *, pardiso_threads=None, cuda=False):
+def solve_layers(a, coupling, loads, *, pardiso_threads=None, cuda=False, superlu_order=None):
     """Solve A xᵢ + D Σⱼ(xᵢ − xⱼ) = bᵢ over adjacent layers with insulated ends.
 
     A is a real SPD cross-section. D = diag(coupling) is nonnegative.
@@ -28,12 +28,25 @@ def solve_layers(a, coupling, loads, *, pardiso_threads=None, cuda=False):
     Default SuperLU. Choose either oneMKL PARDISO via pardiso_threads or
     cuDSS via cuda=True. Only the sparse factors and solves run on the GPU.
     Both alternatives reuse symbolic analysis across cosine modes.
+    With SuperLU, the default column ordering is MMD_AT_PLUS_A. To compare
+    fill and time on a new mesh, try superlu_order="COLAMD" on the same inputs.
     仅适用于截面和层间耦合不随轴向变化的模型，首尾各只有一个邻层。
     """
     if not isinstance(cuda, (bool, np.bool_)):
         raise ValueError("Expected a boolean cuda flag")
     if cuda and pardiso_threads is not None:
         raise ValueError("Choose either cuda or pardiso_threads")
+    if superlu_order is not None:
+        if cuda or pardiso_threads is not None:
+            raise ValueError("superlu_order only applies to the SuperLU backend")
+        if not isinstance(superlu_order, str) or superlu_order not in (
+            "NATURAL",
+            "MMD_ATA",
+            "MMD_AT_PLUS_A",
+            "COLAMD",
+        ):
+            raise ValueError("Expected a valid SuperLU column ordering")
+    order = superlu_order or "MMD_AT_PLUS_A"
     d, b = np.asarray(coupling), np.asarray(loads)
     if not sparse.issparse(a) or a.ndim != 2 or np.iscomplexobj(a):
         raise ValueError("Expected a real sparse cross-section")
@@ -61,7 +74,7 @@ def solve_layers(a, coupling, loads, *, pardiso_threads=None, cuda=False):
     uniform = all(np.array_equal(row, b[0]) for row in b[1:])
     if uniform or not d.any():
         width = 1 if uniform else min(16, len(b))
-        with _factor(a, width, cuda, pardiso_threads) as solve:
+        with _factor(a, width, cuda, pardiso_threads, order) as solve:
             if uniform:
                 x = solve(np.asarray(b[0], dtype=float))
                 return np.broadcast_to(x, b.shape).copy()
@@ -86,12 +99,12 @@ def solve_layers(a, coupling, loads, *, pardiso_threads=None, cuda=False):
     diagonal = sparse.diags(d, format="csr", dtype=np.float64)
     if not cuda and pardiso_threads is None:
         for j, lam in enumerate(eigenvalues):
-            lu = splu((a + lam * diagonal).tocsc(), permc_spec="MMD_AT_PLUS_A")
+            lu = splu((a + lam * diagonal).tocsc(), permc_spec=order)
             rhs[j] = lu.solve(rhs[j])
             del lu
     else:
         # No change in sparsity. Reuse ordering, keep only one numerical factor.
-        with _factor(a, 1, cuda, pardiso_threads) as solve:
+        with _factor(a, 1, cuda, pardiso_threads, order) as solve:
             for j, lam in enumerate(eigenvalues):
                 if j:
                     solve.refactor(a + lam * diagonal)

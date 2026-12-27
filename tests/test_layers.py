@@ -96,6 +96,29 @@ class CoupledTests(unittest.TestCase):
                 other = solve_layers(self.a, d, b, pardiso_threads=1)
                 assert_allclose(other, x, rtol=1e-12, atol=1e-12)
 
+    def test_superlu_order_reaches_every_section_factorization(self):
+        for order in (None, "COLAMD", "NATURAL", "MMD_AT_PLUS_A", "MMD_ATA"):
+            for d, b, count in (
+                (self.d, self.b, len(self.b)),
+                (self.d, np.broadcast_to(self.b[1], self.b.shape), 1),
+                (np.zeros_like(self.d), self.b, 1),
+            ):
+                with self.subTest(order=order, count=count):
+                    with patch("nhp.fem.layers.splu", wraps=splu) as factor:
+                        x = solve_layers(self.a, d, b, superlu_order=order)
+                    self.assertEqual(factor.call_count, count)
+                    for call in factor.call_args_list:
+                        self.assertEqual(call.kwargs["permc_spec"], order or "MMD_AT_PLUS_A")
+                    assert_allclose(coupled(self.a, d, len(b)) @ x.ravel(), b.ravel(), atol=1e-12)
+
+    def test_superlu_order_cannot_be_silently_ignored(self):
+        for option in ("", "colamd", False, 1, ["COLAMD"]):
+            with self.subTest(option=option), self.assertRaisesRegex(ValueError, "ordering"):
+                solve_layers(self.a, self.d, self.b, superlu_order=option)
+        for backend in (dict(cuda=True), dict(pardiso_threads=1)):
+            with self.subTest(backend=backend), self.assertRaisesRegex(ValueError, "superlu_order"):
+                solve_layers(self.a, self.d, self.b, superlu_order="COLAMD", **backend)
+
     def _check_cuda(self, d, b):
         """Full sparse balance, including the insulated end rows."""
         original = b.copy()
