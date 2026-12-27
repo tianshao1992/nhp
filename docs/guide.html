@@ -209,7 +209,7 @@ for p in (points[0], points[-1]):
 </tr>
 <tr>
 <td>从模型推到残差和灵敏度</td>
-<td><a href="#theory">基本理论</a> · <a href="#algorithms">探测点换支与峰值尺度</a> · <a href="#lab02">隐式求导</a></td>
+<td><a href="#theory">基本理论</a> · <a href="#algorithms">割线探点的切线预测、解支核对与峰值尺度</a> · <a href="#lab02">隐式求导</a></td>
 </tr>
 <tr>
 <td>复算文献</td>
@@ -1721,7 +1721,46 @@ assert sweep.failure is None</code></pre>
 </tr>
 </tbody>
 </table>
-<p><a href="../nhp/continuation/frequency.py">扫频</a>和<a href="../nhp/continuation/parameter.py">扫参</a>现在都使用起点校正解作为探测初值。是否显式传入同一个起点不再改变探点的初值策略。参数网格仍逐个建立独立工况。过大的探测距离仍可能跨支，实际研究还应缩短探点距离或用小弧长交叉核对。不能用频率排序代替支连续性检查。</p>
+<p><a href="../nhp/continuation/frequency.py">扫频</a>只用探点估计弧长时，和<a href="../nhp/continuation/parameter.py">扫参</a>一样沿用起点校正解。参数网格仍逐个建立独立工况。若设定 <code>secant=True</code>，第二点会进入曲线并决定后续方向。这时直接沿用起点也可能换支。将上例的起点改为 6.15，7.1 处又会收敛到 1.107674。另一个反例从 7.4 的中支降频至 7.3，旧探点收敛到高支 3.120838，中支应为 2.713005。</p>
+<p>割线探点现在先沿起点的频率切线预测。设 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>R</mi><annotation encoding="application/x-tex">R</annotation></semantics></math> 为平衡残差，<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>δ</mi><annotation encoding="application/x-tex">\delta</annotation></semantics></math> 为尝试的频率增量，<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>W</mi><annotation encoding="application/x-tex">W</annotation></semantics></math> 和 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>w</mi><mi>ω</mi></msub><annotation encoding="application/x-tex">w_\omega</annotation></semantics></math> 分别为位移和频率权重。通过下式筛查定频校正结果 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>X</mi><mn>1</mn></msub><annotation encoding="application/x-tex">X_1</annotation></semantics></math>。</p>
+<p><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>R</mi><mi>X</mi></msub><mi>v</mi><mo>=</mo><mi>−</mi><msub><mi>R</mi><mi>ω</mi></msub><mo>,</mo><mspace width="1.0em"></mspace><mover><mi>X</mi><mo accent="true">̂</mo></mover><mo>=</mo><msub><mi>X</mi><mn>0</mn></msub><mo>+</mo><mi>δ</mi><mi>v</mi><mo>,</mo><mspace width="2.0em"></mspace><mo stretchy="false" form="postfix">∥</mo><mi>W</mi><mo stretchy="false" form="prefix">(</mo><msub><mi>X</mi><mn>1</mn></msub><mo>−</mo><mover><mi>X</mi><mo accent="true">̂</mo></mover><mo stretchy="false" form="postfix">)</mo><msub><mo stretchy="false" form="postfix">∥</mo><mn>2</mn></msub><mo>≤</mo><msqrt><mrow><mo stretchy="false" form="postfix">∥</mo><mi>W</mi><mi>δ</mi><mi>v</mi><msubsup><mo stretchy="false" form="postfix">∥</mo><mn>2</mn><mn>2</mn></msubsup><mo>+</mo><mo stretchy="false" form="prefix">(</mo><msub><mi>w</mi><mi>ω</mi></msub><mi>δ</mi><msup><mo stretchy="false" form="postfix">)</mo><mn>2</mn></msup></mrow></msqrt><mi>.</mi></mrow><annotation encoding="application/x-tex">
+R_X v=-R_\omega,\quad \widehat X=X_0+\delta v,\qquad
+\|W(X_1-\widehat X)\|_2\le
+\sqrt{\|W\delta v\|_2^2+(w_\omega\delta)^2}.
+</annotation></semantics></math></p>
+<p>Newton 失败或校正超过预测步长时，将频率增量减半。内部小步成功后重新算切线，下一步最多放大两倍，止于指定探点。只保存用户要求的起点和探点，随后以最后一段局部弦定向。诊断中的 <code>probe-tangent</code> 用 attempts 记录本次探点的总尝试次数，iterations 为最后一次校正的迭代数。用尽 max_step 时只保留起点及其时域缓存。这样需要额外的切线求解，距离筛查也受单位和权重影响。若切线奇异或希望穿过折点，请改用较短的伪弧长步。</p>
+<p>下表固定一阶、32 个采样点，用解析导数和默认精度。在 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="false" form="prefix">[</mo><mn>7.085</mn><mo>,</mo><mn>7.525</mn><mo stretchy="false" form="postfix">]</mo></mrow><annotation encoding="application/x-tex">[7.085,7.525]</annotation></semantics></math> 上取 10 个等距频率，三支各选 90 对不同的有序起止频率。依照幅值方程的根 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>B</mi><annotation encoding="application/x-tex">B</annotation></semantics></math> 从小到大编号，初始系数取 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="false" form="prefix">[</mo><mn>0</mn><mo>,</mo><mn>0</mn><mo>,</mo><mi>−</mi><mn>0.4</mn><mi>ω</mi><mi>B</mi><mi>/</mi><mn>10</mn><mo>,</mo><mo stretchy="false" form="prefix">(</mo><mn>40</mn><mo>−</mo><msup><mi>ω</mi><mn>2</mn></msup><mo>+</mo><mn>1.5</mn><mi>B</mi><mo stretchy="false" form="postfix">)</mo><mi>B</mi><mi>/</mi><mn>10</mn><mo stretchy="false" form="postfix">]</mo></mrow><annotation encoding="application/x-tex">[0,0,-0.4\omega B/10,(40-\omega^2+1.5B)B/10]</annotation></semantics></math>。令探点等于终点。每次按同一编号比较完整系数，绝对二范数误差须小于 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msup><mn>10</mn><mrow><mi>−</mi><mn>7</mn></mrow></msup><annotation encoding="application/x-tex">10^{-7}</annotation></semantics></math>，另验平衡残差无穷范数小于 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>2</mn><mo>×</mo><msup><mn>10</mn><mrow><mi>−</mi><mn>8</mn></mrow></msup></mrow><annotation encoding="application/x-tex">2\times10^{-8}</annotation></semantics></math>。</p>
+<table>
+<thead>
+<tr>
+<th>探点策略</th>
+<th style="text-align: right;">同支</th>
+<th style="text-align: right;">收敛到其他支</th>
+<th style="text-align: right;">明确失败</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>沿用起点，提交 <code>df2fe9c</code></td>
+<td style="text-align: right;">227</td>
+<td style="text-align: right;">34</td>
+<td style="text-align: right;">9</td>
+</tr>
+<tr>
+<td>切线与细分，默认 10 次</td>
+<td style="text-align: right;">268</td>
+<td style="text-align: right;">0</td>
+<td style="text-align: right;">2</td>
+</tr>
+<tr>
+<td>切线与细分，允许 16 次</td>
+<td style="text-align: right;">270</td>
+<td style="text-align: right;">0</td>
+<td style="text-align: right;">0</td>
+</tr>
+</tbody>
+</table>
+<p>默认预算下未完成的是中支从 7.525 降至 7.085 或约 7.133889，两者都在第 11 次尝试通过。增加预算不改变精度要求。这里没有跨越单谐波折点，结果不能保证其他多解系统的解支唯一。下面的算例可将起点换为 6.15，比较共有频率的高支。</p>
 <pre class="python"><code>from nhp import FrequencySweep, HarmonicBalance, HarmonicLoad, HBConfig, Model
 from nhp.forces import Cubic
 import numpy as np
