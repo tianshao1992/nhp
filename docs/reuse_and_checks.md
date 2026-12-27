@@ -211,6 +211,31 @@ Windows 单线程，SciPy 1.17.1，逐点求解 1800、2300、2384、2398.8、26
 
 三组同频位移摘要一致，基最终为九维，没有触发修正。直接复动刚度相对残差最大约 $2.82\times10^{-9}$，全场相对差最大 $1.65\times10^{-8}$，通道向量相对差最大 $1.97\times10^{-8}$。这里比较同一精度策略的实现代价。要选择直接法、静刚度预条件 GMRES 或移位法，仍需在目标机器上对相同频带作端到端对照。
 
+### 实刚度分解也能扫复频率
+
+若 $K,M,b,\sigma_0$ 都为实数且参考逆保持实数，递推只需要实数基。目标 $\sigma$ 的虚部仍然进入小型最小二乘问题。用两次实数乘法分别恢复位移的实部和虚部，可以避免把整个基临时转为复数。`real_basis=True` 不会删去复载荷的相位。传入复数类型矩阵、非实载荷或非实锚点会报错，逆算子也必须返回实数数组。默认复数路径不变。
+
+沿用上面陀螺仪的数据，以零为锚点。静刚度为实对称正定时，可以用单线程 PARDISO 或 cuDSS。cuDSS 在显卡上分解、回代静刚度，Arnoldi 正交化、复数小问题和全场核验仍在主机。保持同一锚点分解至整个扫描结束。
+
+~~~python
+from nhp.fem import cudss_sequence
+
+for factorize in (lambda: pardiso_sequence(K, threads=1), lambda: cudss_sequence(K)):
+    with factorize() as solve:
+        space = ShiftedKrylov(K, M, b, 0, solve, max_basis=32, real_basis=True)
+        answers = list(space.solve_many(s, block=5, rtol=3e-9))
+    for omega, factor, answer in zip(w, a, answers, strict=True):
+        Z = factor*K - omega**2*M
+        x = answer.x / factor
+        ref = splu(Z.tocsc(), permc_spec="MMD_AT_PLUS_A").solve(b)
+        assert answer.converged and np.linalg.norm(Z@x-b) < 3e-9*np.linalg.norm(b)
+        assert np.linalg.norm(C@(x-ref)) < 1e-7*np.linalg.norm(C@ref)
+~~~
+
+**先检查测点。** Windows 上，静刚度锚点以 $10^{-8}$ 为相对残差容差时，1800 Hz 只用了八维基。两种实分解的原方程残差都小于 $4\times10^{-9}$，但十二通道向量相对差约为 $1.11\times10^{-7}$ 和 $1.16\times10^{-7}$，均未达到独立设定的 $10^{-7}$ 目标。原来用复数存基并通过实部适配同样出现偏差。把容差收紧到 $3\times10^{-9}$ 后，本次五频点实数基结果的通道相对差都小于 $3.9\times10^{-8}$。这只给出当前输入的经验设置。换载荷、频带或观测位置时须重新核验。
+
+**再比较基存储。** 对角为 3、上下对角为 −1 的 50,000 阶三对角阵，$M=I$，用 NumPy 的 `default_rng(108)` 生成标准正态向量 $u$，取 $b=Ku$。零锚点固定实 SuperLU，八个移位的实部在 0.05 到 0.75 间均匀分布，虚部均为 −0.03。两种存储使用相同实回代，复数基对照由实部适配回代。基上限 24，块宽 8，容差 $10^{-8}$。两组均实际扩展到 15 维，最大相对残差 $9.06\times10^{-9}$ 以内，位移相对差低于 $1.6\times10^{-15}$。两组大基数组的精确容量从 39.2 MB 降为 19.6 MB。分解、工作区和输出另计，整个求解进程的内存不会同比减半。
+
 ## 谐波回代的量纲
 
 全阶复核要同时检测由端口反力和由恢复位移重新投影的反力。对 $Z_h=K-(h\omega)^2M+i h\omega C$，残差指标为
