@@ -111,3 +111,49 @@ python -m unittest tests.test_distributed_balance tests.test_jenkins_tangent
 ~~~
 
 测试包含非对称复柔度、转置内积、正反方向求解、四种参数的独立重求、错误时间原点、零参考幅值与错误的线性求解返回值。
+
+
+## 迭代不收敛，应该先换网格吗？
+
+选取[叶冠分区算例](../papers/2020_blade_root_joint/README.md)的同一组输入。固定 3 N、基频一阶加直流、64 相位，在 13 个频点分别用 1、4、16 个分区。两个方法从同一个全粘预测 $q^{(0)}$ 出发。令 $r=q+GF(q)-q_\text{free}$，比较以下做法。
+
+- Anderson 以上限 75 次、混合系数 1 和最近的残差差分最小化下一次更新，要求 $\|r\|_\infty<10^{-9}$ µm。
+- Newton 解 $(I+G F_q)\Delta q=-r$，最多 16 次更新，回溯要求残差二范数下降，最终要求 $\|r\|_\infty\le10^{-10}$ µm。两者都只用原来 64 个相位。
+
+| 频率 Hz | 分区 | Anderson | Newton | 通过的轴向基幅 µm |
+|---:|---:|---|---|---:|
+| 2805 | 16 | 末残差 0.547 µm | 12 步 | 7.128887159 |
+| 2810 | 4 | 47 次 | 10 步 | 7.127547344 |
+| 2830 | 1 | 38 次 | 回溯无下降 | 6.888716130 |
+| 2860 | 4 | 末残差 $3.68\times10^{-5}$ µm | 7 步 | 6.275231598 |
+
+这里 Anderson 次数含最后一次残差检查，Newton 计实际更新。Windows 单线程实测两法各通过 37、38 个工况，共同收敛的 36 点最大轴向幅值差为 $3.97\times10^{-10}$ µm 以内。两法失败位置互补。扫频脚本先做 Anderson，仅在超出迭代预算时从头用 Newton，39 个点都通过了有限元回代和能量核验。局部历史闭合失败或回代不合格仍会报错。这个顺序没有普适收敛保证，遇到折返要[续接解支并追踪切线](shroud_branches.md)。
+
+**舍入对迭代轨迹的影响与时间离散误差可以分开。** 在 2810 Hz 四分区，令初值为 $(1+\epsilon)q^{(0)}$，取零以及 $\pm 10^k$，$k=-15,-13,\ldots,-3$。Anderson 在 $\epsilon=10^{-11}$ 时达到预算上限，混合系数降到 0.5 后另有三个扰动失败。Newton 在这 15 个初值均能收敛。病态的历史最小二乘、接触状态切换和浮点舍入都可能改变迭代路径，具体失败点依赖数值环境。这组对照没有单独判定是哪一种因素。
+
+再只改变采样数。Newton 在 64、128、256、512 和 1024 相位得到 7.12754734、7.12290827、7.12240517、7.12242127 和 7.12236219 µm。收敛到离散方程的根以后，64 和 1024 相位的幅值仍差约 5.19 nm。原先的重试会把相位数翻倍，这样同一条曲线混入了不同的离散误差。
+
+~~~bash
+python -m papers.2020_blade_root_joint.fem
+python -m unittest tests.test_petrov_contacts -v
+~~~
+
+要逐个独立测两种迭代，先按[网格准备说明](disk_refinement.md)获取输入，然后运行以下片段。失败点应与计算环境一并保留。
+
+~~~python
+from importlib import import_module
+from nhp.forces.jenkins import Law
+
+case = import_module("papers.2020_blade_root_joint.fem")
+law = Law(0.22, 0.10, 3, 0.30, 64)
+for hz in [2750, 2760, 2770, 2780, 2790, 2795, 2800, 2805, 2810, 2820, 2830, 2840, 2860]:
+    terms, area = case.distributed.maps(hz, 1)
+    for labels in case.groups():
+        reduced, weights = case.aggregate(terms, area, labels)
+        for newton in (False, True):
+            try:
+                row, *_ = case.distributed.solve(reduced, weights, law, newton=newton)
+                print(hz, len(weights), newton, row["axial_um"], row["jump_error_um"])
+            except (RuntimeError, ArithmeticError) as error:
+                print(hz, len(weights), newton, error)
+~~~

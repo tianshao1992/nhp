@@ -9745,6 +9745,74 @@ for name, r in lin.partials.items():
 <p><code>eq.solve()</code> 沿用 Anderson 混合。<code>eq.newton()</code> 使用同一个全粘预测或外部给定的相量，做有回溯的 Newton–GMRES 校正。局部历史不闭合的试步不能接受。收敛时仍验未缩放的位移残差。任一方法都可能失败，不能据此断言无解。带步长的显式差分回退只用于诊断，默认遇到模糊切线会报告异常。</p>
 <pre class="bash"><code>python -m unittest tests.test_distributed_balance tests.test_jenkins_tangent</code></pre>
 <p>测试包含非对称复柔度、转置内积、正反方向求解、四种参数的独立重求、错误时间原点、零参考幅值与错误的线性求解返回值。</p>
+<h2>迭代不收敛，应该先换网格吗？</h2>
+<p>选取<a href="../papers/2020_blade_root_joint/README.md">叶冠分区算例</a>的同一组输入。固定 3 N、基频一阶加直流、64 相位，在 13 个频点分别用 1、4、16 个分区。两个方法从同一个全粘预测 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msup><mi>q</mi><mrow><mo stretchy="false" form="prefix">(</mo><mn>0</mn><mo stretchy="false" form="postfix">)</mo></mrow></msup><annotation encoding="application/x-tex">q^{(0)}</annotation></semantics></math> 出发。令 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>r</mi><mo>=</mo><mi>q</mi><mo>+</mo><mi>G</mi><mi>F</mi><mo stretchy="false" form="prefix">(</mo><mi>q</mi><mo stretchy="false" form="postfix">)</mo><mo>−</mo><msub><mi>q</mi><mtext mathvariant="normal">free</mtext></msub></mrow><annotation encoding="application/x-tex">r=q+GF(q)-q_\text{free}</annotation></semantics></math>，比较以下做法。</p>
+<ul>
+<li>Anderson 以上限 75 次、混合系数 1 和最近的残差差分最小化下一次更新，要求 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="false" form="postfix">∥</mo><mi>r</mi><msub><mo stretchy="false" form="postfix">∥</mo><mi>∞</mi></msub><mo>&lt;</mo><msup><mn>10</mn><mrow><mi>−</mi><mn>9</mn></mrow></msup></mrow><annotation encoding="application/x-tex">\|r\|_\infty&lt;10^{-9}</annotation></semantics></math> µm。</li>
+<li>Newton 解 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="false" form="prefix">(</mo><mi>I</mi><mo>+</mo><mi>G</mi><msub><mi>F</mi><mi>q</mi></msub><mo stretchy="false" form="postfix">)</mo><mi mathvariant="normal">Δ</mi><mi>q</mi><mo>=</mo><mi>−</mi><mi>r</mi></mrow><annotation encoding="application/x-tex">(I+G F_q)\Delta q=-r</annotation></semantics></math>，最多 16 次更新，回溯要求残差二范数下降，最终要求 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="false" form="postfix">∥</mo><mi>r</mi><msub><mo stretchy="false" form="postfix">∥</mo><mi>∞</mi></msub><mo>≤</mo><msup><mn>10</mn><mrow><mi>−</mi><mn>10</mn></mrow></msup></mrow><annotation encoding="application/x-tex">\|r\|_\infty\le10^{-10}</annotation></semantics></math> µm。两者都只用原来 64 个相位。</li>
+</ul>
+<table>
+<thead>
+<tr>
+<th style="text-align: right;">频率 Hz</th>
+<th style="text-align: right;">分区</th>
+<th>Anderson</th>
+<th>Newton</th>
+<th style="text-align: right;">通过的轴向基幅 µm</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: right;">2805</td>
+<td style="text-align: right;">16</td>
+<td>末残差 0.547 µm</td>
+<td>12 步</td>
+<td style="text-align: right;">7.128887159</td>
+</tr>
+<tr>
+<td style="text-align: right;">2810</td>
+<td style="text-align: right;">4</td>
+<td>47 次</td>
+<td>10 步</td>
+<td style="text-align: right;">7.127547344</td>
+</tr>
+<tr>
+<td style="text-align: right;">2830</td>
+<td style="text-align: right;">1</td>
+<td>38 次</td>
+<td>回溯无下降</td>
+<td style="text-align: right;">6.888716130</td>
+</tr>
+<tr>
+<td style="text-align: right;">2860</td>
+<td style="text-align: right;">4</td>
+<td>末残差 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>3.68</mn><mo>×</mo><msup><mn>10</mn><mrow><mi>−</mi><mn>5</mn></mrow></msup></mrow><annotation encoding="application/x-tex">3.68\times10^{-5}</annotation></semantics></math> µm</td>
+<td>7 步</td>
+<td style="text-align: right;">6.275231598</td>
+</tr>
+</tbody>
+</table>
+<p>这里 Anderson 次数含最后一次残差检查，Newton 计实际更新。Windows 单线程实测两法各通过 37、38 个工况，共同收敛的 36 点最大轴向幅值差为 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>3.97</mn><mo>×</mo><msup><mn>10</mn><mrow><mi>−</mi><mn>10</mn></mrow></msup></mrow><annotation encoding="application/x-tex">3.97\times10^{-10}</annotation></semantics></math> µm 以内。两法失败位置互补。扫频脚本先做 Anderson，仅在超出迭代预算时从头用 Newton，39 个点都通过了有限元回代和能量核验。局部历史闭合失败或回代不合格仍会报错。这个顺序没有普适收敛保证，遇到折返要<a href="#shroud-branches">续接解支并追踪切线</a>。</p>
+<p><strong>舍入对迭代轨迹的影响与时间离散误差可以分开。</strong> 在 2810 Hz 四分区，令初值为 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="false" form="prefix">(</mo><mn>1</mn><mo>+</mo><mi>ϵ</mi><mo stretchy="false" form="postfix">)</mo><msup><mi>q</mi><mrow><mo stretchy="false" form="prefix">(</mo><mn>0</mn><mo stretchy="false" form="postfix">)</mo></mrow></msup></mrow><annotation encoding="application/x-tex">(1+\epsilon)q^{(0)}</annotation></semantics></math>，取零以及 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>±</mi><msup><mn>10</mn><mi>k</mi></msup></mrow><annotation encoding="application/x-tex">\pm 10^k</annotation></semantics></math>，<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>k</mi><mo>=</mo><mi>−</mi><mn>15</mn><mo>,</mo><mi>−</mi><mn>13</mn><mo>,</mo><mi>…</mi><mo>,</mo><mi>−</mi><mn>3</mn></mrow><annotation encoding="application/x-tex">k=-15,-13,\ldots,-3</annotation></semantics></math>。Anderson 在 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>ϵ</mi><mo>=</mo><msup><mn>10</mn><mrow><mi>−</mi><mn>11</mn></mrow></msup></mrow><annotation encoding="application/x-tex">\epsilon=10^{-11}</annotation></semantics></math> 时达到预算上限，混合系数降到 0.5 后另有三个扰动失败。Newton 在这 15 个初值均能收敛。病态的历史最小二乘、接触状态切换和浮点舍入都可能改变迭代路径，具体失败点依赖数值环境。这组对照没有单独判定是哪一种因素。</p>
+<p>再只改变采样数。Newton 在 64、128、256、512 和 1024 相位得到 7.12754734、7.12290827、7.12240517、7.12242127 和 7.12236219 µm。收敛到离散方程的根以后，64 和 1024 相位的幅值仍差约 5.19 nm。原先的重试会把相位数翻倍，这样同一条曲线混入了不同的离散误差。</p>
+<pre class="bash"><code>python -m papers.2020_blade_root_joint.fem
+python -m unittest tests.test_petrov_contacts -v</code></pre>
+<p>要逐个独立测两种迭代，先按<a href="#disk-mesh">网格准备说明</a>获取输入，然后运行以下片段。失败点应与计算环境一并保留。</p>
+<pre class="python"><code>from importlib import import_module
+from nhp.forces.jenkins import Law
+
+case = import_module(&quot;papers.2020_blade_root_joint.fem&quot;)
+law = Law(0.22, 0.10, 3, 0.30, 64)
+for hz in [2750, 2760, 2770, 2780, 2790, 2795, 2800, 2805, 2810, 2820, 2830, 2840, 2860]:
+    terms, area = case.distributed.maps(hz, 1)
+    for labels in case.groups():
+        reduced, weights = case.aggregate(terms, area, labels)
+        for newton in (False, True):
+            try:
+                row, *_ = case.distributed.solve(reduced, weights, law, newton=newton)
+                print(hz, len(weights), newton, row[&quot;axial_um&quot;], row[&quot;jump_error_um&quot;])
+            except (RuntimeError, ArithmeticError) as error:
+                print(hz, len(weights), newton, error)</code></pre>
 </section>
 <section id="shroud-peaks"><a class="file" href="../docs/shroud_peaks.md">Markdown 源文 ↗</a><h1>双切向叶冠的受迫峰、预载谷底和全阶灵敏度</h1>
 <p><a href="#lab19">实验 19</a> · <a href="../papers/2006_direct_resonance/README.md">Petrov 2006 类比</a> · <a href="../papers/2006_direct_resonance/distributed.py">计算代码</a> · <a href="../tests/test_shroud_peaks.py">测试</a></p>
