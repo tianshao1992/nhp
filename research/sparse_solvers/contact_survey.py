@@ -1,0 +1,149 @@
+"""从加载起点搜索刚度折返 / Survey a connected branch before choosing validation targets."""
+
+import argparse
+from dataclasses import replace
+
+import numpy as np
+
+from nhp.analysis.contact_cycle import _inspect
+from nhp.fem import ContactHarmonics
+from nhp.tools.Results import write_csv
+from research.sparse_solvers.contact_branch import CASES, branch, correct, crossing
+from research.sparse_solvers.contact_harmonics import chain
+from research.sparse_solvers.run import record
+
+
+def start(solver, case, k):
+    """Load from the linear solution. Never prescribe a turn, number of impacts or return point."""
+    base = CASES[31]
+    if case.order < base.order or not 0 < k < np.inf:
+        raise ValueError("Require positive stiffness and a starting order of at least 31")
+    d = None
+    for kn in [*(v for v in base.ramp if v < k), k]:
+        d = correct(solver, case.law(kn), base.order, d, omega=case.omega).displacement
+    seed = np.pad(d, ((0, case.order - base.order), (0, 0)))
+    return correct(solver, case.law(k), case.order, seed, omega=case.omega).displacement
+
+
+def intersections(solver, case, points, target):
+    """One local correction per bracket. Keep rejected duplicates visible.
+
+    搜索范围是已跟踪的弧段。起点单列，后续半开区间只计入终点。
+    """
+    if not points or not 0 < target < np.inf:
+        raise ValueError("Need a nonempty trace and a positive finite target")
+    roots = []
+    if points[0].k == target:
+        roots.append(correct(solver, case.law(target), case.order, points[0].d, omega=case.omega))
+    for left, right in zip(points, points[1:]):
+        out = crossing(solver, case, target, (left.k, left.d), (right.k, right.d))
+        if out is None:
+            continue
+        chord = right.d - left.d
+        length2 = np.vdot(chord, chord).real
+        along = np.vdot(chord, out.displacement - left.d).real
+        if not length2 > 0 or not -1e-6 <= along / length2 <= 1 + 1e-6:
+            raise ArithmeticError("Corrected root is outside the projected chord")
+        if any(np.max(abs(out.displacement - other.displacement)) <= 1e-7 for other in roots):
+            raise ArithmeticError("Distinct brackets led to unresolved or repeated roots")
+        roots.append(out)
+    if not all(out.field_residual <= 1e-8 for out in roots):
+        raise ArithmeticError("Fixed-stiffness field check failed")
+    return roots
+
+
+def scan(solver, case, bounds, limit=400):
+    """An arclength trace includes the first point beyond a stiffness bound."""
+    lo, _ = bounds
+    d = start(solver, case, lo)
+    yield from branch(solver, case, lo, d, bounds=bounds, limit=limit)
+
+
+def follow_maximum(solver, case, points, orders, *, offset=5e-4, step=5e-5, limit=50):
+    """Rebalance below the first maximum and locate the nearby turn at each order.
+
+    取首个极大值前的锚点。每阶都重解锚点并跟踪到切线变号。
+    Loss of an anchor or a sign change is a failed experiment, not proof of no turn.
+    """
+    peak = next((i for i, p in enumerate(points) if p.turn), None)
+    if peak is None or points[peak].turn != "max" or not 0 < offset < 1:
+        raise ValueError("Need a first maximum and a relative offset in (0, 1)")
+    base = points[peak]
+    k = base.k * (1 - offset)
+    if k <= points[0].k:
+        raise ValueError("Anchor falls outside the traced interval")
+    (out,) = intersections(solver, case, points[: peak + 1], k)
+    d = out.displacement
+    yield case.order, base
+    for h in orders:
+        if h <= len(d) - 1:
+            raise ValueError("Orders must be strictly increasing")
+        fine = replace(case, order=h)
+        seed = np.pad(d, ((0, h + 1 - len(d)), (0, 0)))
+        d = correct(solver, case.law(k), h, seed, omega=case.omega).displacement
+        bounds = k, base.k * (1 + 2 * offset)
+        for pt in branch(solver, fine, k, d, bounds=bounds, limit=limit, step=step):
+            if pt.turn == "max":
+                yield h, pt
+                break
+        else:
+            raise ArithmeticError(f"No maximum bracketed near the anchor at H{h}")
+
+
+def describe(case, pt):
+    cycle, events = _inspect(case.law(pt.k), pt.d)
+    return dict(
+        order=len(pt.d) - 1,
+        k=pt.k,
+        slope=pt.slope,
+        residual=pt.residual,
+        turn=pt.turn,
+        modes=" ".join(m for m, _ in events),
+        slip=cycle.sliding_fraction,
+        loss=cycle.loss,
+    )
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--omega", type=float, default=1.4)
+    parser.add_argument("--preload", type=float, default=0.15)
+    parser.add_argument("--bounds", nargs=2, type=float, default=[316.23, 950.0])
+    parser.add_argument("--step", type=float, default=3e-4)
+    parser.add_argument("--limit", type=int, default=400)
+    parser.add_argument("--orders", nargs="+", type=int, default=[95])
+    parser.add_argument("--targets", nargs="*", type=float, default=[])
+    args = parser.parse_args()
+    lo, hi = args.bounds
+    if not 0 < lo < hi < np.inf or any(not lo <= k <= hi for k in args.targets):
+        parser.error("Choose a positive stiffness window containing the targets")
+    case = replace(
+        CASES[31], omega=args.omega, preload=args.preload, step=args.step, order=args.orders[0]
+    )
+    solver = ContactHarmonics(*chain(4))
+    with record("survey", vars(args)) as folder:
+        points, rows, roots, turns = [], [], [], []
+        for pt in scan(solver, case, args.bounds, args.limit):
+            points.append(pt)
+            rows.append(describe(case, pt))
+            write_csv(folder / "arc.csv", rows)
+        for k in args.targets:
+            found = intersections(solver, case, points, k)
+            print(k, len(found), "distinct fixed-order candidates")
+            roots.append(
+                dict(
+                    k=k,
+                    count=len(found),
+                    largest_field=max((x.field_residual for x in found), default=None),
+                )
+            )
+            write_csv(folder / "counts.csv", roots)
+        if len(args.orders) > 1:
+            for _, pt in follow_maximum(solver, case, points, args.orders[1:]):
+                turns.append(describe(case, pt))
+                print(turns[-1])
+                write_csv(folder / "turns.csv", turns)
+
+
+if __name__ == "__main__":
+    main()

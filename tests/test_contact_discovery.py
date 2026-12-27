@@ -12,9 +12,10 @@ import numpy as np
 
 from nhp.analysis import ContactStep
 from nhp.fem import ContactHarmonics
-from research.sparse_solvers.contact_branch import CASES, branch, crossing
+from research.sparse_solvers.contact_branch import CASES, Point, branch, crossing
 from research.sparse_solvers.contact_discovery import _coverage, discover, find_pair
 from research.sparse_solvers.contact_harmonics import chain
+from research.sparse_solvers.contact_survey import follow_maximum, intersections, scan
 
 
 class ContactDiscoveryTests(unittest.TestCase):
@@ -46,16 +47,40 @@ class ContactDiscoveryTests(unittest.TestCase):
         self.assertAlmostEqual(turn.k, 562.71305837, delta=2e-6)
         self.assertLess(abs(turn.slope), 1e-7)
         self.assertLess(turn.residual, 1e-11)
-        roots = []
-        for a, b in zip(points, points[1:]):
-            out = crossing(solver, case, target, (a.k, a.d), (b.k, b.d))
-            if out is not None:
-                self.assertLess(out.field_residual, 1e-8)
-                roots.append(out.displacement)
+        self.assertEqual(intersections(solver, case, points, 562.75), [])
+        roots = intersections(solver, case, points, target)
         self.assertEqual(len(roots), 2)
-        self.assertGreater(np.max(abs(roots[0] - roots[1])), 1e-6)
+        self.assertGreater(np.max(abs(roots[0].displacement - roots[1].displacement)), 1e-6)
+        self.assertTrue(all(root.field_residual < 1e-8 for root in roots))
+        track = list(follow_maximum(solver, case, points, [127], offset=1.5e-4, step=2.5e-5))
+        self.assertEqual([h for h, _ in track], [95, 127])
+        self.assertAlmostEqual(track[1][1].k, 562.664336, delta=2e-5)
         with self.assertRaisesRegex(ArithmeticError, "budget"):
             list(branch(solver, case, 562.6, d, bounds=(562.6, 563), limit=1))
+
+    def test_no_prescribed_crossing_count_or_fold(self):
+        case = replace(CASES[31], omega=1.405, preload=0.145, step=3e-4)
+        solver = ContactHarmonics(*chain(4))
+        points = list(scan(solver, case, [10.0, 10.1], limit=5))
+        self.assertFalse(any(p.turn for p in points))
+        for k in (10.0, 10.05):
+            self.assertEqual(len(intersections(solver, case, points, k)), 1)
+        with self.assertRaisesRegex(ValueError, "first maximum"):
+            list(follow_maximum(solver, case, points, [63]))
+
+    def test_multiple_crossings_and_repeated_roots(self):
+        def pt(k, x):
+            return Point(k, np.full((2, 2), x), 0, 0)
+
+        points = [pt(1, 0), pt(3, 2), pt(1, 4), pt(3, 6)]
+        with patch("research.sparse_solvers.contact_branch.correct") as solve:
+            solve.side_effect = lambda _, law, h, seed, **kw: SimpleNamespace(
+                displacement=seed, field_residual=0
+            )
+            roots = intersections(None, CASES[31], points, 2)
+            self.assertEqual([r.displacement[0, 0] for r in roots], [1, 3, 5])
+            with self.assertRaisesRegex(ArithmeticError, "repeated"):
+                intersections(None, CASES[31], points[:2] + points[:1], 2)
 
     def test_intersection_at_shared_endpoint_counted_only_once(self):
         case = CASES[31]

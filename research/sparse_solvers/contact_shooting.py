@@ -1,4 +1,4 @@
-"""Independent event shooting for the four-node chain. 限开离、粘着、单向滑移循环。"""
+"""Event shooting on a four-node chain with an open interval each period."""
 
 import argparse
 from math import tau
@@ -9,7 +9,7 @@ from scipy.optimize import brentq, root
 
 from nhp.forces.analytic.friction import prepare
 from nhp.tools.Results import write_csv
-from research.sparse_solvers.contact_branch import CASES, OMEGA, trace
+from research.sparse_solvers.contact_branch import CASES, trace
 from research.sparse_solvers.contact_harmonics import chain
 from research.sparse_solvers.run import record
 
@@ -22,15 +22,12 @@ def _seed(law, omega, x, d):
     p = prepare(law, np.stack((d.real, -d.imag), axis=1), None)
     panels = [(a, b, mode) for a, b, mode, *_ in p.panels(0)]
     gaps = [(b - a, i) for i, (a, b, mode) in enumerate(panels) if mode == "open"]
-    if not gaps or len(panels) != 3 * len(gaps):
-        raise ValueError("Expected separated contacts with one stick and one slip each")
+    if not gaps or len(panels) == 1:
+        raise ValueError("Need at least one recontact and an open interval")
     _, cut = max(gaps)
     start = sum(panels[cut][:2]) / 2
     panels = panels[cut + 1 :] + panels[: cut + 1]
     modes = ["open"] + [mode for _, _, mode in panels]
-    for i in range(1, len(modes), 3):
-        if modes[i] != "elastic" or modes[i + 1] not in SIGNS or modes[i + 2] != "open":
-            raise ValueError("Unsupported sequence of contact events")
     phases = [start + (a - start) % tau for a, _, _ in panels]
     h = np.arange(len(x))
     phase = np.exp(1j * np.outer([start, *phases], h))
@@ -42,6 +39,11 @@ class _Cycle:
     """State z = (x, v, cos θ, sin θ, 1, T). T is only needed during stick."""
 
     def __init__(self, law, omega, start, modes):
+        if not 0 < omega < np.inf or not 0 < law.ky < np.inf:
+            raise ValueError("Expected positive finite frequency and normal stiffness")
+        if len(modes) < 3 or modes[0] != "open" or modes[-1] != "open":
+            raise ValueError("Choose a section inside an open interval")
+        self.omega = omega
         fe, ports, loads = chain(4)
         vt, vn = ports.toarray().T
         # Unit mass. 正预载静力已在基准平衡中扣除。
@@ -69,10 +71,27 @@ class _Cycle:
         a[8:16] -= np.outer(vt, shear)
         a[-1, 8:16] = law.kx * vt
         self.matrices["elastic"] = a / omega
-        self.guards = [
-            SIGNS[after] * shear - law.mu * normal if mode == "elastic" else normal
-            for mode, after in zip(modes, modes[1:])
-        ]
+        self.guards = []
+        for mode, after in zip(modes, modes[1:]):
+            if mode == "open" and (after in SIGNS or after == "elastic"):
+                guard = normal
+            elif mode == "elastic" and after in SIGNS:
+                guard = SIGNS[after] * shear - law.mu * normal
+            elif mode in SIGNS and after == "elastic":
+                # 滑移释放时切向试算速率追上摩擦界的变化率。
+                guard = SIGNS[mode] * self.rate - law.mu * (normal @ self.matrices[mode])
+            elif mode in SIGNS and after == "open":
+                guard = normal
+            else:
+                raise ValueError(f"Unsupported or simultaneous transition {mode} -> {after}")
+            self.guards.append(guard)
+
+    def lift(self, i, state, left):
+        """重接从零切力开始，滑移后重新粘着继承上一个摩擦界的切力。"""
+        z = np.r_[state, np.cos(left), np.sin(left), 1.0, 0.0]
+        if self.modes[i] == "elastic" and self.modes[i - 1] in SIGNS:
+            z[-1] = SIGNS[self.modes[i - 1]] * self.mu * (self.normal @ z)
+        return z
 
     def segment(self, i, state, left, right, samples=0, report=None):
         """Exact endpoint. Include the two absolute phase derivatives and shear reset."""
@@ -81,15 +100,25 @@ class _Cycle:
             raise ArithmeticError("Shooting step left the phase window")
         mode = self.modes[i]
         a = self.matrices[mode]
-        z = np.r_[state, np.cos(left), np.sin(left), 1.0, 0.0]
+        z = self.lift(i, state, left)
         transfer = expm(a * width)
+        dx = transfer[:, :SIZE]
+        if mode == "elastic" and self.modes[i - 1] in SIGNS:
+            # T₀ = σ μ N(x₀), hence dT₀/dx₀ contributes a rank-one update.
+            dx = dx + np.outer(
+                transfer[:, -1], SIGNS[self.modes[i - 1]] * self.mu * self.normal[:SIZE]
+            )
         end = transfer @ z
         dr = a @ end
         dl = transfer[:, 16:18] @ np.array([-np.sin(left), np.cos(left)]) - dr
         if samples:
             if width <= 0:
                 raise ArithmeticError("Events are not in increasing order")
-            if mode == "elastic" and self.mu * (self.normal @ a @ z) <= abs(self.rate @ z):
+            if (
+                mode == "elastic"
+                and self.modes[i - 1] == "open"
+                and self.mu * (self.normal @ a @ z) <= abs(self.rate @ z)
+            ):
                 raise ArithmeticError("Stick inadmissible at recontact")
             if mode == "open":
                 if i == 0 and not self.normal @ z < 0:
@@ -104,7 +133,7 @@ class _Cycle:
                 sign = -1 if mode in SIGNS else 1
                 if sign * (self.guards[i] @ dr) <= 1e-8:
                     raise ArithmeticError("Grazing or reversed crossing")
-        return end, transfer[:, :SIZE], dl, dr
+        return end, dx, dl, dr
 
     def match(self, u):
         """First block = E − x₀. G contains the interior matches and event equations."""
@@ -216,8 +245,8 @@ def diagnose(case, x, d, k, *, samples=512, difference=False):
     """HB supplies an event sequence and an initial guess, not the return map."""
     if samples < 32 or not 0 < k < np.inf:
         raise ValueError("Use positive finite stiffness and at least 32 samples per segment")
-    start, modes, seed = _seed(case.law(case.target), OMEGA, x, d)
-    cycle = _Cycle(case.law(k), OMEGA, start, modes)
+    start, modes, seed = _seed(case.law(case.target), case.omega, x, d)
+    cycle = _Cycle(case.law(k), case.omega, start, modes)
     return _audit(case, cycle, seed, samples=samples, difference=difference, correct=True)
 
 
@@ -285,7 +314,7 @@ def _audit(case, cycle, seed, *, samples, difference=False, correct=False):
             slip=sum(w for w, m in zip(widths, modes) if m in SIGNS) / tau,
             radius=rho,
             plus_one_distance=min(abs(np.linalg.eigvals(phi) - 1)),
-            growth=np.log(rho) * OMEGA / tau,
+            growth=np.log(rho) * cycle.omega / tau,
             passed=True,
         )
     except (ArithmeticError, np.linalg.LinAlgError) as exc:

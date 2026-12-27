@@ -28,7 +28,7 @@ def spectrum(cycle, u, ports, order):
     for i, mode in enumerate(cycle.modes):
         left, right = edges[i : i + 2]
         x = u[SIZE * i : SIZE * (i + 1)]
-        z = np.r_[x, np.cos(left), np.sin(left), 1.0, 0.0]
+        z = cycle.lift(i, x, left)
         # Per-interval Gauss integration resolves even a very brief sliding panel.
         half = (right - left) / 2
         xi, weights = roots_legendre(24 + int(1.6 * order * half))

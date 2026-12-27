@@ -7,93 +7,43 @@ import numpy as np
 from scipy.integrate import solve_ivp
 
 from nhp.analysis import AdaptiveContact
-from research.sparse_solvers.contact_branch import CASES, OMEGA, trace
+from nhp.fem import ContactHarmonics
+from research.sparse_solvers.contact_branch import CASES, OMEGA, correct, trace
 from research.sparse_solvers.contact_duration import crossings, follow, grazing
 from research.sparse_solvers.contact_harmonics import chain
 from research.sparse_solvers.contact_refinement import _audit, spectrum
+from research.sparse_solvers.contact_replay import _hidden_entry, integrate, replay
 from research.sparse_solvers.contact_shooting import SIZE, _Cycle, _seed, diagnose
 
 
-def integrate(initial, start, k, *, samples=None):
-    """Independent DOP853 integration. Detect the next event without a prescribed phase."""
-    fe, ports, loads = chain(4)
-    vt, vn = ports.toarray().T
-    K, C, L = fe.K.toarray(), fe.C.toarray(), loads.toarray()
-    end, left, state = start + tau, start, initial
-    mode, offset = "open", 0.0
-    edges, modes = [], []
-    sign = {"positive": 1, "negative": -1}
-
-    def normal(s):
-        return 0.15 + k * (vn @ s[:8])
-
-    def shear(s):
-        if mode == "open":
-            return 0.0
-        if mode == "elastic":
-            return 2 * (vt @ s[:8]) + offset
-        return sign[mode] * 0.3 * normal(s)
-
-    def rhs(t, s):
-        b = L @ np.array([np.cos(t), np.sin(t)]) - C @ s[8:] - K @ s[:8]
-        b -= vt * shear(s) + vn * ((normal(s) if mode != "open" else 0) - 0.15)
-        return np.concatenate((s[8:], b)) / OMEGA
-
-    def switch(t, s):
-        if mode == "elastic":
-            # 入粘着时两个边界重合。The incoming zero is not a slip onset.
-            return 1e-16 if t == left else 0.3 * normal(s) - abs(shear(s))
-        return normal(s)
-
-    def release(t, s):
-        return sign[mode] * 2 * (vt @ s[8:]) - 0.3 * k * (vn @ s[8:])
-
-    switch.terminal = release.terminal = True
-    release.direction = -1
-    for _ in range(40):
-        modes.append(mode)
-        switch.direction = 1 if mode == "open" else -1
-        events = [switch, release] if mode in sign else [switch]
-        sol = solve_ivp(
-            rhs,
-            (left, end),
-            state,
-            events=events,
-            method="DOP853",
-            dense_output=samples is not None,
-            atol=3e-15,
-            rtol=3e-13,
-            max_step=0.0125 if mode == "open" else 0.002,
-        )
-        if not sol.success or sol.t[-1] <= left:
-            raise ArithmeticError("Time integration did not advance")
-        if samples is not None:
-            phases, values = samples
-            mask = (phases >= left) & (phases < sol.t[-1])
-            if mask.any():
-                values[mask] = (ports.T @ sol.sol(phases[mask])[:8]).T
-        left, state = sol.t[-1], sol.y[:, -1]
-        if sol.status == 0:
-            return state, modes, edges
-        edges.append(left)
-        if mode == "open":
-            speed = 2 * (vt @ state[8:])
-            offset = -2 * (vt @ state[:8])
-            if abs(speed) < 0.3 * k * (vn @ state[8:]):
-                mode = "elastic"
-            else:
-                mode = "positive" if speed > 0 else "negative"
-        elif mode == "elastic":
-            mode = "positive" if shear(state) > 0 else "negative"
-        elif len(sol.t_events[1]):
-            offset = shear(state) - 2 * (vt @ state[:8])
-            mode = "elastic"
-        else:
-            mode = "open"
-    raise ArithmeticError("Unexpected number of events")
-
-
 class ShootingTests(unittest.TestCase):
+    def test_one_step_can_hide_both_normal_crossings(self):
+        # N = ε² − (t−1/2)². Endpoints are negative for every test.
+        def maximum(t, s):
+            return s[1]
+
+        def entry(t, s):
+            return s[0]
+
+        for gap in (-1e-6, 0, 1e-6):
+            sol = solve_ivp(
+                lambda t, s: [s[1], -2],
+                (0, 1),
+                [gap - 0.25, 1],
+                method="DOP853",
+                first_step=1,
+                events=[entry, maximum],
+                dense_output=True,
+            )
+            self.assertEqual(len(sol.t_events[0]), 0)
+            if gap == 0:
+                with self.assertRaisesRegex(ArithmeticError, "grazing"):
+                    _hidden_entry(sol, lambda s: s[0])
+            elif gap > 0:
+                self.assertAlmostEqual(_hidden_entry(sol, lambda s: s[0]), 0.499, places=10)
+            else:
+                self.assertIsNone(_hidden_entry(sol, lambda s: s[0]))
+
     @classmethod
     def setUpClass(cls):
         cls.case = CASES[31]
@@ -111,6 +61,26 @@ class ShootingTests(unittest.TestCase):
         r0, _ = cycle.match(seed - ds * direction)
         np.testing.assert_allclose((r1 - r0) / (2 * ds), jac @ direction, rtol=2e-6, atol=2e-7)
         self.assertEqual(cycle.n, SIZE * len(modes))
+
+    def test_release_into_stick_retains_the_shear_and_its_tangent(self):
+        modes = ["open", "positive", "elastic", "negative", "open"]
+        law = self.case.law(10)
+        cycle = _Cycle(law, 1.42, 0.0, modes)
+        state = np.arange(SIZE, dtype=float) * 0.0001
+        z = cycle.lift(2, state, 0.4)
+        self.assertGreater(z[-1], 0)
+        self.assertAlmostEqual(z[-1], law.mu * (cycle.normal @ z))
+        self.assertAlmostEqual(
+            cycle.guards[1] @ z,
+            cycle.rate @ z - law.mu * (cycle.normal @ cycle.matrices["positive"] @ z),
+        )
+        _, tangent, _, _ = cycle.segment(2, state, 0.4, 0.5)
+        delta = np.cos(np.arange(SIZE))
+        plus = cycle.segment(2, state + 1e-7 * delta, 0.4, 0.5)[0]
+        minus = cycle.segment(2, state - 1e-7 * delta, 0.4, 0.5)[0]
+        np.testing.assert_allclose((plus - minus) / 2e-7, tangent @ delta, atol=1e-9)
+        with self.assertRaisesRegex(ValueError, "simultaneous"):
+            _Cycle(law, 1.42, 0.0, ["open", "elastic", "open"])
 
     def test_two_orbits_at_nearby_stiffness_against_perturbed_flows(self):
         for impacts, out in zip((5, 4), self.roots, strict=True):
@@ -166,6 +136,16 @@ class ShootingTests(unittest.TestCase):
             self.assertTrue(row["passed"], row)
             self.assertEqual(row["impacts"], 5)
             self.assertLess(row["fd_fine"], row["fd_coarse"])
+            if row["stick"] == 0:
+                # Seed directly from the time-domain spectrum to isolate the cut and the
+                # recontact rule. This test does not exercise branch discovery.
+                solver = ContactHarmonics(*chain(4))
+                out = correct(solver, self.case.law(562.6), 95, seed)
+                ref = replay(self.case, 562.6, out)
+                self.assertAlmostEqual(row["radius"], ref.radius, delta=1e-7)
+                self.assertLess(ref.phase, 1e-9)
+                self.assertLess(ref.closure, 1e-9)
+                np.testing.assert_allclose(ref.displacement, seed, rtol=0, atol=1e-10)
         self.assertGreater(a["stick"], 0)
         self.assertEqual(b["stick"], 0)
         self.assertGreater(a["radius"], 1)
