@@ -34,6 +34,18 @@ python -m docs.build_pages
 
 </details>
 
+## 2026-12-27 · 摩擦分离的逐段选阶与高阶事件定位
+
+**影响** [选阶方法](docs/harmonic.md)新增可选的 `nhp.analysis.AdaptiveContact`。单个二维事件摩擦端口升阶后，核对相对于激励的切换相位、每段时长、整体和分方向振动系数、峰力和功。默认连续两次达标才停止。若预算耗尽仍返回末阶平衡解及未通过的原因。原 `AdaptiveHB` 接口不变。双精度 H64 及以上先用曲率界尝试划分异号区间，不确定时回退到驻点法。两种微分后端仍用连续事件投影。[分支核验](research/sparse_solvers/README.md)增加 `contact_refinement`，将跨阶自洽与分别对照两条时域轨道的事件核验分列，拒绝归属不明的结果。
+
+**复核** 已运行 `python -m unittest tests.test_event_brackets tests.test_adaptive_contact tests.test_contact_shooting`、Ruff、选阶文档算例及离线构建。用独立 DOP853 时程和 FFT 检查射击初值的 Fourier 归一化与相位。对两档法向刚度逐支运行 `python -m research.sparse_solvers.contact_refinement --targets 562.645 562.6` 和扩展阶次表，另在同一输入上复核新旧定位路径的事件、力和切线。双支研究的首阶由时域解初始化，预期模式已知。另对比了从三阶线性响应启动的解析微分和自动微分，单阶校正失败时不自动更换初值。有限阶一致性不能排除共同漏检，也不能证明找到所有周期解。原双机基准保持独立。
+
+- [6a0eac8](https://github.com/tianshao1992/nhp/commit/6a0eac81f13d4b3f74bbdccfe2fc0112a608b31e) Test both derivative backends on a separating, sliding orbit seeded at order three
+- [2271c3e](https://github.com/tianshao1992/nhp/commit/2271c3e6fc449b9960651222d4774e56937a443f) Explain event-aware order selection and the two-branch reproducibility checks
+- [7836126](https://github.com/tianshao1992/nhp/commit/7836126f602b9e73a97f6deb17b9446f3491417d) Bracket high-order events with curvature bounds and reject ambiguous branch matches
+- [de587a1](https://github.com/tianshao1992/nhp/commit/de587a1f18baef42b15d844a4fd402ea14c10083) Cross-check each refined slip interval against both shooting branches
+- [45c9e26](https://github.com/tianshao1992/nhp/commit/45c9e26ba7f5e4aa5bd81169a6318fe10abe4329) Require interval, phase and response consistency when refining contact harmonics
+
 ## 2026-12-27 · 接触端口折返、多重射击与掠碰核验
 
 **影响** [接触研究命令](research/sparse_solvers/README.md)新增 `contact_branch`、`contact_shooting` 和 `contact_duration`。在四节点二维链上复用原弧长校正器追踪法向刚度。分别在目标刚度和更高谐波阶次重解，再以事件相位和中间状态作多重射击。计算强迫周期返回映射时一并消去事件时刻与内部状态。检查开离段内部法向力的局部极大值，并用第五次接触时长区分同一刚度的周期解。拒绝负粘着时长后可另试重接即滑移。这些是局部研究方法，未改变通用求解器或原双机基线。修正离线公式的下标渲染。工业命令测试临时屏蔽外部 `NHP_RUN_PARENT`，退出后恢复，防止测试清单写进实际试验目录。
