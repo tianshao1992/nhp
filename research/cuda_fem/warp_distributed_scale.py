@@ -71,28 +71,27 @@ def certify(cpu, q, expected, orbit):
     )
 
 
-def benchmark(points, device, repeat):
+def benchmark(points, device, repeat, *, compare=False):
     import warp as wp
 
-    from nhp.harmonic.warp_distributed import WarpJenkinsBalance
+    from .warp_modes import _decisions, _models
 
     if repeat < 1:
         raise ValueError("Require a positive repeat count")
     cpu, q, initial = problem(points)
     expected = cpu.orbit(q)
-    gpu = WarpJenkinsBalance(cpu.g, cpu.free, cpu.area, cpu.law, grid=cpu.grid, device=device)
-    models = {"cpu": cpu, "warp": gpu}
+    models = _models(cpu, device, compare, scale=True)
     trials = []
     for i in range(repeat + 1):
         order = list(models) if i % 2 == 0 else list(reversed(models))
         row = dict(order=order, warmup=i == 0)
         for key in order:
             seed = initial.copy()
-            if key == "warp":
+            if not key.startswith("cpu"):
                 wp.synchronize_device(device)
             start = perf_counter()
             orbit = models[key].newton(initial=seed)
-            if key == "warp":
+            if not key.startswith("cpu"):
                 wp.synchronize_device(device)
             elapsed = (perf_counter() - start) * 1000
             row[key] = dict(ms=elapsed, **certify(cpu, q, expected, orbit))
@@ -106,6 +105,7 @@ def benchmark(points, device, repeat):
         initial="constructed solution + uniform [-0.003,0.003] um in real Fourier coefficients",
         trials=trials,
         median_ms={key: median(t[key]["ms"] for t in trials[1:]) for key in models},
+        **_decisions(models),
     )
 
 
@@ -113,13 +113,16 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--device", default="cpu")
     parser.add_argument("--repeat", type=int, default=3)
+    parser.add_argument(
+        "--compare", action="store_true", help="Compare optional acceleration paths"
+    )
     args = parser.parse_args()
     if args.repeat < 1:
         parser.error("Require a positive repeat count")
     results = []
     for points in (16, 128, 512):
         print("Synthetic dual-tangent patches", points, flush=True)
-        results.append(benchmark(points, args.device, args.repeat))
+        results.append(benchmark(points, args.device, args.repeat, compare=args.compare))
     print(json.dumps(dict(device=args.device, repeat=args.repeat, cases=results), allow_nan=False))
 
 

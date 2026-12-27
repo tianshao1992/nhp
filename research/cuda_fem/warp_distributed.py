@@ -19,6 +19,8 @@ from nhp.harmonic.distributed import JenkinsBalance, PhaseGrid
 from nhp.harmonic.jenkins import pairs
 from papers.shroud import Case, field_adjoint, recover, sectors, surface
 
+from .warp_modes import _decisions, _models
+
 gradient = import_module("papers.2006_direct_resonance.distributed").gradient
 
 # Hz, harmonics, bins per axis (0 = nodes), grid axis, preload N, samples.
@@ -71,10 +73,8 @@ def _compare(a, b):
     return float(np.max(abs(a.displacement - b.displacement)))
 
 
-def benchmark(geometry, settings, device, repeat):
+def benchmark(geometry, settings, device, repeat, *, compare=False):
     import warp as wp
-
-    from nhp.harmonic.warp_distributed import WarpJenkinsBalance
 
     if repeat < 1:
         raise ValueError("Require a positive repeat count")
@@ -87,16 +87,16 @@ def benchmark(geometry, settings, device, repeat):
     g, free = face.project(responses)
     data = g, free, face.area, law
     cpu = JenkinsBalance(*data, grid=grid)
-    models = {"cpu": cpu, "warp": WarpJenkinsBalance(*data, grid=grid, device=device)}
+    models = _models(cpu, device, compare)
     trials = []
     for i in range(repeat + 1):
         row, cases = {}, {}
         for key in reversed(models) if i % 2 else models:
-            if key == "warp":
+            if not key.startswith("cpu"):
                 wp.synchronize_device(device)
             start = perf_counter()
             orbit = models[key].newton()
-            if key == "warp":
+            if not key.startswith("cpu"):
                 wp.synchronize_device(device)
             ms = (perf_counter() - start) * 1000
             case = cases[key] = Case(face, law, orbit, grid)
@@ -105,7 +105,7 @@ def benchmark(geometry, settings, device, repeat):
             start = perf_counter()
             lin = models[key].linearize(q)
             adj = lin.solve(rhs, transpose=True)
-            if key == "warp":
+            if not key.startswith("cpu"):
                 wp.synchronize_device(device)
             elapsed = (perf_counter() - start) * 1000
             row[key] = dict(
@@ -113,18 +113,24 @@ def benchmark(geometry, settings, device, repeat):
                 adjoint_ms=elapsed,
                 **_certify(frames, hz, case, cpu, adj),
             )
-        row["max_displacement_diff_um"] = _compare(cases["cpu"].orbit, cases["warp"].orbit)
+        row["max_displacement_diff_um"] = max(
+            _compare(cases["cpu"].orbit, cases[k].orbit) for k in cases if k != "cpu"
+        )
         for name, slope in row["cpu"]["slopes"].items():
-            np.testing.assert_allclose(row["warp"]["slopes"][name], slope, atol=1e-7, rtol=1e-7)
+            for k in cases:
+                np.testing.assert_allclose(row[k]["slopes"][name], slope, atol=1e-7, rtol=1e-7)
         if i:
             trials.append(row)
+        else:
+            warmup = row
 
     # Apply the full FE transpose to the last Warp orbit using the CPU tangent.
     target = cases["warp"]
     q = pairs(target.orbit.displacement.reshape(free.shape))
     slopes, history = field_adjoint(frames, hz, target, cpu.linearize(q), gradient(target))
-    for name, value in row["warp"]["slopes"].items():
-        np.testing.assert_allclose(value, slopes[name], atol=1e-7, rtol=1e-7)
+    for k in cases:
+        for name, value in row[k]["slopes"].items():
+            np.testing.assert_allclose(value, slopes[name], atol=1e-7, rtol=1e-7)
     return dict(
         hz=hz,
         harmonics=harmonics,
@@ -140,6 +146,7 @@ def benchmark(geometry, settings, device, repeat):
         },
         field_slopes={k: float(v) for k, v in slopes.items()},
         field_adjoint_error=float(history[-1]),
+        **(dict(warmup=warmup, **_decisions(models)) if compare else {}),
     )
 
 
@@ -147,6 +154,9 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--device", default="cpu")
     parser.add_argument("--repeat", type=int, default=3)
+    parser.add_argument(
+        "--compare", action="store_true", help="Compare optional acceleration paths"
+    )
     args = parser.parse_args()
     if args.repeat < 1:
         parser.error("Require a positive repeat count")
@@ -154,7 +164,9 @@ def main():
     results = []
     for settings in CASES:
         print("EO4", settings, flush=True)
-        results.append(benchmark(geometry, settings, args.device, args.repeat))
+        results.append(
+            benchmark(geometry, settings, args.device, args.repeat, compare=args.compare)
+        )
     print(json.dumps(dict(device=args.device, repeat=args.repeat, cases=results), allow_nan=False))
 
 

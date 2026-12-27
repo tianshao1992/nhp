@@ -13,6 +13,7 @@ from .analytic.fourier import basis, interval_matrix, sampled_basis, weights
 from .events import find_crossings, windows_from_cuts
 from .jenkins import _coefficients, _periodic, _stick
 from .jenkins import project as reference
+from .jenkins_windows import single_windows
 
 
 class TangentError(ArithmeticError):
@@ -137,6 +138,22 @@ def _full(trial, law, keep, tol, result, jac, bad, backend):
     idx = points[~stuck]
     if len(idx):
         e, r = history[idx, 1:], limit[idx]
+        resident = getattr(backend, "full_period", None)
+        if resident is not None:
+            dx = None if jac is None else _path_jac(grid[None])
+            rejected = np.zeros(len(idx), dtype=bool)
+            for batch in _batches(len(idx), law.samples, w):
+                sites = idx[batch]
+                projected = resident(e[batch], r[batch], transform[keep], dx, law.mu, tol[sites])
+                if projected is None:
+                    break  # Recompute the whole group with the original closure below.
+                force[sites, 1:], defect[sites], slipped[sites], blocks, switch = projected
+                if jac is not None:
+                    jac[sites, w:] = blocks
+                    rejected[batch] = switch
+            else:
+                bad[idx] |= rejected
+                return
         shear, defect[idx], slipped[idx] = _periodic(e, r, law.cycle, backend=backend)
         force[idx, 1:] = shear @ transform[keep].T
         if jac is not None:
@@ -226,7 +243,7 @@ def _arc(trial, law, keep, tol, left, right, derive, backend):
     return force, slip, jac, bad
 
 
-def _evaluate(q, law, derive, backend=None):
+def _evaluate(q, law, derive, backend=None, fast_windows=False):
     if backend is not None and law.method != "return":
         raise ValueError("Custom sweeps require the sampled return method")
     n, _, w = q.shape
@@ -242,8 +259,14 @@ def _evaluate(q, law, derive, backend=None):
     bad = np.zeros(n, bool)
     opened[mean < -radius - tol] = 1
     windows = []
-    for i in np.flatnonzero(abs(mean) <= radius + tol):
-        if w == 3:
+    possible = np.flatnonzero(abs(mean) <= radius + tol)
+    simple = {}
+    if fast_windows and w > 3 and len(possible) > 1:
+        simple = single_windows(trial[possible, 0], tol[possible])
+    for row, i in enumerate(possible):
+        if row in simple:
+            arcs = [simple[row]]
+        elif w == 3:
             bad[i] = abs(abs(mean[i]) - radius[i]) <= tol[i]
             if abs(mean[i]) < radius[i]:
                 center = np.arctan2(trial[i, 0, 2], trial[i, 0, 1])
@@ -280,21 +303,21 @@ def _evaluate(q, law, derive, backend=None):
     return result, jac, bad
 
 
-def project(q, law, *, backend=None):
+def project(q, law, *, backend=None, fast_windows=False):
     """Same output as jenkins.project, batching simultaneous recontact windows."""
     q = _coefficients(q, law)
     if backend is None and (q.shape[-1] == 3 or law.method != "return"):
         return reference(q, law)
-    return _evaluate(q, law, False, backend)[0]
+    return _evaluate(q, law, False, backend, fast_windows)[0]
 
 
-def project_and_tangent(q, law, *, fallback=None, backend=None):
+def project_and_tangent(q, law, *, fallback=None, backend=None, fast_windows=False):
     """Return (*project(q, law), blocks). Optional fallback is an absolute FD step (N)."""
     q = _coefficients(q, law)
     if fallback is not None and (not np.isfinite(fallback) or fallback <= 0):
         raise ValueError("Expected a positive finite fallback step")
     analytic = law.method == "return"
-    result, jac, bad = _evaluate(q, law, analytic, backend)
+    result, jac, bad = _evaluate(q, law, analytic, backend, fast_windows)
     if not analytic:
         bad[:] = True
         jac = np.empty((len(q), 3 * q.shape[2], 3 * q.shape[2]))

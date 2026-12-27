@@ -24,6 +24,22 @@ def problem():
 
 
 class DistributedBalanceTests(unittest.TestCase):
+    def test_scaled_tangent_and_adjoint_residuals(self):
+        data = problem()
+        q = pairs(data[1])
+        lin = JenkinsBalance(*data, grid=PhaseGrid(2, -0.19)).linearize(q)
+        b = np.random.default_rng(98).normal(size=q.shape)
+        for transpose in (False, True):
+            op = lin.jacobian.T if transpose else lin.jacobian
+            for scale in (1e-175, 1.0, 1e160):
+                x = lin.solve(b * scale, transpose=transpose)
+                residual = op @ (x.ravel() / scale) - b.ravel()
+                self.assertLess(np.linalg.norm(residual), 2e-10 * np.linalg.norm(b))
+        np.testing.assert_array_equal(lin.solve(0 * b), 0)
+        for bad in (np.nan, np.inf, 1e-320):
+            with self.assertRaises(ValueError):
+                lin.solve(np.full_like(b, bad))
+
     def test_fixed_grid_reuses_the_original_equations(self):
         data = problem()
         eq = JenkinsBalance(*data)

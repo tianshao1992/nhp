@@ -3,6 +3,7 @@
 from dataclasses import dataclass
 
 import numpy as np
+from scipy.linalg import norm
 from scipy.sparse.linalg import LinearOperator, gmres
 
 from ..forces.jenkins import ClosureError
@@ -74,15 +75,27 @@ class Linearization:
 
     def solve(self, rhs, *, transpose=False, rtol=1e-10):
         """解 J v = rhs 或 Jᵀ v = rhs。No branch switching or regularization."""
-        if np.shape(rhs) != self.residual.shape or np.iscomplexobj(rhs) or not 0 < rtol < 1:
-            raise ValueError("Use real right-hand side shaped like q and 0 < rtol < 1")
+        if (
+            np.shape(rhs) != self.residual.shape
+            or np.iscomplexobj(rhs)
+            or not np.isfinite(rhs).all()
+            or not 0 < rtol < 1
+        ):
+            raise ValueError("Use finite real right-hand side shaped like q and 0 < rtol < 1")
         op = self.jacobian.T if transpose else self.jacobian
-        b = np.ravel(rhs)
-        x, status = gmres(op, b, rtol=rtol, restart=32, maxiter=6)
+        # BLAS nrm2 on a flat vector avoids overflow/underflow in b @ b.
+        b = np.asarray(rhs, dtype=float).ravel()
+        scale = norm(b)
+        if scale == 0:
+            return np.zeros_like(self.residual)
+        if not np.isfinite(scale) or scale < np.finfo(float).tiny:
+            raise ValueError("Rescale the right-hand side")
+        x, status = gmres(op, b / scale, rtol=rtol, restart=32, maxiter=6)
+        x = x * scale
         if (
             status
             or not np.isfinite(x).all()
-            or np.linalg.norm(op @ x - b) > 2 * rtol * np.linalg.norm(b)
+            or not norm(op @ x - b, check_finite=False) / scale <= 2 * rtol
         ):
             raise ArithmeticError("Unresolved Jenkins tangent solve")
         return x.reshape(self.residual.shape)
@@ -97,7 +110,10 @@ class JenkinsBalance:
 
     _backend = None
 
-    def __init__(self, g, free, area, law, *, grid=PhaseGrid()):
+    def __init__(self, g, free, area, law, *, grid=PhaseGrid(), fast_windows=False):
+        if not isinstance(fast_windows, bool):
+            raise ValueError("Use a boolean fast_windows option")
+        self.fast_windows = fast_windows
         self.g, self.free, self.area = _system(g, free, area)
         self.law, self.grid = law, grid
         self.shape = len(self.area), 3, 2 * len(self.free) - 1
@@ -111,7 +127,9 @@ class JenkinsBalance:
     def orbit(self, q, iterations=0):
         x = self.scaled(q)
         angle, _ = self.grid.phase(q, self.area)
-        f, opened, slipped, defect = project(rotate(x, angle), self.law, backend=self._backend)
+        f, opened, slipped, defect = project(
+            rotate(x, angle), self.law, backend=self._backend, fast_windows=self.fast_windows
+        )
         force = self.area[:, None, None] * rotate(f, -angle)
         return Orbit(phasors(q), phasors(force), opened, slipped, defect, iterations)
 
@@ -169,10 +187,14 @@ class JenkinsBalance:
         aligned = rotate(x, angle)
         if blocks is None:
             f, *_, blocks = project_and_tangent(
-                aligned, self.law, fallback=fallback, backend=self._backend
+                aligned,
+                self.law,
+                fallback=fallback,
+                backend=self._backend,
+                fast_windows=self.fast_windows,
             )
         else:
-            f = project(aligned, self.law, backend=self._backend)[0]
+            f = project(aligned, self.law, backend=self._backend, fast_windows=self.fast_windows)[0]
         p, _, width = self.shape
         if (
             np.shape(blocks) != (p, 3 * width, 3 * width)

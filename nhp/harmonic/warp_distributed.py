@@ -9,7 +9,9 @@ from warp.optim.linear import gmres
 from warp.utils import array_inner
 
 from ..forces.warp_jenkins import WarpReturn
+from ..forces.warp_periodic import WarpPeriodic
 from .distributed import JenkinsBalance, Linearization, PhaseGrid, rotate
+from .warp_transfer import launch_transfer
 
 
 @wp.kernel(enable_backward=False)
@@ -88,11 +90,12 @@ def _upload(a):
 class _Products:
     """One workspace per linearization. J = I + G (D + c grad^T)."""
 
-    def __init__(self, g, local, angle, grad, correction, device):
+    def __init__(self, g, local, angle, grad, correction, device, tiled=False):
         w = local.shape[1] // 3
         # Applying rotate to the rows of an identity gives the transposed rotation.
         rt = np.kron(np.eye(3), rotate(np.eye(w), angle))
         self.device = device
+        self.tiled = tiled
         self.size = local.shape[0] * local.shape[1]
         with wp.ScopedDevice(device):
             self.d = _upload(rt @ local @ rt.T)
@@ -106,9 +109,15 @@ class _Products:
             else:
                 self.grad = self.c = wp.zeros_like(self.a)
 
+    def _multiply(self, x, adjoint):
+        if self.tiled:
+            launch_transfer(self.g, x, self.a, adjoint)
+        else:
+            wp.launch(_transfer, self.size, inputs=[*self.g, x, self.a, int(adjoint)])
+
     def _apply(self, x, adjoint):
         if adjoint:
-            wp.launch(_transfer, self.size, inputs=[*self.g, x, self.a, 1])
+            self._multiply(x, True)
         v = self.a if adjoint else x
         left, right = (self.grad, self.c) if adjoint else (self.c, self.grad)
         if self.moving:
@@ -116,7 +125,7 @@ class _Products:
         wp.launch(_blocks, self.size, inputs=[self.d, left, self.phase, v, self.b, int(adjoint)])
         if adjoint:
             return self.b
-        wp.launch(_transfer, self.size, inputs=[*self.g, self.b, self.a, 0])
+        self._multiply(self.b, False)
         return self.a
 
     def operator(self, adjoint):
@@ -137,8 +146,10 @@ class _Products:
 class WarpLinearization(Linearization):
     """Linearization with device Jacobian products and an independent host residual."""
 
-    def __init__(self, state, op):
+    def __init__(self, state, op, policy=None):
         self._products = op
+        self._host = state
+        self.policy = policy
         self._reference = state.jacobian
         jac = LinearOperator(
             state.jacobian.shape, matvec=op.apply, rmatvec=lambda v: op.apply(v, True), dtype=float
@@ -153,6 +164,13 @@ class WarpLinearization(Linearization):
         )
 
     def solve(self, rhs, *, transpose=False, rtol=1e-10):
+        if self.policy is not None:
+            return self.policy.solve(
+                self._host, self._solve_warp, rhs, transpose=transpose, rtol=rtol
+            )
+        return self._solve_warp(rhs, transpose=transpose, rtol=rtol)
+
+    def _solve_warp(self, rhs, *, transpose=False, rtol=1e-10):
         if (
             np.shape(rhs) != self.residual.shape
             or np.iscomplexobj(rhs)
@@ -188,7 +206,7 @@ class WarpLinearization(Linearization):
             not np.isfinite([error, tol]).all()
             or error > tol
             or not np.isfinite(result).all()
-            or not norm(ref @ result - b) <= 2 * rtol * scale
+            or not norm(ref @ result - b, check_finite=False) / scale <= 2 * rtol
         ):
             raise ArithmeticError("Unresolved Warp Jenkins tangent solve")
         return result.reshape(self.residual.shape)
@@ -197,22 +215,46 @@ class WarpLinearization(Linearization):
 class WarpJenkinsBalance(JenkinsBalance):
     """Sampled two-tangent contact. Use one instance per concurrent solve.
 
-    The host resolves normal events, verifies closure, projects Fourier coefficients
-    and globalizes Newton. Warp advances disk histories, tangent sweeps and GMRES.
+    With resident=True, Warp closes and projects full-period sliding histories.
+    The host resolves normal events, checks closure and globalizes Newton.
     """
 
-    def __init__(self, g, free, area, law, *, grid=PhaseGrid(), device="cuda:0"):
+    def __init__(
+        self,
+        g,
+        free,
+        area,
+        law,
+        *,
+        grid=PhaseGrid(),
+        device="cuda:0",
+        resident=False,
+        tiled=False,
+        fast_windows=False,
+        policy=None,
+    ):
         if law.method != "return":
             raise ValueError("Warp requires the sampled return method")
-        super().__init__(g, free, area, law, grid=grid)
-        self._backend = WarpReturn(device)
+        if not isinstance(resident, bool) or not isinstance(tiled, bool):
+            raise ValueError("Use boolean resident and tiled options")
+        super().__init__(g, free, area, law, grid=grid, fast_windows=fast_windows)
+        self.tiled = tiled
+        self._backend = WarpPeriodic(device) if resident else WarpReturn(device)
         self.device = self._backend.device
+        self.policy = policy
+        if policy is not None:
+            policy.bind(self)
         # One fixed set of port responses per frequency, shared by all Newton steps.
         self.g = self.g.copy()
         self.g.flags.writeable = False
         with wp.ScopedDevice(self.device):
             self._transfer = _upload(self.g.real), _upload(self.g.imag)
 
+    @property
+    def closure_fallbacks(self):
+        """Number of device closure batches replayed with the original algorithm."""
+        return getattr(self._backend, "fallbacks", 0)
+
     def _prepare(self, state, local, angle, grad, correction):
-        op = _Products(self._transfer, local, angle, grad, correction, self.device)
-        return WarpLinearization(state, op)
+        op = _Products(self._transfer, local, angle, grad, correction, self.device, self.tiled)
+        return WarpLinearization(state, op, self.policy)
