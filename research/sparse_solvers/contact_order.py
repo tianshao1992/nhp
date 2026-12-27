@@ -29,20 +29,20 @@ def _distance(d, ref):
     return rms(_pad(d, len(ref)) - ref) / (rms(ref) or 1.0)
 
 
-def _work(fe, loads, omega, amplitude, out, cycle, *, split=None):
-    """The chain is driven only at h=1. Check energy exchange before summing."""
+def _work(fe, loads, omega, amplitude, out, cycle, *, split=None, drive=1):
+    """Check harmonic energy exchange. A period-doubled orbit is driven at h=2."""
     x = out.x
-    drive = pi * np.vdot(loads @ amplitude, 1j * x[1]).real
+    supplied = pi * np.vdot(loads @ amplitude, 1j * drive * x[drive]).real
     rate = 1j * np.arange(len(x))[:, None] * x
     damping = pi * omega * np.einsum("hi,ih->h", rate.conj(), fe.C @ rate.T).real
     work = harmonic_work(out.displacement, out.reaction)
     balance = damping + work.sum(axis=1)
-    balance[1] -= drive
-    scale = abs(drive) or 1.0
+    balance[drive] -= supplied
+    scale = abs(supplied) or 1.0
     metrics = dict(
-        drive=drive,
+        drive=supplied,
         damping=damping.sum(),
-        work_defect=abs(drive - damping.sum() - cycle.loss - cycle.normal_work) / scale,
+        work_defect=abs(supplied - damping.sum() - cycle.loss - cycle.normal_work) / scale,
         harmonic_defect=np.max(abs(balance)) / scale,
     )
     if split is not None:

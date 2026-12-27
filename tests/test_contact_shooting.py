@@ -1,6 +1,7 @@
 """Independent return map on a coupled 8-DOF chain with short slip intervals."""
 
 import unittest
+from dataclasses import replace
 from math import tau
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -160,6 +161,22 @@ class ShootingTests(unittest.TestCase):
         r0, _ = cycle.match(seed - ds * direction)
         np.testing.assert_allclose((r1 - r0) / (2 * ds), jac @ direction, rtol=2e-6, atol=2e-7)
         self.assertEqual(cycle.n, SIZE * len(modes))
+
+    def test_even_harmonics_repeat_the_same_orbit_and_square_the_radius(self):
+        def repeat(z):
+            result = np.zeros((2 * len(z) - 1, z.shape[1]), dtype=complex)
+            result[::2] = z
+            return result
+
+        out = self.roots[0]
+        ref = replay(self.case, 560, out)
+        half = replace(self.case, omega=OMEGA / 2)
+        even = SimpleNamespace(x=repeat(out.x), displacement=repeat(out.displacement))
+        twice = replay(half, 560, even, drive=2, difference=True)
+        self.assertAlmostEqual(twice.radius, ref.radius**2, delta=1e-7)
+        self.assertAlmostEqual(twice.growth, ref.growth, delta=1e-7)
+        self.assertEqual(len(twice.events), 2 * len(ref.events))
+        self.assertLess(np.linalg.norm(twice.displacement[1::2]), 1e-9)
 
     def test_release_into_stick_retains_the_shear_and_its_tangent(self):
         modes = ["open", "positive", "elastic", "negative", "open"]

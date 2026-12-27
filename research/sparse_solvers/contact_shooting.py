@@ -39,12 +39,15 @@ def _seed(law, omega, x, d):
 class _Cycle:
     """State z = (x, v, cos θ, sin θ, 1, T). T is only needed during stick."""
 
-    def __init__(self, law, omega, start, modes):
+    def __init__(self, law, omega, start, modes, *, drive=1):
         if not 0 < omega < np.inf or not 0 < law.ky < np.inf:
             raise ValueError("Expected positive finite frequency and normal stiffness")
         if len(modes) < 3 or modes[0] != "open" or modes[-1] != "open":
             raise ValueError("Choose a section inside an open interval")
         self.omega = omega
+        if drive not in (1, 2):
+            raise ValueError("Use the first or second forcing harmonic")
+        self.drive = drive
         fe, ports, loads = chain(4)
         vt, vn = ports.toarray().T
         # Unit mass. 正预载静力已在基准平衡中扣除。
@@ -52,7 +55,7 @@ class _Cycle:
         a[:8, 8:16] = np.eye(8)
         a[8:16, :8], a[8:16, 8:16] = -fe.K.toarray(), -fe.C.toarray()
         a[8:16, 16:18] = loads.toarray()
-        a[16, 17], a[17, 16] = -omega, omega
+        a[16, 17], a[17, 16] = -drive * omega, drive * omega
         a[8:16, -2] = max(law.n0, 0) * vn
         normal = np.zeros(len(a))
         normal[:8], normal[-2] = law.ky * vn, law.n0
@@ -89,7 +92,8 @@ class _Cycle:
 
     def lift(self, i, state, left):
         """重接从零切力开始，滑移后重新粘着继承上一个摩擦界的切力。"""
-        z = np.r_[state, np.cos(left), np.sin(left), 1.0, 0.0]
+        phase = self.drive * left
+        z = np.r_[state, np.cos(phase), np.sin(phase), 1.0, 0.0]
         if self.modes[i] == "elastic" and self.modes[i - 1] in SIGNS:
             z[-1] = SIGNS[self.modes[i - 1]] * self.mu * (self.normal @ z)
         return z
@@ -111,7 +115,8 @@ class _Cycle:
             )
         end = transfer @ z
         dr = a @ end
-        dl = transfer[:, 16:18] @ np.array([-np.sin(left), np.cos(left)]) - dr
+        # 外力相位为 mθ。The initial phase derivative also carries the drive index.
+        dl = self.drive * (transfer[:, 16:18] @ np.array([-z[17], z[16]])) - dr
         if samples:
             if width <= 0:
                 raise ArithmeticError("Events are not in increasing order")
@@ -364,6 +369,8 @@ def _audit(case, cycle, seed, *, samples, difference=False, correct=False):
         gap_phase=None,
         slip=None,
         radius=None,
+        leading_real=None,
+        leading_imag=None,
         plus_one_distance=None,
         growth=None,
         fd_coarse=None,
@@ -401,7 +408,9 @@ def _audit(case, cycle, seed, *, samples, difference=False, correct=False):
             + np.eye(SIZE)
             - jac[:SIZE, SIZE:] @ np.linalg.solve(jac[SIZE:, SIZE:], jac[SIZE:, :SIZE])
         )
-        rho = _radius(phi)
+        spectrum = np.linalg.eigvals(phi)
+        leading = spectrum[np.argmax(abs(spectrum))]
+        rho = float(abs(leading))
         if not 0 < rho < np.inf:
             raise ArithmeticError("Invalid multiplier radius")
         flow = cycle.flow(u)
@@ -423,7 +432,9 @@ def _audit(case, cycle, seed, *, samples, difference=False, correct=False):
         row.update(
             slip=sum(w for w, m in zip(widths, modes) if m in SIGNS) / tau,
             radius=rho,
-            plus_one_distance=min(abs(np.linalg.eigvals(phi) - 1)),
+            leading_real=float(leading.real),
+            leading_imag=float(abs(leading.imag)),
+            plus_one_distance=min(abs(spectrum - 1)),
             growth=np.log(rho) * cycle.omega / tau,
             passed=True,
         )

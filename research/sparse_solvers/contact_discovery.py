@@ -92,10 +92,14 @@ def step_row(step):
 
 
 def solve_path(
-    solver, model, case, k, seed, policy, *, check_each=True, krylov_order=None, **label
+    solver, model, case, k, seed, policy, *, check_each=True, krylov_order=None, drive=1, **label
 ):
     """Only frequency-domain quantities participate in the stopping decision."""
     fe, _, loads = model
+    if drive not in (1, 2) or case.order < drive:
+        raise ValueError("Include the forcing harmonic in the trial basis")
+    excitation = np.zeros((drive + 1, 2), dtype=complex)
+    excitation[drive] = [1, -1j]
     cfg = HBConfig(case.order, 4 * (policy.orders[-1] + policy.probe), "analytic")
     law = case.law(k)
     start = perf_counter()
@@ -114,7 +118,7 @@ def solve_path(
     )
 
     def verify(solution, cycle):
-        power = _work(fe, loads, case.omega, np.array([1, -1j]), solution, cycle)
+        power = _work(fe, loads, case.omega, excitation[drive], solution, cycle, drive=drive)
         row.update(
             field=solution.field_residual, work=max(power["work_defect"], power["harmonic_defect"])
         )
@@ -124,7 +128,7 @@ def solve_path(
         result = policy.solve(
             solver,
             case.omega,
-            [[0, 0], [1, -1j]],
+            excitation,
             law,
             cfg,
             initial=seed.displacement,

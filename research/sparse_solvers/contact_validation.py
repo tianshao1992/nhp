@@ -82,7 +82,7 @@ def assess(steps, references, policy, *, index, complete):
     return values
 
 
-def _recheck(case, decisions, policy, difference):
+def _recheck(case, decisions, policy, difference, *, expected=2):
     """Hold incomplete, ambiguous and repeated trajectories out of every comparison."""
     rows, references = [], []
     for row, steps, out in decisions:
@@ -94,6 +94,8 @@ def _recheck(case, decisions, policy, difference):
             ref = replay(case, k, out, difference=difference)
             item.update(
                 radius=ref.radius,
+                leading_real=ref.leading.real if ref.leading is not None else None,
+                leading_imag=ref.leading.imag if ref.leading is not None else None,
                 fd_radius=ref.fd_radius,
                 fd_step=ref.fd_step,
                 fd_scheme=ref.fd_scheme,
@@ -114,8 +116,8 @@ def _recheck(case, decisions, policy, difference):
             item["error"] = str(exc)
         rows.append(item)
 
-    # locate brackets one strict local maximum with both ends below the target.
-    complete = len(references) == len(decisions) == 2
+    # 默认检查单峰下的两根。A longer trace may request a different candidate count.
+    complete = len(references) == len(decisions) == expected and expected > 0
     for item, (_, steps, _) in zip(rows, decisions, strict=True):
         item.update(assess(steps, references, policy, index=item["index"], complete=complete))
         item["complete"] = complete

@@ -42,9 +42,12 @@ def integrate(
     step_scale=1.0,
     check_peaks=True,
     event_states=None,
+    drive=1,
 ):
     """Independent DOP853 integration. Detect the next event without a prescribed phase."""
     law = case.law(k)
+    if drive not in (1, 2):
+        raise ValueError("Use the first or second forcing harmonic")
     if not 0 < step_scale <= 1:
         raise ValueError("Choose 0 < step_scale <= 1")
     fe, ports, loads = chain(4)
@@ -66,7 +69,7 @@ def integrate(
         return sign[mode] * law.mu * normal(s)
 
     def rhs(t, s):
-        b = L @ np.array([np.cos(t), np.sin(t)]) - C @ s[8:] - K @ s[:8]
+        b = L @ np.array([np.cos(drive * t), np.sin(drive * t)]) - C @ s[8:] - K @ s[:8]
         b -= vt * shear(s) + vn * ((normal(s) if mode != "open" else 0) - max(law.n0, 0))
         return np.concatenate((s[8:], b)) / case.omega
 
@@ -89,7 +92,9 @@ def integrate(
 
     switch.terminal = release.terminal = True
     release.direction = maximum.direction = -1
-    for _ in range(40):
+    if not np.isfinite(initial).all() or not normal(initial) < 0:
+        raise ValueError("Start on a finite open section")
+    for _ in range(40 * drive):
         modes.append(mode)
         if mode == "elastic":
             if modes[-2] == "open":
@@ -117,7 +122,7 @@ def integrate(
             dense_output=check_open or samples is not None,
             atol=3e-15,
             rtol=3e-13,
-            max_step=step_scale * (0.0125 if mode == "open" else 0.002),
+            max_step=step_scale * (0.0125 if mode == "open" else 0.002) / drive,
         )
         if not sol.success or sol.t[-1] <= left:
             raise ArithmeticError("Time integration did not advance")
@@ -176,13 +181,14 @@ class Reference:
     flow_error: float
     flow_radius: float
     fd_scheme: str | None
+    leading: complex | None = None
 
 
 def _fit(cycle, seed):
     return root(cycle.match, seed, method="lm", jac=True, tol=1e-12, options={"maxiter": 120}).x
 
 
-def replay(case, k, out, *, difference=False, step_scale=1.0):
+def replay(case, k, out, *, difference=False, step_scale=1.0, drive=1):
     """Fit a periodic orbit, then integrate without supplying the switching times.
 
     HB provides the topology and initial guess only. An admissible shooting
@@ -190,7 +196,7 @@ def replay(case, k, out, *, difference=False, step_scale=1.0):
     """
     law = case.law(k)
     start, modes, seed = _seed(law, case.omega, out.x, out.displacement)
-    cycle = _Cycle(law, case.omega, start, modes)
+    cycle = _Cycle(law, case.omega, start, modes, drive=drive)
     state = _fit(cycle, seed)
     return _verify(
         replace(case, target=k, order=len(out.displacement) - 1),
@@ -251,7 +257,13 @@ def _verify(case, cycle, state, difference, step_scale):
     phases = start + tau * np.arange(count) / count
     ports = np.full((count, 2), np.nan)
     end, signs, edges = integrate(
-        state[:SIZE], start, k, case=case, samples=(phases, ports), step_scale=step_scale
+        state[:SIZE],
+        start,
+        k,
+        case=case,
+        samples=(phases, ports),
+        step_scale=step_scale,
+        drive=cycle.drive,
     )
     if signs != modes or not np.isfinite(ports).all():
         raise ArithmeticError("Independent event replay changed the topology or missed samples")
@@ -280,6 +292,7 @@ def _verify(case, cycle, state, difference, step_scale):
         check["flow_error"],
         check["flow_radius"],
         check["fd_scheme"],
+        complex(check["leading_real"], check["leading_imag"]),
     )
 
 
