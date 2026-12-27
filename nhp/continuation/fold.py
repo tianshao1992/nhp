@@ -1,8 +1,72 @@
-"""光滑频率折点 / Correct a simple frequency fold using the full HB residual."""
+"""折返定位 / Frequency folds and bracketed turns in scaled coordinates."""
 
 import numpy as np
 import torch
-from scipy.optimize import root
+from scipy.optimize import brentq, root
+
+from ..local.newton import _newton
+from .arclength import _tangent
+
+
+def refine_turn(equations, left, right, *, tol=1e-12, slope_tol=1e-7):
+    """Locate a smooth reversal of the last coordinate between two equilibria.
+
+    Inputs are scaled (1, n) double tensors on the same short arc. equations(z, True)
+    returns (R, J) with n−1 rows, equations(z, False) returns (R, None).
+    Returns the corrected state and unit tangent. A single transverse chart and
+    a sign change are required. This does not classify bifurcations.
+
+    以两点连线作局部坐标。在每个截面重解平衡，再对定向切线的末分量求零点。
+    """
+    if (
+        left.ndim != 2
+        or left.shape != right.shape
+        or left.shape[0] != 1
+        or left.shape[1] < 2
+        or left.dtype != torch.float64
+        or right.dtype != left.dtype
+        or left.device != right.device
+        or not 0 < tol < 1
+        or not 0 < slope_tol < 1
+    ):
+        raise ValueError("Expected (1,n) double endpoints and positive tolerances below one")
+    chord = right - left
+    length = torch.linalg.vector_norm(chord).item()
+    if not 0 < length < np.inf:
+        raise ValueError("Distinct finite endpoints required")
+    e = chord / length
+    scale = torch.ones_like(left)
+    scale[:, -1] = length
+
+    def section(u):
+        # Work with increments so a short section does not subtract large coordinates.
+        def augmented(delta, jacobian):
+            r, j = equations(left + delta, jacobian)
+            plane = ((delta - u * chord) * e).sum(dim=1, keepdim=True)
+            if jacobian:
+                j = torch.cat((j, e.unsqueeze(1)), dim=1)
+            return torch.cat((r, plane), dim=1), j
+
+        delta, _, _, status = _newton(u * chord, augmented, scale, tol, 12, lambda _: True, None)
+        if status != "converged" or torch.linalg.vector_norm(delta - u * chord) > 0.5 * length:
+            raise ArithmeticError("Turn correction left the local chart")
+        z = left + delta
+        r, j = equations(z, True)
+        t = _tangent(j, e)
+        if not (torch.max(abs(r)) <= tol and (t * e).sum() > 0.5):
+            raise ArithmeticError("Invalid equilibrium or tangent on the chord")
+        return z, t
+
+    def slope(u):
+        return section(u)[1][0, -1].item()
+
+    if not slope(0.0) * slope(1.0) < 0:
+        raise ValueError("A turn needs opposite endpoint slopes")
+    u = brentq(slope, 0.0, 1.0, xtol=1e-10, maxiter=50)
+    z, t = section(u)
+    if not abs(t[0, -1].item()) <= slope_tol:
+        raise ArithmeticError("Sign change without a resolved stationary tangent")
+    return z, t
 
 
 def correct_fold(problem, w, q):

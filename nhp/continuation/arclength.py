@@ -77,6 +77,11 @@ class ArcLengthSolver(_Solver):
                 "require direction +/-1, a positive attempt limit and valid arc lengths"
             )
 
+    @property
+    def last_tangent(self):
+        """Tangent in scaled coordinates at the last accepted point. 返回独立副本。"""
+        return None if self._previous is None else self._previous[2].clone()
+
     def _weights(self, size, *, frequency=False, parameter=False):
         weight = (
             torch.as_tensor(self.weight, dtype=torch.double, device=self.balance.device)

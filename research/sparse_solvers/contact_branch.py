@@ -8,7 +8,8 @@ import torch
 
 from nhp import HBConfig
 from nhp.analysis import contact_cycle
-from nhp.continuation import ArcLengthSolver
+from nhp.continuation import ArcLengthSolver, refine_turn
+from nhp.continuation.arclength import _tangent
 from nhp.fem import ContactHarmonics
 from nhp.forces import Friction
 from nhp.forces.analytic.friction import prepare
@@ -29,6 +30,7 @@ class Case:
     target: float
     step: float
     ramp: tuple[float, ...]
+    omega: float = OMEGA
 
     def law(self, k):
         return Friction((0, 1), 2.0, k, self.preload, 0.3, integration="event")
@@ -58,8 +60,9 @@ class _Path:
 
     def __init__(self, solver, case):
         self.case = case
+        self.projection = None
         b, cfg = forcing(case.order)
-        _, _, _, G, g = solver._project(OMEGA, b, cfg, None)
+        _, _, _, G, g = solver._project(case.omega, b, cfg, None)
         self.eq = _PortEquation(G, g, case.law(case.target), cfg, True, None)
         self.size = self.eq.free.size
 
@@ -71,7 +74,12 @@ class _Path:
         y = state.numpy().ravel()
         k = np.exp(y[-1] / SCALE)
         q = y[:-1].reshape(-1, 2, 2)
-        proj = prepare(self.case.law(k), q, None)
+        law = self.case.law(k)
+        # Newton first requests R and then J at the same accepted state.
+        # 位移和刚度必须同时完全相同，才能复用上一次的事件及切线。
+        if self.projection is None or not self.projection.matches(law, q):
+            self.projection = prepare(law, q, None)
+        proj = self.projection
         f = proj.force.reshape(-1, 4, 1)
         r = y[:-1] + (self.eq.blocks @ f).ravel() - self.eq.free
         j = None
@@ -84,24 +92,79 @@ class _Path:
         return torch.from_numpy(r)[None], j
 
 
-def correct(solver, law, order, seed):
+def correct(solver, law, order, seed, *, omega=OMEGA):
     b, cfg = forcing(order)
     return solver.solve(
-        OMEGA, b, law, cfg, initial=seed, reuse_state=True, polish=True, port_atol=2e-10
+        omega, b, law, cfg, initial=seed, reuse_state=True, polish=True, port_atol=2e-10
     )
+
+
+@dataclass(frozen=True)
+class Point:
+    """An accepted arc point or an extra stationary point. 切向分量对应缩放后的刚度。"""
+
+    k: float
+    d: np.ndarray
+    slope: float
+    residual: float
+    turn: str = ""
+
+
+def _walk(solver, case, k, d, limit, step, refine):
+    path = _Path(solver, case)
+    arc = ArcLengthSolver(path, case.step if step is None else step, max_err=1e-11)
+    y = torch.from_numpy(np.r_[_pairs(d), SCALE * np.log(k)])[None]
+
+    def point(state, tangent, norm, turn=""):
+        k = np.exp(state[0, -1].item() / SCALE)
+        d = path.eq.phasor(state[0, :-1].numpy())
+        d[0] = d[0].real
+        return Point(k, d, tangent[0, -1].item(), norm, turn)
+
+    if refine:
+        r, j = path.equations(y, True)
+        direction = torch.zeros_like(y)
+        direction[0, -1] = 1
+        slope = _tangent(j, direction)[0, -1].item()
+        if not r.abs().max() <= 1e-10:
+            raise ArithmeticError("Initial state is not in equilibrium")
+        yield Point(k, d, slope, r.abs().max().item()), None
+    for _ in range(limit):
+        prev = y
+        y = arc._advance(y, path.equations, torch.ones_like(y), 1.0, lambda _: True, ("kn",))
+        end = point(y, arc.last_tangent, arc.last_info.scaled_residual)
+        if refine:
+            if slope * end.slope < 0:
+                # 不在回程重启求解器。Insert a turn without changing the arc direction.
+                z, t = refine_turn(path.equations, prev, y)
+                r, _ = path.equations(z, False)
+                yield point(z, t, r.abs().max().item(), "max" if slope > 0 else "min"), None
+            elif slope * (y - prev)[0, -1].item() < 0:
+                raise ArithmeticError("Unresolved reversals inside one step, reduce step size")
+            slope = end.slope
+        yield end, arc.last_info
 
 
 def walk(solver, case, k, d, *, limit, step=None):
     """Continue a fixed-order port equilibrium in scaled log stiffness."""
-    path = _Path(solver, case)
-    arc = ArcLengthSolver(path, case.step if step is None else step, max_err=1e-11)
-    y = torch.from_numpy(np.r_[_pairs(d), SCALE * np.log(k)])[None]
-    for _ in range(limit):
-        y = arc._advance(y, path.equations, torch.ones_like(y), 1.0, lambda _: True, ("kn",))
-        k = np.exp(y[0, -1].item() / SCALE)
-        d = path.eq.phasor(y[0, :-1].numpy())
-        d[0] = d[0].real
-        yield k, d, arc.last_info
+    for pt, info in _walk(solver, case, k, d, limit, step, False):
+        yield pt.k, pt.d, info
+
+
+def branch(solver, case, k, d, *, bounds, limit=150, step=None):
+    """Start at the lower bound or inside it, following k upwards until the first exit.
+
+    Include the bracketing step outside the interval. Raise on budget exhaustion
+    so that an unfinished trace is never interpreted as absence of solutions.
+    """
+    lo, hi = bounds
+    if not 0 < lo <= k < hi < np.inf or limit < 1:
+        raise ValueError("Require a positive stiffness window, start inside it and a step budget")
+    for pt, info in _walk(solver, case, k, d, limit, step, True):
+        yield pt
+        if info is not None and (pt.k <= lo or pt.k >= hi):
+            return
+    raise ArithmeticError("Stiffness trace did not exit within the step budget")
 
 
 def crossing(solver, case, target, left, right):
@@ -111,7 +174,7 @@ def crossing(solver, case, target, left, right):
     if not (k0 < target <= k1 or k0 > target >= k1):
         return None
     seed = d0 + (d1 - d0) * ((target - k0) / (k1 - k0))
-    out = correct(solver, case.law(target), case.order, seed)
+    out = correct(solver, case.law(target), case.order, seed, omega=case.omega)
     if np.linalg.norm(out.displacement - seed) > np.linalg.norm(d1 - d0):
         raise ArithmeticError("Fixed-k correction left the local bracket")
     return out
@@ -123,16 +186,16 @@ def trace(case, *, limit=150, step=None):
     solver = ContactHarmonics(fe, v, loads)
     d = None
     for k in case.ramp:
-        d = correct(solver, case.law(k), case.order, d).displacement
+        d = correct(solver, case.law(k), case.order, d, omega=case.omega).displacement
 
     rows, roots = [], []
     amplitude = forcing(case.order)[0][1]
     left = k, d
     for index, (k, d, info) in enumerate(walk(solver, case, k, d, limit=limit, step=step)):
         law = case.law(k)
-        out = correct(solver, law, case.order, d)
+        out = correct(solver, law, case.order, d, omega=case.omega)
         cycle = contact_cycle(law, out.displacement)
-        work = _work(fe, loads, OMEGA, amplitude, out, cycle)
+        work = _work(fe, loads, case.omega, amplitude, out, cycle)
         delta = np.max(abs(d - out.displacement))
         checks = [delta, work["work_defect"], work["harmonic_defect"], out.field_residual]
         if not all(value <= 1e-8 for value in checks):
@@ -197,11 +260,15 @@ def check_orders(case, roots, orders):
                     base
                     if h == case.order
                     else correct(
-                        solver, law, h, np.pad(base.displacement, ((0, h - case.order), (0, 0)))
+                        solver,
+                        law,
+                        h,
+                        np.pad(base.displacement, ((0, h - case.order), (0, 0))),
+                        omega=case.omega,
                     )
                 )
                 cycle = contact_cycle(law, out.displacement)
-                work = _work(fe, loads, OMEGA, forcing(h)[0][1], out, cycle)
+                work = _work(fe, loads, case.omega, forcing(h)[0][1], out, cycle)
                 row.update(
                     port=out.port_error,
                     field=out.field_residual,

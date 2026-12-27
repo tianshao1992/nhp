@@ -2,6 +2,7 @@
 
 import csv
 import unittest
+from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
@@ -11,7 +12,7 @@ import numpy as np
 
 from nhp.analysis import ContactStep
 from nhp.fem import ContactHarmonics
-from research.sparse_solvers.contact_branch import CASES, crossing
+from research.sparse_solvers.contact_branch import CASES, branch, crossing
 from research.sparse_solvers.contact_discovery import _coverage, discover, find_pair
 from research.sparse_solvers.contact_harmonics import chain
 
@@ -33,6 +34,28 @@ class ContactDiscoveryTests(unittest.TestCase):
             a, b = seeds[k]["out"], seeds[k]["return"]
             self.assertLess(max(a.field_residual, b.field_residual), 1e-8)
             self.assertGreater(np.max(abs(a.displacement - b.displacement)), 1e-5)
+
+        # H95 的最大采样值低于目标，但同一弧步内藏有两个根。
+        target = 562.7129
+        self.assertLess(max(r["k"] for r in arc), target)
+        case = replace(CASES[31], order=95)
+        d = seeds[562.6]["out"].displacement
+        points = list(branch(solver, case, 562.6, d, bounds=(562.6, 563)))
+        (turn,) = (p for p in points if p.turn)
+        self.assertEqual(turn.turn, "max")
+        self.assertAlmostEqual(turn.k, 562.71305837, delta=2e-6)
+        self.assertLess(abs(turn.slope), 1e-7)
+        self.assertLess(turn.residual, 1e-11)
+        roots = []
+        for a, b in zip(points, points[1:]):
+            out = crossing(solver, case, target, (a.k, a.d), (b.k, b.d))
+            if out is not None:
+                self.assertLess(out.field_residual, 1e-8)
+                roots.append(out.displacement)
+        self.assertEqual(len(roots), 2)
+        self.assertGreater(np.max(abs(roots[0] - roots[1])), 1e-6)
+        with self.assertRaisesRegex(ArithmeticError, "budget"):
+            list(branch(solver, case, 562.6, d, bounds=(562.6, 563), limit=1))
 
     def test_intersection_at_shared_endpoint_counted_only_once(self):
         case = CASES[31]

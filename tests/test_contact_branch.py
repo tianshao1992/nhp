@@ -1,6 +1,7 @@
 """Correct a port fold using the same arclength controller as the dense system."""
 
 import unittest
+from dataclasses import replace
 
 import numpy as np
 import torch
@@ -19,6 +20,22 @@ from research.sparse_solvers.contact_harmonics import chain
 
 
 class PortBranchTests(unittest.TestCase):
+    def test_frequency_and_cache_use_the_actual_state(self):
+        solver = ContactHarmonics(*chain(4))
+        case = replace(CASES[7], omega=1.41, preload=0.12)
+        out = correct(solver, case.law(10), 7, None, omega=case.omega)
+        path = _Path(solver, case)
+        y = torch.from_numpy(np.r_[_pairs(out.displacement), SCALE * np.log(10.0)])[None]
+        self.assertLess(path.equations(y, False)[0].abs().max(), 1e-10)
+        cached = path.projection
+        path.equations(y.clone(), True)
+        self.assertIs(cached, path.projection)
+        for col in (-1, 5):
+            y[0, col] += 1e-12
+            path.equations(y, True)
+            self.assertIsNot(cached, path.projection)
+            cached = path.projection
+
     def test_stiffness_column_and_displacement_tangent(self):
         solver = ContactHarmonics(*chain(4))
         case = CASES[7]
