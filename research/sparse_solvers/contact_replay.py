@@ -191,6 +191,17 @@ def _fit(cycle, seed):
     return root(cycle.match, seed, method="lm", jac=True, tol=1e-12, options={"maxiter": 120}).x
 
 
+def _remaining_step(cycle, state):
+    """Require a small defect and bound the unscaled Newton update separately."""
+    r, jac = cycle.match(state)
+    if np.isfinite(jac).all() and np.max(abs(r)) < 1e-11:
+        try:
+            return float(np.max(abs(np.linalg.solve(jac, r))))
+        except np.linalg.LinAlgError:
+            pass
+    return np.inf
+
+
 def _fit_double(cycle, seed):
     """Check the remaining Newton update before interpreting a near-neutral 2T orbit.
 
@@ -198,21 +209,12 @@ def _fit_double(cycle, seed):
     不沿停滞点的 Newton 方向迭代，以免收敛到重复的单周期解。
     """
 
-    def correction(u):
-        r, jac = cycle.match(u)
-        if np.isfinite(jac).all() and np.max(abs(r)) < 1e-11:
-            try:
-                return float(np.max(abs(np.linalg.solve(jac, r))))
-            except np.linalg.LinAlgError:
-                pass
-        return np.inf
-
     state = _fit(cycle, seed)
-    first = correction(state)
+    first = _remaining_step(cycle, state)
     if first <= 1e-8:
         return state, "lm", first, first
     state = root(cycle.match, seed, method="hybr", jac=True, tol=1e-12, options={"maxfev": 120}).x
-    step = correction(state)
+    step = _remaining_step(cycle, state)
     if not step <= 1e-8:
         raise ArithmeticError(f"Unresolved 2T shooting correction: LM {first:.3g}, hybr {step:.3g}")
     return state, "hybr", first, step
