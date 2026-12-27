@@ -40,6 +40,84 @@ class Sequence:
 
 
 class ContactOrderTests(unittest.TestCase):
+    def test_only_a_whole_drive_period_can_be_removed_from_a_double_orbit(self):
+        a = response(3)
+        a[2, 1], a[3, 1] = 2e-6, 0.4e-6j
+        b = np.pad(a, ((0, 2), (0, 0)))
+        b[1::2] *= -1
+        saved = a.copy()
+        policy = AdaptiveContact((3, 5), confirmations=1, odd_rtol=0.01)
+        args = 1, [[0], [0], [1]], law(0), HBConfig()
+        run = policy.solve(Sequence(a, b), *args)
+        self.assertTrue(run.converged)
+        self.assertEqual(run.history[-1].odd_change, 0)
+        self.assertLess(run.history[-1].phase, 1e-10)
+        np.testing.assert_array_equal(a, saved)
+        b[3] *= -1
+        self.assertFalse(policy.solve(Sequence(a, b), *args).converged)
+        with self.assertRaisesRegex(ValueError, "even forcing"):
+            policy.solve(Sequence(), 1, [[0], [1]], law(0), HBConfig())
+        for kw in [dict(odd_atol=1), dict(odd_rtol=-1), dict(odd_rtol=np.nan)]:
+            with self.assertRaises(ValueError):
+                AdaptiveContact((3, 5), **kw)
+
+    def test_even_coefficient_error_can_exceed_the_weak_odd_signal(self):
+        a = response(3)
+        a[2, 1] = 1.0
+        b = np.pad(a, ((0, 2), (0, 0)))
+        b[4, 1] = 2e-8
+        args = 1, [[0], [0], [1]], law(-2), HBConfig()
+        plain = AdaptiveContact((3, 5), confirmations=1)
+        self.assertTrue(plain.solve(Sequence(a, b), *args).converged)
+        policy = AdaptiveContact((3, 5), confirmations=1, odd_rtol=0.01, odd_atol=1e-7)
+        result = policy.solve(Sequence(a, b), *args)
+        self.assertFalse(result.converged)
+        self.assertEqual(result.history[-1].reason, "odd")
+        self.assertAlmostEqual(result.history[-1].odd_change, 0.02)
+        for x, y in [(0, 0), (1e-7, 1.001e-7), (1.001e-7, 1e-7)]:
+            a[1, 1], b[1, 1] = x, y
+            result = policy.solve(Sequence(a, b), *args)
+            self.assertFalse(result.converged)
+            self.assertIsNone(result.history[-1].odd_change)
+
+    def test_exact_order_predictor_cannot_replace_cross_order_comparison(self):
+        a, b = response(3), response(5)
+        a[2, 1] = b[2, 1] = 1.0
+        b[1, 1] *= 1.1
+        calls = []
+
+        def prediction(h):
+            calls.append(h)
+            return b
+
+        policy = AdaptiveContact((3, 5), confirmations=1, odd_rtol=0.01)
+        run = policy.solve(Sequence(a, b), 1, [[0]], law(-2), HBConfig(), predict_order=prediction)
+        self.assertEqual(calls, [5])
+        self.assertFalse(run.converged)
+        self.assertAlmostEqual(run.history[-1].odd_change, 1 / 11)
+
+    def test_probe_also_rejects_a_change_above_the_odd_scale(self):
+        class WeakProbe(Sequence):
+            def predict(self, *args, **kwargs):
+                d = response(7)
+                d[2, 1], d[6, 1] = 1.0, 3e-8
+                return SimpleNamespace(
+                    initial_error=1,
+                    newton_error=0.1,
+                    refined_error=1e-12,
+                    refined=d,
+                    tangent_error=None,
+                )
+
+        a = response(3)
+        a[2, 1] = 1.0
+        b = np.pad(a, ((0, 2), (0, 0)))
+        policy = AdaptiveContact((3, 5), confirmations=1, odd_rtol=0.01, probe=2)
+        run = policy.solve(WeakProbe(a, b), 1, [[0]], law(-2), HBConfig())
+        self.assertFalse(run.converged)
+        self.assertEqual(run.history[-1].probe.reason, "odd")
+        self.assertAlmostEqual(run.history[-1].probe.odd_change, 0.03)
+
     def test_stationary_margin_exposes_a_touch_missing_in_both_orders(self):
         # N*(π) = (c-1) ε. The main pulse and its two edges hardly change.
         eps = 1e-6

@@ -76,6 +76,7 @@ def step_row(step):
         peak_change=step.peak,
         loss_change=step.loss,
         coefficients=step.coefficients,
+        odd_change=step.odd_change,
         phase=step.phase,
         duration=step.duration,
         reason=step.reason,
@@ -88,11 +89,23 @@ def step_row(step):
         probe_refined=probe.refined_error if probe else None,
         probe_phase=probe.phase if probe else None,
         probe_duration=probe.duration if probe else None,
+        probe_odd=probe.odd_change if probe else None,
     )
 
 
 def solve_path(
-    solver, model, case, k, seed, policy, *, check_each=True, krylov_order=None, drive=1, **label
+    solver,
+    model,
+    case,
+    k,
+    seed,
+    policy,
+    *,
+    check_each=True,
+    krylov_order=None,
+    drive=1,
+    predict_order=None,
+    **label,
 ):
     """Only frequency-domain quantities participate in the stopping decision."""
     fe, _, loads = model
@@ -133,6 +146,7 @@ def solve_path(
             law,
             cfg,
             initial=seed.displacement,
+            predict_order=predict_order,
             on_step=steps.append,
             on_skip=lambda h, reason: skipped.append(f"H{h} {reason}"),
             verify=verify if check_each else None,

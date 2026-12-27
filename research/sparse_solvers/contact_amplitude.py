@@ -8,6 +8,7 @@ import torch
 
 from nhp.analysis import AdaptiveContact
 from nhp.analysis.contact_cycle import _inspect
+from nhp.analysis.contact_order import _align_period
 from nhp.continuation import correct_amplitude
 from nhp.fem import ContactHarmonics
 from nhp.harmonic.receptance import _pairs
@@ -75,8 +76,7 @@ def predict(k, left, right):
 def relative_change(d, old):
     """Compare spectra modulo a shift of one forcing period, in units of ||d_odd||."""
     padded = np.pad(old, ((0, len(d) - len(old)), (0, 0)))
-    if np.vdot(d[1::2], padded[1::2]).real < 0:
-        padded[1::2] *= -1
+    padded, _ = _align_period(d, padded, ())
     return np.linalg.norm(d - padded) / np.linalg.norm(d[1::2])
 
 

@@ -28,6 +28,7 @@ class ContactProbe:
     duration: float | None = None
     newton_error: float | None = None
     error: str | None = None
+    odd_change: float | None = None
 
 
 @dataclass(frozen=True)
@@ -47,6 +48,7 @@ class ContactStep:
     reason: str = "initial"
     starts: tuple[float, ...] = ()  # One transition into each mode, modulo 2π.
     probe: ContactProbe | None = None
+    odd_change: float | None = None
 
 
 @dataclass(frozen=True)
@@ -69,6 +71,15 @@ def _rotations(a, b):
 
 def _relative(a, b):
     return abs(a - b) / (max(abs(a), abs(b)) or 1.0)
+
+
+def _align_period(d, old, events):
+    """For a 2T basis, a shift by T reverses every odd term and moves every switch."""
+    if np.vdot(d[1::2], old[1::2]).real < 0:
+        old = old.copy()
+        old[1::2] *= -1
+        events = tuple((mode, (t + pi) % tau) for mode, t in events)
+    return old, events
 
 
 def _timing(previous, current):
@@ -105,6 +116,9 @@ class AdaptiveContact:
     not an error bound. Set 0 for the original stopping policy.
     max_skips permits a bounded restart after a failed equilibrium correction.
     跳过的阶次没有解支结论。重启后从零开始累计跨阶确认次数。
+    For 2T responses set odd_rtol to limit ||Δd|| / ||d_odd|| after a possible
+    shift by T. Both odd norms must exceed the displacement floor odd_atol.
+    倍周期基底中外力只能有偶次项。奇次过弱时不能用重复单周期解确认停阶。
     """
 
     orders: tuple[int, ...]
@@ -119,6 +133,8 @@ class AdaptiveContact:
     probe: int = 0
     margin_factor: float = 0.0
     max_skips: int = 0
+    odd_rtol: float | None = None
+    odd_atol: float = 0.0
 
     def __post_init__(self):
         orders = tuple(self.orders)
@@ -152,16 +168,28 @@ class AdaptiveContact:
             self.loss_rtol,
             self.loss_atol,
             self.margin_factor,
+            self.odd_atol,
+            self.odd_rtol if self.odd_rtol is not None else 0.0,
         )
         if not all(not isinstance(x, bool) and isfinite(x) and x >= 0 for x in tolerances):
             raise ValueError("Tolerances must be finite and nonnegative")
+        if self.odd_rtol is None and self.odd_atol:
+            raise ValueError("Set odd_rtol to enable the odd amplitude check")
 
     def _compare(self, step, d, events, last, old, prior):
+        odd_change = None
+        if self.odd_rtol is not None:
+            old, prior = _align_period(d, old, prior)
+        gap = np.linalg.norm(d - old)
+        if self.odd_rtol is not None:
+            odd = np.linalg.norm(d[1::2])
+            if min(odd, np.linalg.norm(old[1::2])) > self.odd_atol:
+                # 保留偶次变化与新出现的高次项，仅将分母换成弱信号尺度。
+                odd_change = float(gap / odd)
         phase, duration = _timing(prior, events)
         a, b = step.cycle, last.cycle
         peak = max(_relative(a.normal_peak, b.normal_peak), _relative(a.shear_peak, b.shear_peak))
         loss = abs(a.loss - b.loss)
-        gap = np.linalg.norm(d - old)
         scale = max(np.linalg.norm(d), np.linalg.norm(old))
         # A large DC offset or a large tangential component can hide normal motion.
         # 各方向去掉直流再比较，绝对容差与位移同量纲。
@@ -179,6 +207,10 @@ class AdaptiveContact:
             ("margin", not self.margin_factor or margin > self.margin_factor * drift),
             ("displacement", gap <= atol + rtol * scale),
             ("dynamic", np.all(ac <= atol + rtol * scales)),
+            (
+                "odd",
+                self.odd_rtol is None or (odd_change is not None and odd_change <= self.odd_rtol),
+            ),
             ("peak", peak <= self.peak_rtol),
             (
                 "loss",
@@ -194,6 +226,7 @@ class AdaptiveContact:
             duration=duration,
             peak=peak,
             loss=_relative(a.loss, b.loss),
+            odd_change=odd_change,
             matches=0 if failed else last.matches + 1,
             reason=",".join(failed) or "match",
         )
@@ -233,7 +266,13 @@ class AdaptiveContact:
             np.pad(d, ((0, self.probe), (0, 0))),
             events,
         )
-        return replace(probe, reason=check.reason, phase=check.phase, duration=check.duration)
+        return replace(
+            probe,
+            reason=check.reason,
+            phase=check.phase,
+            duration=check.duration,
+            odd_change=check.odd_change,
+        )
 
     def solve(
         self,
@@ -244,6 +283,7 @@ class AdaptiveContact:
         config,
         *,
         initial=None,
+        predict_order=None,
         expected_modes=None,
         on_step=None,
         on_skip=None,
@@ -259,6 +299,8 @@ class AdaptiveContact:
 
         amplitudes has a real DC row followed by the forced harmonics, all within
         the first order. config sets the backend and a common sample count.
+        predict_order(h) may give a new initial guess after the first order.
+        Each correction is still compared with the previous equilibrium.
         expected_modes is an optional cyclic sequence from an independent orbit.
         on_step receives each immutable ContactStep, even if a later order fails.
         verify(solution, cycle) may check physical balances at each order. False
@@ -272,6 +314,8 @@ class AdaptiveContact:
         start = self.orders[0]
         if b.ndim != 2 or not len(b) or len(b) > self.orders[-1] + 1 or b[start + 1 :].any():
             raise ValueError("All applied harmonics must fit the first order")
+        if self.odd_rtol is not None and b[1::2].any():
+            raise ValueError("The 2T check requires even forcing harmonics only")
         highest = self.orders[-1] + self.probe
         if config.samples <= 2 * highest:
             raise ValueError(
@@ -297,7 +341,8 @@ class AdaptiveContact:
         seed = initial
         for i, h in enumerate(self.orders):
             if history:
-                seed = np.pad(old, ((0, h + 1 - len(old)), (0, 0)))
+                previous = np.pad(old, ((0, h + 1 - len(old)), (0, 0)))
+                seed = previous if predict_order is None else predict_order(h)
             try:
                 out = solver.solve(
                     omega, b[: h + 1], law, replace(config, harmonics=h), initial=seed, **options
@@ -325,7 +370,7 @@ class AdaptiveContact:
                 step = replace(step, reason="restart")
                 restart = False
             elif history:
-                step = self._compare(step, d, events, history[-1], seed, prior)
+                step = self._compare(step, d, events, history[-1], previous, prior)
             if (
                 expected_modes is not None
                 and next(_rotations(expected_modes, step.modes), None) is None
@@ -338,7 +383,7 @@ class AdaptiveContact:
             elif self.probe and step.matches >= self.confirmations:
                 try:
                     probe = self._probe(solver, omega, b, law, config, step, d, events, options)
-                except (np.linalg.LinAlgError, ArithmeticError) as exc:
+                except (np.linalg.LinAlgError, ArithmeticError, SolverError) as exc:
                     probe = ContactProbe(h + self.probe, "failed", None, None, error=str(exc))
                 step = replace(step, probe=probe)
                 if probe.reason != "match":
