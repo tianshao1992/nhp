@@ -37,17 +37,26 @@ def inputs(n, layers, strength):
 
 def compare(a, d, b, sensors, *, methods, repeat, rtol, maxiter, threads):
     """Time the direct and iterative methods starting from their assembled inputs."""
+    if not methods or methods[0] != "DCT" or set(methods) - {"DCT", "DCT-cuDSS", "CPU-V", "GPU-V"}:
+        raise ValueError("Start with DCT and choose known comparison methods")
     full = coupled(a, d, len(b))
     scale = 1 / np.sqrt(full.diagonal())
     load = b.ravel()
+    # Net heat can vanish even when individual sources and sinks are large.
+    heat = np.abs(load).sum()
+    if not 0 < heat < np.inf:
+        raise ValueError("Expected nonzero finite heat sources")
     reference = None
     for trial in range(repeat + 1):
         i = trial % len(methods)
         for method in methods[i:] + methods[:i]:
             steps = restarts = 0
             start = perf_counter()
-            if method == "DCT":
-                x = solve_layers(a, d, b, pardiso_threads=threads).ravel()
+            if method in ("DCT", "DCT-cuDSS"):
+                options = (
+                    dict(cuda=True) if method == "DCT-cuDSS" else dict(pardiso_threads=threads)
+                )
+                x = solve_layers(a, d, b, **options).ravel()
                 setup_ms = None  # numerical factors and backsolves alternate
                 accepted = True
             else:
@@ -89,7 +98,7 @@ def compare(a, d, b, sensors, *, methods, repeat, rtol, maxiter, threads):
                 passed=passed,
                 forward=norm(x - reference) / norm(reference),
                 output=norm(y - output) / norm(output),
-                balance=abs(loss / load.sum() - 1),
+                balance=abs(loss - load.sum()) / heat,
             )
             print(
                 f"{trial} {method:6} {total_ms / 1e3:.3f}s {steps} it  r={raw:.3g}  "
@@ -105,7 +114,9 @@ def main():
     parser.add_argument("--layers", type=int, default=8)
     parser.add_argument("--strength", type=float, default=1.0)
     parser.add_argument("--threads", type=int)
-    parser.add_argument("--methods", nargs="+", choices=["CPU-V", "GPU-V"], default=["CPU-V"])
+    parser.add_argument(
+        "--methods", nargs="+", choices=["DCT-cuDSS", "CPU-V", "GPU-V"], default=["CPU-V"]
+    )
     parser.add_argument("--repeat", type=int, default=3)
     parser.add_argument("--rtol", type=float, default=1e-8)
     parser.add_argument("--maxiter", type=int, default=200)

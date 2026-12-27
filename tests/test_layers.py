@@ -154,6 +154,36 @@ class CoupledTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 solve_layers(a, d, b)
 
+    def test_balanced_sources_and_distinct_direct_methods(self):
+        def rows(b, methods):
+            return list(
+                compare(
+                    self.a,
+                    self.d,
+                    b,
+                    sparse.eye(2),
+                    methods=methods,
+                    repeat=1,
+                    rtol=1e-10,
+                    maxiter=20,
+                    threads=1,
+                )
+            )
+
+        def direct(a, d, b, **kwargs):
+            return solve_layers(a, d, b)
+
+        with patch("research.sparse_solvers.layered.solve_layers", side_effect=direct) as calls:
+            with np.errstate(divide="raise", invalid="raise"):
+                out = rows(self.b - self.b.mean(), ["DCT", "DCT-cuDSS"])
+            cpu, gpu = dict(pardiso_threads=1), dict(cuda=True)
+            self.assertEqual([c.kwargs for c in calls.call_args_list], [cpu, gpu, gpu, cpu])
+            self.assertTrue(all(r["passed"] and r["balance"] < 1e-12 for r in out))
+        with self.assertRaisesRegex(ValueError, "heat"):
+            rows(self.b * 0, ["DCT"])
+        with self.assertRaisesRegex(ValueError, "known"):
+            rows(self.b, ["DCT", "invalid"])
+
     @unittest.skipUnless(find_spec("pyamg"), "Optional PyAMG")
     def test_shared_cycle_validated_on_full_matrix(self):
         rows = list(
