@@ -71,8 +71,17 @@ def sectors(split):
 class Surface:
     area: np.ndarray
     lift: sparse.csr_matrix
+    offset: np.ndarray | None = None  # local DC coordinates in µm at zero structural displacement
 
-    def project(self, responses):
+    def __post_init__(self):
+        if self.offset is not None and (
+            np.shape(self.offset) != (len(self.area), 3)
+            or np.iscomplexobj(self.offset)
+            or not np.isfinite(self.offset).all()
+        ):
+            raise ValueError("Expected three finite real reference coordinates per patch")
+
+    def project(self, responses, *, derivative=False):
         """G = Lᵀ G_node L. The final port is driven at h=1 only."""
         n = self.lift.shape[1]
         g = np.empty((len(responses), n, n), complex)
@@ -81,6 +90,8 @@ class Surface:
             g[h] = self.lift.T @ a[:-1, :-1] @ self.lift
             if h == 1:
                 free[h] = self.lift.T @ a[:-1, -1]
+        if self.offset is not None and not derivative:
+            free[0] = np.ravel(self.offset)
         return g, free
 
     def solve(self, responses, law, *, mix=1.0, initial=None):
@@ -229,7 +240,9 @@ class Anchor:
         )
 
     def slope(self, hz, force):
-        g, free = self.surf.project(response_slope(self.modes, hz, len(self.base) - 1))
+        g, free = self.surf.project(
+            response_slope(self.modes, hz, len(self.base) - 1), derivative=True
+        )
         return pairs((g @ force.reshape(*free.shape, 1))[..., 0] - free).ravel()
 
 
@@ -285,6 +298,8 @@ def _recover(frames, hz, cases, solver, block):
                     c, row = cases[i], checks[i]
                     jump = c.surface.lift.T @ (b @ u) * 1e6
                     actual[i][h] = jump.reshape(-1, 3)
+                    if h == 0 and c.surface.offset is not None:
+                        actual[i][h] += c.surface.offset
                     row["fe_N"] = max(row["fe_N"], np.linalg.norm(z @ u - f))
                     row["jump_um"] = max(
                         row["jump_um"], np.max(abs(actual[i][h] - c.orbit.displacement[h]))

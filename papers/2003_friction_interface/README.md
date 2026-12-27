@@ -102,3 +102,7 @@ $$
 [模型与单位](../../docs/disk_contact.md) · [本篇有限元脚本](fem.py) · [逐图对照表](comparison.csv)
 
 在仓库根目录运行 `python -m papers.2003_friction_interface.fem`，首次使用请先按[文献索引](../README.md)准备网格。结果在本篇 `results/fem/`。
+
+## 从几何过盈求预载
+
+[装配与复核](installation.py)先求静态接触力和剩余间隙，再从总位移和增量位移两种坐标独立求振动响应。见[装配方程与刚度导数对照](../../docs/shroud_installation.md)。运行 `python -m papers.2003_friction_interface.installation --harmonics 7 --continuous`，改用 `--stiffness` 可比较同一条峰在固定过盈和固定预载下的灵敏度。

@@ -156,7 +156,11 @@ def verify(frames, model, point, solver="scipy", *, preload_direction=None):
     case, history = correct(frames, hz, maps, point.case, solver)
     [(case, row)] = recover(frames, hz, [case], solver)
     eq = replace(
-        model, law=case.law, grid=case.grid, preload_offset=case.orbit.preload_offset
+        model,
+        surf=case.surface,
+        law=case.law,
+        grid=case.grid,
+        preload_offset=case.orbit.preload_offset,
     ).balance(hz)
     q = pairs(case.orbit.displacement.reshape(eq.free.shape))
     slopes, dual = field_adjoint(
@@ -204,7 +208,11 @@ def locus(model, guess, pressures):
 def sweep(model, top, step=1.0, count=16):
     """以校正峰为中心向两边扫频 / Warm-start both sides separately."""
     current = replace(
-        model, law=top.case.law, grid=top.case.grid, preload_offset=top.case.orbit.preload_offset
+        model,
+        surf=top.case.surface,
+        law=top.case.law,
+        grid=top.case.grid,
+        preload_offset=top.case.orbit.preload_offset,
     )
     rows = {top.hz: top.amplitude}
     for sign in (-1, 1):

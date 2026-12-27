@@ -68,6 +68,7 @@ CHAPTERS.extend(
         ("jenkins-variation", "连续黏滑的周期变分", DOCS / "jenkins_variation.md"),
         ("shroud-continuous", "重新求峰与导数变号", DOCS / "shroud_continuous.md"),
         ("shroud-pressure", "总预载、径向分布与峰高曲率", DOCS / "shroud_pressure.md"),
+        ("shroud-installation", "装配过盈、初始间隙与峰高导数", DOCS / "shroud_installation.md"),
         ("fe-plan", "叶盘有限元扩展计划", DOCS / "fem_plan.md"),
         ("map", "架构与扩展", DOCS / "architecture.md"),
         ("papers", "Petrov 系列导读", DOCS / "petrov.md"),
