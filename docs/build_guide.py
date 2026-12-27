@@ -27,6 +27,7 @@ CHAPTERS = [
     ("contact-krylov", "近掠碰与高阶端口求解", DOCS / "contact_krylov.md"),
     ("contact-family", "折返灵敏度、三解与两周期", DOCS / "contact_family.md"),
     ("contact-limits", "高阶折返与奇次幅值延拓", DOCS / "contact_limits.md"),
+    ("contact-adaptive", "跳阶恢复与两周期停阶", DOCS / "contact_adaptive.md"),
 ]
 for book in sorted((DOCS / "methods").glob("*.ipynb")):
     first = json.loads(book.read_text(encoding="utf8"))["cells"][0]

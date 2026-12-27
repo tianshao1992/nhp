@@ -229,6 +229,8 @@ python -m research.sparse_solvers.contact_duration --target 562.6 --samples 512 
 
 [高阶折返与奇次幅值延拓](../../docs/contact_limits.md)延续同一工况。`contact_limits --order 383` 从两支分别追到局部极大值，再核对各刚度的交点。`contact_amplitude --orders 479 543 607 735 863` 在相同阶次下比较固定刚度与奇次幅值预测。[实验 16](../../docs/methods/16_contact_amplitude.ipynb)给出从标量例子到接触链的过程。
 
+[跳阶、两周期停阶与矩阵自由校正](../../docs/contact_adaptive.md)配套[实验 17](../../docs/methods/17_contact_adaptive.ipynb)。`contact_validation --max-skips` 允许在校正失败后重新累计确认。`contact_adaptive` 先写频域决定，再从单周期解独立得到两段时域参照。`--section-krylov-order 15` 只替换幅值截面线性求解，`--retry-seed` 可重建首阶初值。`contact_amplitude --repeats 3` 比较两种线性校正，须排除预热并先检查精度。
+
 - [遗漏共振](contact_resonance.py)用独立的分段仿射解检查是否过早停阶。
 - [刚度窗口](contact_survey.py)按弧长追踪第一条连通支。`--transfer` 允许跨阶传递峰点与切线，失败后尝试从较低刚度重新出发并保留原因。
 - [三阶峰位比较](contact_window.py)逐阶判断固定目标在局部最大值的哪一侧。未决、位于峰顶上方、求根失败需分开记录。

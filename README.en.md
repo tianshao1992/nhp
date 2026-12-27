@@ -100,6 +100,8 @@ The [paper catalog](papers/README.md) covers 30 Petrov entries and the Wang isol
 
 **Resolving weak subharmonics.** [Lab 16](docs/methods/16_contact_amplitude.ipynb) fixes the norm of the odd harmonics, solves for stiffness, then checks both predictors at the same stiffness. [The comparison](docs/contact_limits.md) shows how harmonic truncation shifts a fold and distorts a small alternating response even at tiny equilibrium residuals.
 
+**Can an order check miss a weak response?** [Lab 17](docs/methods/17_contact_adaptive.ipynb) isolates alternating motion. [The study](docs/contact_adaptive.md) tests bounded restarts at a fold, the limits of neighboring orders and two linear solvers for an amplitude constraint. A separate two-leg shooting calculation checks the frequency-domain decisions.
+
 ```bash
 git clone https://github.com/tianshao1992/nhp.git
 cd nhp

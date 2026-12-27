@@ -2,7 +2,7 @@
 
 # nhp · 非线性振动的谐波平衡求解器
 
-**Nonlinear Harmonic Balance in PyTorch**　[English](README.en.md) · [更新日志](CHANGELOG.md) · [四本入门教程](demo/tutorials/README.md) · [14 本基础算例](demo/basics/README.md) · [叶冠摩擦与 CPU/GPU 实测](research/benchmarks/README.md) · [工业算例下载与测试](research/benchmarks/industrial/README.md) · [算例解析](docs/showcase.md) · [图解入门](docs/README.md) · [十六个数值实验](docs/methods/README.md) · [论文逐图对照](papers/README.md) · [探索中的算例](research/README.md)
+**Nonlinear Harmonic Balance in PyTorch**　[English](README.en.md) · [更新日志](CHANGELOG.md) · [四本入门教程](demo/tutorials/README.md) · [14 本基础算例](demo/basics/README.md) · [叶冠摩擦与 CPU/GPU 实测](research/benchmarks/README.md) · [工业算例下载与测试](research/benchmarks/industrial/README.md) · [算例解析](docs/showcase.md) · [图解入门](docs/README.md) · [十七个数值实验](docs/methods/README.md) · [论文逐图对照](papers/README.md) · [探索中的算例](research/README.md)
 
 **大型系统求解**　[RTX 3090 与 A40 单卡复测](research/benchmarks/gpu_validation/README.md)从三维弹性多重网格、分区 Schur 迭代和摩擦接触扫参出发，给出固定版本的复算命令、千万自由度测试和内存预算。
 
@@ -176,6 +176,7 @@ $$
 | 固定刚度求导奇异，折返值还能求导吗？ | 一个增广伴随方程复用三列接触导数 | [实验 14](docs/methods/14_turn_sensitivity.ipynb)用六次邻点求峰与时域解复核，附[精度和计时](docs/contact_family.md) |
 | 三条同频解中有一条失稳，接下来会发生什么？ | 弧长、返回矩阵、两周期谐波平衡 | [实验 15](docs/methods/15_contact_family.ipynb)定位乘子穿过 −1，在十个刚度点确认稳定的两周期解 |
 | 两周期解快要并回单周期解，怎样追下去？ | 给定奇次幅值，释放刚度，再回到原刚度复核 | [实验 16](docs/methods/16_contact_amplitude.ipynb)比较两种预测，解释[高阶截断怎样改变局部解数和弱信号误差](docs/contact_limits.md) |
+| 平衡残差很小，交替运动就算准了吗？ | 检查奇次尺度、跨阶跨度和独立的两周期返回 | [实验 17](docs/methods/17_contact_adaptive.ipynb)分离交替量。[对照实验](docs/contact_adaptive.md)展示跳阶恢复、错误停阶和幅值截面的两种线性解法 |
 | 粘滑与分离怎样改变响应？ | [事件积分](nhp/forces/events.py)、伪弧长延拓 | [接触论文图 2–8](papers/2003_friction_interface/README.md)共 44 条轨迹、16,307 个点，按列明的相位与预载假设，37 个选定读数落在估读容差内 |
 | 改变刚度、间隙或预载时峰值如何变化？ | `ParameterSweep`、`ParameterGrid`、`PeakTrack` | [恒预载摩擦寻优](docs/methods/04_resonance.ipynb)得到该模型基频峰的局部最优预载约 410.17 |
 | 导数不连续时怎样追峰？ | `PeakSearch` 双侧复解、局部重扫、参数二分 | [周期分离](papers/2006_direct_resonance/results/fig4_tracking.csv)的 637 个工况中，574 个光滑峰、41 个尖峰候选，22 个窗内未确认 |
