@@ -7,6 +7,7 @@ import numpy as np
 
 from nhp.analysis.contact_cycle import _inspect
 from nhp.fem import ContactHarmonics
+from nhp.local import SolverError
 from nhp.tools.Results import write_csv
 from research.sparse_solvers.contact_branch import (
     CASES,
@@ -108,17 +109,20 @@ def local_arcs(solver, case, points, orders, *, offset=5e-4, step=5e-5, limit=50
             raise ArithmeticError(f"No maximum bracketed near the anchor at H{h}")
 
 
-def transfer_arcs(solver, case, points, orders, *, targets=(), width=1.25e-5):
+def transfer_arcs(solver, case, points, orders, *, targets=(), width=1.25e-5, fallback=True):
     """Carry the maximum between orders even if a particular target disappears.
 
     两侧都低于目标才允许数交点。范围过宽时缩短截面，过窄时加宽。
-    An unresolved chart raises. A new trace from a lower anchor remains possible.
+    If the chart fails, try a fresh trace from the original rising branch.
+    The replacement maximum carries the transfer error. No branch is invented
+    when both methods fail. Set fallback=False to test the transfer alone.
     """
     peak = next((p for p in points if p.turn), None)
     if peak is None or peak.turn != "max" or not 0 < width < np.inf:
         raise ValueError("Need a first maximum and a positive half-width")
     if targets and not min(targets) > max(points[0].k, points[-1].k):
         raise ValueError("The initial arc must cover both sides of the targets")
+    offset = min(0.0015, 0.8 * (1 - points[0].k / peak.k))
     yield case, points
     for h in orders:
         if h <= len(peak.d) - 1:
@@ -133,11 +137,20 @@ def transfer_arcs(solver, case, points, orders, *, targets=(), width=1.25e-5):
             if targets and min(targets) <= max(arc[0].k, arc[-1].k):
                 reason = "Target outside the two corrected flanks"
                 continue
-            peak = arc[1]
-            yield fine, arc
             break
         else:
-            raise ArithmeticError(f"Unresolved transfer at H{h}: {reason}")
+            if not fallback or offset <= 0:
+                raise ArithmeticError(f"Unresolved transfer at H{h}: {reason}")
+            try:
+                _, (_, arc) = local_arcs(solver, case, points, [h], offset=offset, targets=targets)
+            except (ArithmeticError, ValueError, SolverError, np.linalg.LinAlgError) as exc:
+                raise ArithmeticError(
+                    f"Unresolved transfer at H{h}: {reason}. Anchor: {exc}"
+                ) from exc
+            i = next(i for i, p in enumerate(arc) if p.turn)
+            arc[i] = replace(arc[i], fallback=reason)
+        peak = next(p for p in arc if p.turn)
+        yield fine, arc
 
 
 def follow_maximum(solver, case, points, orders, **options):
@@ -154,6 +167,7 @@ def describe(case, pt):
         slope=pt.slope,
         residual=pt.residual,
         turn=pt.turn,
+        fallback=pt.fallback,
         modes=" ".join(m for m, _ in events),
         slip=cycle.sliding_fraction,
         loss=cycle.loss,

@@ -99,7 +99,15 @@ class ContactDiscoveryTests(unittest.TestCase):
         self.assertAlmostEqual(higher[1].k, 562.651802, delta=2e-5)
         self.assertEqual(intersections(solver, fine, lifted, target), [])
         with self.assertRaisesRegex(ArithmeticError, "Unresolved transfer"):
-            list(transfer_arcs(solver, case, points, [127], width=1e-10))
+            list(transfer_arcs(solver, case, points, [127], width=1e-10, fallback=False))
+        with patch(
+            "research.sparse_solvers.contact_survey.transfer_maximum",
+            side_effect=ArithmeticError("chart"),
+        ):
+            _, (_, recovered) = transfer_arcs(solver, case, points, [127])
+        backup = next(p for p in recovered if p.turn)
+        self.assertEqual(backup.fallback, "chart")
+        self.assertAlmostEqual(backup.k, tip.k, delta=2e-6)
 
         with self.assertRaisesRegex(ValueError, "Local targets"):
             list(local_arcs(solver, case, points, [127], offset=1.5e-4, targets=[550]))

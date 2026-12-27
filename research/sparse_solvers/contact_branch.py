@@ -118,6 +118,7 @@ class Point:
     residual: float
     turn: str = ""
     direction: np.ndarray | None = None
+    fallback: str = ""
 
 
 def transfer_maximum(solver, case, peak, *, width=1.25e-5):
