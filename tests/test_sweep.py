@@ -38,6 +38,58 @@ def mat_contents(sweep):
 
 
 class SweepTests(unittest.TestCase):
+    def test_secant_predicts_the_initial_branch_before_correcting(self):
+        # A long, converged fixed-frequency jump from the initial state can
+        # switch from the middle to the high root, or the unique to the low root.
+        def root(w, index):
+            d, g = 40 - w**2, 0.4 * w
+            roots = np.roots([2.25, 3 * d, d**2 + g**2, -100])
+            y = sorted(z.real for z in roots if abs(z.imag) < 1e-10)[index]
+            return np.array([0.0, 0.0, -g * y / 10, (d + 1.5 * y) * y / 10])
+
+        for method in ("analytic", "ad"):
+            p = HarmonicBalance(
+                Model(K=40, C=0.4, M=1),
+                HarmonicLoad((0,), sine=10),
+                Cubic((0,), k=2),
+                HBConfig(1, 32, method),
+            )
+            for a, b, c, i in ((6.15, 7.1, 7.2, -1), (7.4, 7.3, 7.25, 1), (7.525, 7.5, 7.475, 1)):
+                with self.subTest(method=method, start=a):
+                    cfg = FrequencySweep(a, c, probe=b, secant=True, endpoints=True)
+                    curve = cfg.solve(p, initial=root(a, i) if i == 1 else None)
+                    self.assertIsNone(curve.failure)
+                    np.testing.assert_array_equal(curve.values[[0, 1, -1]], [a, b, c])
+                    for w, q in zip(curve.values, curve.coefficients, strict=True):
+                        np.testing.assert_allclose(q.ravel(), root(w, i), rtol=0, atol=1e-8)
+                    if a == 7.525:
+                        self.assertGreater(curve.iterations[1, 0], 0)
+                    np.testing.assert_allclose(curve.force, 2 * curve.displacement**3, atol=1e-10)
+
+    def test_failed_secant_probe_restores_the_start_and_never_publishes_substeps(self):
+        p = oscillator()
+        a = 7.525
+        d, g = 40 - a**2, 0.4 * a
+        y = sorted(np.roots([2.25, 3 * d, d**2 + g**2, -100]))[1]
+        seed = np.array([0, 0, -g * y / 10, (d + 1.5 * y) * y / 10, 0, 0])
+        # This branch terminates before the requested frequency.
+        cfg = FrequencySweep(a, 7.55, probe=7.55, secant=True, max_step=5)
+        with self.assertWarnsRegex(RuntimeWarning, "Secant probe failed"):
+            curve = cfg.solve(p, initial=seed)
+        np.testing.assert_array_equal(curve.values, [a])
+        self.assertIn("move the probe closer", curve.failure)
+        np.testing.assert_allclose(curve.coefficients[0, 0], seed, atol=1e-9)
+        np.testing.assert_allclose(curve.displacement, p.aft.x_time.detach().numpy())
+        np.testing.assert_allclose(curve.force, p.aft.f_time.detach().numpy())
+
+        # A different trial actually converges, but on a remote root. A
+        # one-attempt budget must reject it without appending it to the curve.
+        cfg = FrequencySweep(a, 7.085, probe=7.085, secant=True, max_step=1)
+        with self.assertWarnsRegex(RuntimeWarning, "correction exceeded"):
+            rejected = cfg.solve(p, initial=seed)
+        np.testing.assert_array_equal(rejected.values, [a])
+        np.testing.assert_allclose(rejected.displacement, curve.displacement)
+
     def test_probe_remains_on_upper_duffing_branch(self):
         # H=1: y = A² solves y[(40 - w² + 1.5y)² + (0.4w)²] = 100.
         # The unique initial root continues into the largest of three roots.
