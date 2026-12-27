@@ -61,6 +61,11 @@ class ContactDiscoveryTests(unittest.TestCase):
         self.assertEqual(len(roots), 2)
         self.assertGreater(np.max(abs(roots[0].displacement - roots[1].displacement)), 1e-6)
         self.assertTrue(all(root.field_residual < 1e-8 for root in roots))
+        # The inserted maximum itself can be the first exit, even when both
+        # sampled endpoints are inside the window. Do not include the return.
+        clipped = list(branch(solver, case, 562.6, d, bounds=(562.6, target)))
+        self.assertEqual(clipped[-1].turn, "max")
+        self.assertEqual(len(intersections(solver, case, clipped, target)), 1)
         track = list(
             local_arcs(solver, case, points, [127], offset=1.5e-4, step=2.5e-5, targets=[target])
         )
@@ -97,6 +102,14 @@ class ContactDiscoveryTests(unittest.TestCase):
             self.assertEqual([r.displacement[0, 0] for r in roots], [1, 3, 5])
             with self.assertRaisesRegex(ArithmeticError, "repeated"):
                 intersections(None, CASES[31], points[:2] + points[:1], 2)
+
+    def test_always_open_moves_in_stiffness_only(self):
+        case = replace(CASES[31], preload=-100.0, step=3e-4)
+        solver = ContactHarmonics(*chain(4))
+        arc = list(scan(solver, case, [10.0, 10.1], 5))
+        (root,) = intersections(solver, case, arc, 10.05)
+        np.testing.assert_allclose(root.displacement, arc[0].d, atol=1e-13, rtol=0)
+        self.assertLess(root.field_residual, 1e-10)
 
     def test_replay_does_not_confuse_probe_vetoes_with_the_original_policy(self):
         policy = AdaptiveContact((1, 3, 5, 7, 9), probe=2)

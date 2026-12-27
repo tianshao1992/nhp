@@ -134,6 +134,8 @@ def _walk(solver, case, k, d, limit, step, refine):
         y = arc._advance(y, path.equations, torch.ones_like(y), 1.0, lambda _: True, ("kn",))
         end = point(y, arc.last_tangent, arc.last_info.scaled_residual)
         if refine:
+            if end.slope == 0 or slope == 0:
+                raise ArithmeticError("Stationary endpoint needs a shifted arc step")
             if slope * end.slope < 0:
                 # 不在回程重启求解器。Insert a turn without changing the arc direction.
                 z, t = refine_turn(path.equations, prev, y)
@@ -160,9 +162,9 @@ def branch(solver, case, k, d, *, bounds, limit=150, step=None):
     lo, hi = bounds
     if not 0 < lo <= k < hi < np.inf or limit < 1:
         raise ValueError("Require a positive stiffness window, start inside it and a step budget")
-    for pt, info in _walk(solver, case, k, d, limit, step, True):
+    for i, (pt, _) in enumerate(_walk(solver, case, k, d, limit, step, True)):
         yield pt
-        if info is not None and (pt.k <= lo or pt.k >= hi):
+        if i and (pt.k <= lo or pt.k >= hi):
             return
     raise ArithmeticError("Stiffness trace did not exit within the step budget")
 
@@ -175,8 +177,15 @@ def crossing(solver, case, target, left, right):
         return None
     seed = d0 + (d1 - d0) * ((target - k0) / (k1 - k0))
     out = correct(solver, case.law(target), case.order, seed, omega=case.omega)
-    if np.linalg.norm(out.displacement - seed) > np.linalg.norm(d1 - d0):
+    # Use the same scaled chart as the corrector, even for a fully open contact.
+    width = SCALE * np.log(k1 / k0)
+    if not np.linalg.norm(out.displacement - seed) <= np.hypot(np.linalg.norm(d1 - d0), width):
         raise ArithmeticError("Fixed-k correction left the local bracket")
+    chord = d1 - d0
+    length2 = np.vdot(chord, chord).real + width**2
+    along = np.vdot(chord, out.displacement - d0).real + width * SCALE * np.log(target / k0)
+    if not length2 > 0 or not -1e-6 <= along / length2 <= 1 + 1e-6:
+        raise ArithmeticError("Corrected root is outside the projected chord")
     return out
 
 

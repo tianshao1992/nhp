@@ -39,3 +39,12 @@ class TurnTests(unittest.TestCase):
 
         with self.assertRaisesRegex(ArithmeticError, "stationary"):
             refine_turn(corner, point(-0.4, 0.08), point(0.4, 0.08))
+
+    def test_corner_with_zero_subgradient(self):
+        def corner(z, jacobian):
+            x, p = z[0]
+            j = point(-0.2 * torch.sign(x), 1)[None] if jacobian else None
+            return (p - 0.2 * abs(x)).reshape(1, 1), j
+
+        with self.assertRaisesRegex(ArithmeticError, "jump"):
+            refine_turn(corner, point(-0.4, 0.08), point(0.4, 0.08))

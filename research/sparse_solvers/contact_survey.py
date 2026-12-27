@@ -39,11 +39,6 @@ def intersections(solver, case, points, target):
         out = crossing(solver, case, target, (left.k, left.d), (right.k, right.d))
         if out is None:
             continue
-        chord = right.d - left.d
-        length2 = np.vdot(chord, chord).real
-        along = np.vdot(chord, out.displacement - left.d).real
-        if not length2 > 0 or not -1e-6 <= along / length2 <= 1 + 1e-6:
-            raise ArithmeticError("Corrected root is outside the projected chord")
         if any(np.max(abs(out.displacement - other.displacement)) <= 1e-7 for other in roots):
             raise ArithmeticError("Distinct brackets led to unresolved or repeated roots")
         roots.append(out)

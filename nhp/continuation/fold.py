@@ -14,7 +14,8 @@ def refine_turn(equations, left, right, *, tol=1e-12, slope_tol=1e-7):
     Inputs are scaled (1, n) double tensors on the same short arc. equations(z, True)
     returns (R, J) with n−1 rows, equations(z, False) returns (R, None).
     Returns the corrected state and unit tangent. A single transverse chart and
-    a sign change are required. This does not classify bifurcations.
+    a sign change are required. Two nested probes reject unresolved jumps
+    in slope. This local check does not prove smoothness or classify bifurcations.
 
     以两点连线作局部坐标。在每个截面重解平衡，再对定向切线的末分量求零点。
     """
@@ -66,6 +67,15 @@ def refine_turn(equations, left, right, *, tol=1e-12, slope_tol=1e-7):
     z, t = section(u)
     if not abs(t[0, -1].item()) <= slope_tol:
         raise ArithmeticError("Sign change without a resolved stationary tangent")
+    # abs'(0) may be reported as zero at a corner. 光滑折返的双侧斜率随间距缩小。
+    du = min(1e-3, u, 1 - u)
+    if du <= 1e-10:
+        raise ArithmeticError("Turn too close to an endpoint to check both sides")
+    outer = max(abs(slope(u - du)), abs(slope(u + du)))
+    if outer > 8 * slope_tol:
+        inner = max(abs(slope(u - du / 4)), abs(slope(u + du / 4)))
+        if not inner < 0.75 * outer:
+            raise ArithmeticError("Unresolved jump around a stationary tangent")
     return z, t
 
 
