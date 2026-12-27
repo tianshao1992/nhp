@@ -7,7 +7,31 @@ import numpy as np
 from scipy.sparse import csr_matrix, diags
 from scipy.sparse.linalg import splu
 
-from nhp.fem.ports import PortUpdate
+from nhp.fem import PortUpdate, port_receptance
+
+
+class ReceptanceTests(unittest.TestCase):
+    def test_complex_ports_general_dynamics_and_partial_block(self):
+        rng = np.random.default_rng(22)
+        z = np.eye(8) + 1j * rng.normal(size=(8, 8))
+        b = rng.normal(size=(5, 8)) + 1j * rng.normal(size=(5, 8))
+        expected = b @ np.linalg.solve(z, b.conj().T)
+        for rows in (b, csr_matrix(b)):
+            solve = Mock(side_effect=lambda rhs: np.linalg.solve(z, rhs))
+            actual = port_receptance(solve, rows, block=2)
+            np.testing.assert_allclose(actual, expected, atol=1e-13)
+            self.assertEqual([c.args[0].shape[1] for c in solve.call_args_list], [2, 2, 1])
+
+    def test_reject_invalid_rows_and_lost_rhs_axes(self):
+        for rows in ([], [1], [[np.inf]], np.ones((0, 4))):
+            with self.assertRaises(ValueError):
+                port_receptance(np.copy, rows)
+        for size in (True, 0, 1.5):
+            with self.assertRaises(ValueError):
+                port_receptance(np.copy, [[1]], block=size)
+        for solve in (np.ravel, lambda x: x * np.nan):
+            with self.assertRaises(ArithmeticError):
+                port_receptance(solve, [[1]])
 
 
 class PortUpdateTests(unittest.TestCase):

@@ -1,7 +1,35 @@
-"""局部弹簧刚度更新 / Woodbury solves with a fixed real SPD base matrix."""
+"""局部端口 / Block receptances and real SPD spring updates."""
+
+from numbers import Integral
 
 import numpy as np
-from scipy.sparse import issparse
+from scipy.sparse import csr_matrix, issparse
+
+
+def port_receptance(solve, rows, *, block=16):
+    """G = B Z⁻¹ Bᴴ for port rows B. Keep only a block of full fields.
+
+    solve handles a dense n × b RHS and may return complex values. Include
+    external loads as extra rows. 不假设动刚度对称，不对 G 作对称化。
+    """
+    if not isinstance(block, Integral) or isinstance(block, bool) or block < 1:
+        raise ValueError("block must be a positive integer")
+    if np.ndim(rows) != 2 or not min(np.shape(rows)):
+        raise ValueError("Expected nonempty port rows")
+    b = csr_matrix(rows)
+    if b.dtype.kind not in "iufc" or not np.isfinite(b.data).all():
+        raise ValueError("Expected finite numeric port rows")
+    p, n = b.shape
+    out = np.empty((p, p), dtype=complex)
+    for i in range(0, p, block):
+        batch = b[i : i + block]
+        x = np.asarray(solve(batch.conj().T.toarray(order="F")))
+        if x.shape != (n, batch.shape[0]) or not np.isfinite(x).all():
+            raise ArithmeticError("Expected finite displacement columns matching the RHS")
+        out[:, i : i + block] = b @ x
+    if not np.isfinite(out).all():
+        raise ArithmeticError("Non-finite port receptance")
+    return out
 
 
 def _real(a):
