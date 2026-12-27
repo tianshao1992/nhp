@@ -34,6 +34,18 @@ python -m docs.build_pages
 
 </details>
 
+## 2026-12-28 · 实正定序列的 GPU 分解与分层导热
+
+**影响** 新增 `nhp.fem.cudss_sequence` 与 `solve_layers(..., cuda=True)`。同模式实正定 CSR 复用 cuDSS 分析，系数变化后重新做数值分解。与 PARDISO 路径互斥。`layered` 的热平衡改用载荷绝对值之和归一化。见[复算与适用边界](docs/reuse_and_checks.md)。
+
+**复核** 实跑 `tests.test_cudss_sequence`、`tests.test_layers`、`tests.test_sequence_benchmark` 等 60 项专项，在三台主机逐列核对三对角、NASA 4704 和 Rail 79,841，并校验八层模型的全矩阵回代和测点。序列使用单线程 CPU 基准和单卡独立复测，跨平台末位差单列。此批未重跑整库。
+
+- [66b80c0](https://github.com/tianshao1992/nhp/commit/66b80c002e9717621a1e26d05fd2e2e692d2c2f0) Document same-pattern GPU solves and verified layered heat balance
+- [34a1e71](https://github.com/tianshao1992/nhp/commit/34a1e711a1d8778cb7af5ba657d853ca1fc9e619) Pair cuDSS and PARDISO analysis reuse with independent industrial matrix checks
+- [28ac811](https://github.com/tianshao1992/nhp/commit/28ac81101a372005c9b561689639bd1a01baab86) Compare GPU direct section solves on the layered rail and handle zero net heat
+- [9f9b994](https://github.com/tianshao1992/nhp/commit/9f9b9948580ef3a18e3190446fef4660986cf538) Offer cuDSS for layered SPD sections and reuse one analysis across cosine modes
+- [4e3d786](https://github.com/tianshao1992/nhp/commit/4e3d786e3e485d036899ce9de99d6a203e2ebc45) Reuse cuDSS symbolic analysis for validated SPD sequences with fixed device storage
+
 ## 2026-12-28 · 稀疏测试顺序与环境隔离
 
 **影响** PARDISO、工业矩阵和气藏测试只替换 Python 读取的环境副本，避免 Windows 在还原整个进程环境时删除原值为空的变量，导致后续 Git 子进程出错。求解器行为不变。
