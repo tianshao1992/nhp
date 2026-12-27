@@ -34,6 +34,18 @@ python -m docs.build_pages
 
 </details>
 
+## 2026-12-28 · 复移位扫频的误判与补偿核验成本
+
+**影响** `ShiftedKrylov.solve` 和 `solve_many` 共用原始复矩阵的补偿回代。先估计各自由度上的力，再对可能改变判定的列分块求和。基用尽后，允许利用已有投影最多修正两次。构造时设 `refine_steps=0` 可关闭修正，返回值的 `refinements` 记录实际接受次数。参见[轻阻尼振子和陀螺仪复算](docs/reuse_and_checks.md)。
+
+**复核** 运行 `tests.test_shifted`、`tests.test_gyro_response`、`tests.test_reuse_benchmark`、`tests.test_industrial`、`tests.test_residual` 和 `tests.test_cudss_sequence`，三台主机同一提交 `755bd46` 各通过 51 项。对照共振、刚性支座、奇异点、重复下标、空行及临界残差。用真实结构五个频点复查完整方程、位移和十二个检测通道。分块核验配对只比较相同补偿策略的实现成本。
+
+- [7215bbc](https://github.com/tianshao1992/nhp/commit/7215bbcd1b992e52f80c388d5c530bda604c43cd) Document resonance checks and the cost of verifying a real gyroscope sweep
+- [755bd46](https://github.com/tianshao1992/nhp/commit/755bd460149e92b1497901c8dc8592aa671b4b54) Accelerate sparse pencil checks with segmented exact leading sums and a full fallback
+- [2b3c178](https://github.com/tianshao1992/nhp/commit/2b3c17887fafb819d0b5847483d47a40b712894f) Screen shifted residual roundoff with actual displacements at stiff supports
+- [aa96fb6](https://github.com/tianshao1992/nhp/commit/aa96fb63134a41444d87836e2669d13a6ceff31c) Refine rejected resonant shifts in the existing Arnoldi space with independent acceptance
+- [f277daa](https://github.com/tianshao1992/nhp/commit/f277daa1c6e408b1c76a474abd7ae4eb63f45039) Recheck cancellation-sensitive Krylov shifts against the original complex pencil
+
 ## 2026-12-28 · 定频配点兼容和延拓探点的解支归属
 
 **影响** 恢复 `TimeCollocation` 的定频平衡调用，仅在追峰预校正需要时传入参数覆盖。`FrequencySweep` 和 `ParameterSweep` 的探点统一从已校正起点出发，降低独立线性初值导致的跳支风险。过大探测间隔仍需独立检查。
