@@ -22,18 +22,23 @@ def oscillators():
     return dict(A=sparse.diags(k), aux=aux)
 
 
+def weak_detector():
+    w = 2 * np.pi * 1800
+    aux = dict(
+        M=sparse.diags([0.125, 1.0]) / w**2,
+        B=sparse.csr_matrix([[1.0], [1e-9]]),
+        C=sparse.csr_matrix([[0.0, 1.0]]),
+        cname=["weak"],
+    )
+    return dict(A=sparse.eye(2, format="csr"), aux=aux)
+
+
 class GyroTests(unittest.TestCase):
     def test_small_load_at_resonance_requires_an_independent_detector_check(self):
         # At resonance the second oscillator sees only stiffness damping.
         # A tiny second force lets GMRES stop with almost no detector response.
         w = 2 * np.pi * 1800
-        aux = dict(
-            M=sparse.diags([0.125, 1.0]) / w**2,
-            B=sparse.csr_matrix([[1.0], [1e-9]]),
-            C=sparse.csr_matrix([[0.0, 1.0]]),
-            cname=["weak"],
-        )
-        model = dict(A=sparse.eye(2, format="csr"), aux=aux)
+        model = weak_detector()
         reference, loose = sweep(model, hz=[1800])
         expected = 0.055e-6 * 1e-9 / (w * 1e-6)
         self.assertAlmostEqual(reference["amplitude"] / expected, 1.0, places=12)
@@ -47,6 +52,44 @@ class GyroTests(unittest.TestCase):
         self.assertTrue(tight["passed"])
         self.assertEqual(tight["response_rtol"], 1e-10)
         self.assertAlmostEqual(tight["amplitude"] / expected, 1.0, places=10)
+
+    def test_batch_shares_later_directions_before_checking_weak_detector(self):
+        hz = [1800, 5100, 1800]
+        rows = list(sweep(weak_detector(), ["Static-SuperLU", "Batch-SuperLU"], hz, block=2))
+        direct, single, batch = rows[:3], rows[3:6], rows[6:]
+        self.assertTrue(single[0]["balance_passed"])
+        self.assertFalse(single[0]["passed"])
+        self.assertGreater(single[0]["output_error"], 0.99)
+        self.assertEqual([r["steps"] for r in single], [1, 1, 0])
+        self.assertEqual([r["steps"] for r in batch], [2, 0, 0])
+        self.assertEqual([r["block_start"] for r in batch], [True, False, True])
+        self.assertEqual([r["hz"] for r in batch], hz)
+        for point, reference in zip(batch, direct, strict=True):
+            self.assertEqual(point["field_dimension"], 2)
+            self.assertEqual(point["block"], 2)
+            self.assertTrue(point["passed"])
+            self.assertLess(point["output_error"], 1e-11)
+            self.assertAlmostEqual(point["amplitude"] / reference["amplitude"], 1, places=11)
+        # A block of one cannot borrow the next frequency's direction.
+        narrow = list(sweep(weak_detector(), ["Batch-SuperLU"], hz, block=1))
+        self.assertFalse(narrow[3]["passed"])
+
+    def test_batch_limits_and_device_routing(self):
+        for bad in (0, -1, False, 1.5):
+            with self.assertRaisesRegex(ValueError, "block"):
+                list(sweep(oscillators(), ["Batch-SuperLU"], block=bad))
+        with self.assertRaisesRegex(ValueError, "cuda_replay"):
+            list(sweep(oscillators(), ["SuperLU"], cuda_replay=True))
+        # Here replay is unnecessary. A requested screen must not be counted as used.
+        rows = list(
+            sweep(
+                oscillators(), ["SuperLU", "Batch-SuperLU"], hz=[2384], maxiter=1, cuda_replay=True
+            )
+        )
+        self.assertEqual([r["cuda_replay"] for r in rows], [False, False, True])
+        self.assertEqual([r["cuda_checks"] for r in rows], [0, 0, 0])
+        self.assertFalse(rows[-1]["passed"])
+        self.assertEqual(rows[-1]["info"], 1)
 
     def test_unsuccessful_solver_status_can_never_pass(self):
         def stopped(d, b, *_):
