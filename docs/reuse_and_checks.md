@@ -74,6 +74,34 @@ python -m research.sparse_solvers.sequence_benchmark --backend pardiso --case ra
 python -m research.sparse_solvers.layered --section 79841 --layers 8 --strength 1 --threads 1 --methods DCT-cuDSS --repeat 4 --rtol 1e-8
 ~~~
 
+### 两个容易改变分层结果的细节
+
+**热交换是否还存在。** [派生钢轨](../research/sparse_solvers/layered.py)取集总质量向量 $m$ 和正的无量纲强度 $s$，令 $d_i=s\,m_i \sum_{uv}K_{uv}/\sum_j m_j$。扩散项正负相消，剩下的边界散热可能很小。取
+
+$$
+K=\begin{bmatrix}1&t&-1\\t&1&-1\\-1&-1&2\end{bmatrix},\qquad t=2^{-54}.
+$$
+
+顺序主子式为 $1,1-t^2,2t(1-t)$，均为正。先逐行求和再相加可能把 $2t$ 舍入为零，意外转入完全无耦合路径。用 `math.fsum` 直接累加 CSR 存储值和集总质量，再用 `frexp` 与 `ldexp` 单独传递二进制指数，防止仅改变质量单位就让中间比值溢出。分母、散热和各层耦合必须有限且为正。先前装配已舍去的系数无法恢复，极端病态例只用于核对耦合构造，不要求用双精度完成求逆。
+
+本机对 Rail 79,841 用输入二进制数的精确整数累加作对照。原求和比正确舍入结果低 210 个相邻浮点间隔，新求和精确吻合。代价是一次性耦合准备中位耗时从约 0.60 ms 增至 17.25 ms，单线程预热后交替八轮。该成本不在上述分解计时内。可运行 `python -m unittest tests.test_layers.RailCouplingTests`，其中还包括退化散热、质量单位和不可表示的最终系数。
+
+**排序能改变分解的填充量。** `solve_layers` 默认仍用 SuperLU 的 `MMD_AT_PLUS_A`。仅在 SuperLU 路径上可通过 `superlu_order` 显式选择 `COLAMD`、`MMD_ATA`、`MMD_AT_PLUS_A` 或 `NATURAL`，涵盖普通模态、完全等载和无耦合三条路径。对于新网格，应先在较小截面上检查内存和残差。下面的复算需要已缓存的 Rail 截面。
+
+~~~python
+import numpy as np
+from nhp.fem import solve_layers
+from research.sparse_solvers.layered import inputs, coupled
+
+K, d, b, sensors = inputs(79841, 2, 1.0)
+X = solve_layers(K, d, b, superlu_order="COLAMD")
+r = coupled(K, d, 2) @ X.ravel() - b.ravel()
+assert np.linalg.norm(r) < 1e-9 * np.linalg.norm(b)
+Y = sensors @ X.T
+~~~
+
+同一提交 `201b450` 的两层派生模型有 159,682 个自由度。Windows 单线程、SciPy 1.17.1、每个新进程先用小矩阵预热。随后各做一次完整求解，含变换、分解和回代，不计数据加载与回代检查。先用 `COLAMD` 得到 0.914 s，再用 `MMD_AT_PLUS_A` 得到 80.533 s。两次完整方程相对残差分别为 $1.16\times10^{-12}$ 以内和 $8.72\times10^{-13}$ 以内。全场相对差约 $4.30\times10^{-14}$，六个测点相对差约 $1.59\times10^{-13}$。排序收益强烈依赖网格，单次观测不能替代多轮配对。
+
 ## 复移位扫频共用 Krylov 空间
 
 固定载荷及矩阵，令 $P=(K-\sigma_0 M)^{-1}$。把一个右预条件 Arnoldi 基扩展到 $j$ 列，记 $U_j=P V_j$，则
