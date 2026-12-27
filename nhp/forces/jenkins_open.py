@@ -203,7 +203,7 @@ class _Arc:
         raise ReferenceError("Too many slip transitions on one contact window")
 
 
-def _point(point, law, rtol, panels, *, arcs=None):
+def _point(point, law, rtol, panels, *, arcs=None, arc_type=_Arc, history_type=_History):
     trial = point.copy()
     trial[0, 0] += law.preload
     normal = trial[0]
@@ -224,7 +224,7 @@ def _point(point, law, rtol, panels, *, arcs=None):
             raise ReferenceError("Open tangent requires a nonempty separation interval")
         force[0] = point[0]
         if law.mu:
-            force[1:], slipped, defect = _History(point, law, rtol, panels).solve()
+            force[1:], slipped, defect = history_type(point, law, rtol, panels).solve()
         return force, 0.0, slipped, defect
 
     opened = 1 - sum(b - a for a, b in windows) / tau
@@ -233,7 +233,7 @@ def _point(point, law, rtol, panels, *, arcs=None):
         force[0] += normal_moment(panel, pairs.ravel(), a, b, pairs)[keep]
         arc = None
         if law.mu:
-            arc = _Arc(trial, law.mu, a, b, rtol, panels)
+            arc = arc_type(trial, law.mu, a, b, rtol, panels)
             if arcs is not None:
                 arc.slides = []
             shear, slip = arc.integrate()
@@ -263,12 +263,19 @@ def reference(q, law, *, rtol=1e-10, panels=64):
     The closure gap is zero by construction after an open interval. It does
     not measure quadrature error. Refine rtol and panels independently.
     """
+    return _project(q, law, rtol, panels, _Arc, _History)
+
+
+def _project(q, law, rtol, panels, arc_type, history_type):
+    """Shared normal events and output convention. Only angular propagation changes."""
     q = _validated(q, rtol, panels)
     force = np.empty_like(q)
     opened, slipped, defect = np.zeros(len(q)), np.zeros(len(q), bool), np.zeros(len(q))
     for i, point in enumerate(q):
         try:
-            force[i], opened[i], slipped[i], defect[i] = _point(point, law, rtol, panels)
+            force[i], opened[i], slipped[i], defect[i] = _point(
+                point, law, rtol, panels, arc_type=arc_type, history_type=history_type
+            )
         except ReferenceError as error:
             raise ReferenceError(f"Point {i}: {error}") from error
     return force, opened, slipped, defect
