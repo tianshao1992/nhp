@@ -47,7 +47,7 @@ def locate(solver, case, bounds, limit, offsets):
     return arcs, fine, peak, targets
 
 
-def assess(steps, ref, policy):
+def assess(steps, references, policy, *, index, complete):
     """Replay stops on the identical history. Align cyclic schedules, keep absolute phase."""
 
     def allowed(step):
@@ -64,21 +64,62 @@ def assess(steps, ref, policy):
         ),
         "once": next((s for s in steps if allowed(s)), None),
         "twice": next((s for a, s in zip(steps, steps[1:]) if allowed(a) and allowed(s)), None),
-        "last": steps[-1],
+        "last": steps[-1] if steps else None,
     }
+    own = dict(references).get(index)
     values = {}
     for name, step in stops.items():
         phase = duration = None
-        if step is not None:
+        matches = []
+        if step is not None and own is not None:
             events = tuple(zip(step.modes, step.starts, strict=True))
-            phase, duration = _timing(events, ref.events)
+            phase, duration = _timing(events, own)
+            matches = matching(events, references, policy)
         values[name + "_order"] = step.order if step else None
         values[name + "_phase"] = phase
         values[name + "_duration"] = duration
-        values[name + "_match"] = (
-            step is not None and phase <= policy.phase_atol and duration <= policy.duration_rtol
-        )
+        values[name + "_matches"] = len(matches)
+        values[name + "_match"] = complete and matches == [index]
     return values
+
+
+def _recheck(case, decisions, policy, difference):
+    """Hold incomplete, ambiguous and repeated trajectories out of every comparison."""
+    rows, references = [], []
+    for row, steps, out in decisions:
+        k, index = row["k"], row["index"]
+        item = dict(k=k, index=index, accepted=row["accepted"], error="")
+        try:
+            if out is None:
+                raise ArithmeticError(row["error"] or "No corrected orbit")
+            ref = replay(case, k, out, difference=difference)
+            item.update(
+                radius=ref.radius,
+                fd_radius=ref.fd_radius,
+                fd_step=ref.fd_step,
+                fd_change=ref.fd_change,
+                fd_coarse=ref.fd_coarse,
+                fd_fine=ref.fd_fine,
+                replay_phase=ref.phase,
+                closure=ref.closure,
+                coefficients=np.linalg.norm(ref.displacement - out.displacement)
+                / np.linalg.norm(ref.displacement),
+                modes=" ".join(m for m, _ in ref.events),
+                starts=" ".join(str(t) for _, t in ref.events),
+            )
+            references.append((index, ref.events))
+        except FAILURES as exc:
+            item["error"] = str(exc)
+        rows.append(item)
+
+    # locate brackets one strict local maximum with both ends below the target.
+    complete = len(references) == len(decisions) == 2
+    for item, (_, steps, _) in zip(rows, decisions, strict=True):
+        item.update(assess(steps, references, policy, index=item["index"], complete=complete))
+        item["complete"] = complete
+        item["matches"] = item["last_matches"]
+        item["verified"] = item["accepted"] and not item["error"] and item["last_match"]
+    return rows
 
 
 def matching(events, references, policy):
@@ -129,41 +170,31 @@ def validate(
             write_csv(folder / "steps.csv", history)
             write_csv(folder / "paths.csv", paths)
             print("HB", row, flush=True)
-            if out is not None:
-                decisions.append((row, steps, out))
+            decisions.append((row, steps, out))
 
-    # 先写完所有频域结论，再用另一套周期方程和自由事件积分核验。
-    from_time = []
-    orbits = {}
-    for row, steps, out in decisions:
-        k = row["k"]
-        item = dict(k=k, index=row["index"], accepted=row["accepted"], error="")
-        try:
-            ref = replay(fine, k, out, difference=difference)
-            orbits.setdefault(k, []).append((row["index"], ref.events))
-            item.update(
-                assess(steps, ref, policy),
-                radius=ref.radius,
-                fd_radius=ref.fd_radius,
-                replay_phase=ref.phase,
-                closure=ref.closure,
-                coefficients=np.linalg.norm(ref.displacement - out.displacement)
-                / np.linalg.norm(ref.displacement),
+    # 先写完所有频域结论。每个目标独立核验，缺根和缺参照保留在分母中。
+    from_time, coverage = [], []
+    for k in targets:
+        group = [d for d in decisions if d[0]["k"] == k]
+        rows = _recheck(fine, group, policy, difference)
+        from_time.extend(rows)
+        search = next(c for c in counts if c["k"] == k and c["order"] == fine.order)
+        coverage.append(
+            dict(
+                k=k,
+                expected=2,
+                found=search["count"],
+                search_error=search["error"],
+                accepted=sum(r["accepted"] for r in rows),
+                replayed=sum(not r["error"] for r in rows),
+                verified=sum(r["verified"] for r in rows),
             )
-        except FAILURES as exc:
-            item["error"] = str(exc)
-        from_time.append(item)
-    # Never count duplicate or ambiguous schedules as distinct trajectories.
-    for item, (_, steps, _) in zip(from_time, decisions, strict=True):
-        last = steps[-1]
-        events = tuple(zip(last.modes, last.starts, strict=True))
-        matches = matching(events, orbits.get(item["k"], []), policy)
-        item["matches"] = len(matches)
-        item["verified"] = item["accepted"] and matches == [item["index"]]
-    if from_time:
+        )
+        write_csv(folder / "coverage.csv", coverage)
         fields = dict.fromkeys(key for r in from_time for key in r)
         write_csv(folder / "audit.csv", [fields | r for r in from_time])
-    print("Time checks", sum(r["verified"] for r in from_time), "/", len(paths), flush=True)
+    print("Paired targets", sum(c["verified"] == 2 for c in coverage), "/", len(targets))
+    print("Time checks", sum(r["verified"] for r in from_time), "/", 2 * len(targets), flush=True)
     tip = correct(solver, fine.law(peak.k), fine.order, peak.d, omega=fine.omega)
     kn, width, slope, ref = time_maximum(fine, peak.k, tip)
     write_csv(

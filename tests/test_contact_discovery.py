@@ -17,7 +17,7 @@ from research.sparse_solvers.contact_discovery import _coverage, discover, find_
 from research.sparse_solvers.contact_harmonics import chain
 from research.sparse_solvers.contact_replay import time_maximum
 from research.sparse_solvers.contact_survey import follow_maximum, intersections, local_arcs, scan
-from research.sparse_solvers.contact_validation import assess, matching
+from research.sparse_solvers.contact_validation import _recheck, assess, matching, validate
 
 
 class ContactDiscoveryTests(unittest.TestCase):
@@ -132,12 +132,64 @@ class ContactDiscoveryTests(unittest.TestCase):
                     reason=reason,
                 )
             )
-        row = assess(steps, SimpleNamespace(events=events), policy)
+        row = assess(steps, [(0, events)], policy, index=0, complete=True)
         self.assertEqual((row["once_order"], row["twice_order"], row["last_order"]), (3, 5, 9))
         self.assertFalse(row["twice_match"])
         self.assertTrue(row["last_match"])
         self.assertEqual(matching(events, [(0, events), (1, events)], policy), [0, 1])
         self.assertEqual(matching(events, [], policy), [])
+
+    def test_ambiguous_and_incomplete_replays_never_count_as_matches(self):
+        events = (("open", 1.0), ("positive", 1.02))
+        d = np.ones((4, 2))
+        step = ContactStep(3, None, ("open", "positive"), 0, starts=(1.0, 1.02), reason="match")
+        ref = SimpleNamespace(
+            events=events,
+            displacement=d,
+            radius=0.9,
+            phase=0,
+            closure=0,
+            fd_radius=None,
+            fd_step=None,
+            fd_change=None,
+            fd_coarse=None,
+            fd_fine=None,
+        )
+        group = [
+            (dict(k=1, index=i, accepted=True), [step, step], SimpleNamespace(displacement=d))
+            for i in range(2)
+        ]
+        for second in (ref, ArithmeticError("missing orbit")):
+            with patch(
+                "research.sparse_solvers.contact_validation.replay", side_effect=[ref, second]
+            ):
+                a, b = _recheck(None, group, AdaptiveContact((1, 3)), False)
+            self.assertEqual(a["complete"], second is ref)
+            self.assertEqual(a["matches"], 2 if second is ref else 1)
+            for row in [a, b]:
+                self.assertFalse(row["verified"])
+                for name in ("displacement", "once", "twice", "last"):
+                    self.assertFalse(row[name + "_match"])
+
+    def test_failed_search_does_not_disappear_from_coverage(self):
+        case = replace(CASES[31], order=95)
+        fine = replace(case, order=159)
+        tip = Point(10.0, None, 0, 0, "max")
+        arc = [(fine, [tip])]
+        ref = SimpleNamespace(plus_one_distance=0, phase=0, closure=0)
+        module = "research.sparse_solvers.contact_validation."
+        with (
+            TemporaryDirectory() as tmp,
+            patch(module + "locate", return_value=(arc, fine, tip, [9.999])),
+            patch(module + "intersections", side_effect=ArithmeticError("lost bracket")),
+            patch(module + "correct"),
+            patch(module + "time_maximum", return_value=(10, 1, 0, ref)),
+        ):
+            validate(Path(tmp), case, offsets=(1e-4,))
+            with (Path(tmp) / "coverage.csv").open() as f:
+                (row,) = csv.DictReader(f)
+            self.assertEqual(row["search_error"], "lost bracket")
+            self.assertEqual((row["expected"], row["found"], row["verified"]), ("2", "", "0"))
 
     def test_intersection_at_shared_endpoint_counted_only_once(self):
         case = CASES[31]
