@@ -9,6 +9,7 @@ from scipy.linalg import eigh
 from scipy.sparse import diags
 
 from nhp.fem import FEMatrices, craig_bampton
+from nhp.fem.reduction import _residual
 
 CUDA = find_spec("nvmath") and find_spec("cupy")
 
@@ -51,13 +52,29 @@ class ReductionTests(unittest.TestCase):
     def test_keep_weak_but_independent_constraint_corrections(self):
         k = np.diag([5.0, 5, 1, 2, 3, 4])
         k[0, 3] = k[3, 0] = 0.5
-        k[1, 4] = k[4, 1] = 1e-8
-        fe = FEMatrices(M=np.eye(6), K=k)
-        v, _, stats = craig_bampton(fe, [0, 1], 1, enrich=True)
-        self.assertEqual(v.shape, (6, 5))
-        basis = v[2:, 2:]
-        np.testing.assert_allclose(basis @ basis.T, np.diag([1, 1, 1, 0]), atol=1e-12)
-        self.assertLess(stats["correction_residual"], 1e-13)
+        for coupling in (1e-8, 1e-180, 1e-300):
+            k[1, 4] = k[4, 1] = coupling
+            fe = FEMatrices(M=np.eye(6), K=k)
+            v, _, stats = craig_bampton(fe, [0, 1], 1, enrich=True)
+            self.assertEqual(v.shape, (6, 5))
+            basis = v[2:, 2:]
+            np.testing.assert_allclose(basis @ basis.T, np.diag([1, 1, 1, 0]), atol=1e-12)
+            self.assertLess(stats["correction_residual"], 1e-13)
+            # Differentiate the interior displacement with respect to frequency squared.
+            derivative = np.linalg.solve(k[2:, 2:], v[2:, 1] / coupling)
+            np.testing.assert_allclose(derivative, [0, 0, -1 / 9, 0], atol=1e-15)
+            np.testing.assert_allclose(basis @ (basis.T @ derivative), derivative, atol=1e-14)
+
+    def test_column_residual_detects_missing_load_and_zero_rhs(self):
+        rhs = np.diag([0.0, 1e-300, 1e200])
+        self.assertEqual(_residual(rhs, rhs), 0)
+        for j in (1, 2):
+            lhs = rhs.copy()
+            lhs[:, j] = 0
+            self.assertEqual(_residual(lhs, rhs), 1)
+        lhs = rhs.copy()
+        lhs[0, 0] = 1e-300
+        self.assertEqual(_residual(lhs, rhs), np.inf)
 
     def test_repeated_modes_must_be_kept_together(self):
         # Matching frequencies alone cannot detect a rotated incomplete eigenspace.

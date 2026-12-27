@@ -8,6 +8,7 @@ import numpy as np
 from scipy.sparse.linalg import LinearOperator, eigsh, splu
 
 from ._symmetry import symmetric
+from .residual import _column_norms
 
 
 def _factor(k, width, cuda, pardiso_threads):
@@ -27,13 +28,19 @@ def _factor(k, width, cuda, pardiso_threads):
 
 def _extra_modes(r, phi, m):
     """去掉重复方向 / Mass-orthogonalize the first dynamic correction."""
-    mr = m @ r
-    # 按列归一化 / Preserve independent directions even for very weakly coupled ports.
-    lengths = np.sqrt(np.sum(r * mr, axis=0))
-    active = lengths > 0
+    # Balance before forming the mass energy: even r.T @ r may round to zero.
+    peak = np.max(np.abs(r), axis=0)
+    active = peak > 0
     if not active.any():
         return r[:, :0]
-    z = (r[:, active] - phi @ (phi.T @ mr[:, active])) / lengths[active]
+    z = r[:, active]
+    z /= peak[active]
+    mz = m @ z
+    energy = np.einsum("ij,ij->j", z, mz)
+    if not np.all((energy > 0) & np.isfinite(energy)):
+        raise ArithmeticError("Expected finite positive mass for each nonzero correction")
+    z -= phi @ (phi.T @ mz)
+    z /= np.sqrt(energy)
     values, axes = np.linalg.eigh(z.T @ (m @ z))
     keep = values > 1e-12 * max(1.0, values[-1])
     return z @ (axes[:, keep] / np.sqrt(values[keep]))
@@ -41,8 +48,11 @@ def _extra_modes(r, phi, m):
 
 def _residual(lhs, rhs):
     """最差列的相对残差 / Avoid masking a weakly coupled interface coordinate."""
-    scale = np.maximum(np.linalg.norm(rhs, axis=0), np.finfo(float).tiny)
-    return np.max(np.linalg.norm(lhs - rhs, axis=0) / scale)
+    scale = _column_norms(rhs)
+    error = _column_norms(lhs - rhs)
+    if not np.isfinite(scale).all() or np.any((scale == 0) & (error != 0)):
+        return np.inf
+    return np.max(error / np.where(scale == 0, 1.0, scale))
 
 
 def _fixed_modes(k, m, solve, count):
