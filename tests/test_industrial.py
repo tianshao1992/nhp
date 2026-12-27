@@ -1,6 +1,7 @@
 """无需网络和大型矩阵 / Reduced fixtures for the industrial benchmark."""
 
 import json
+import os
 import re
 import shlex
 import tempfile
@@ -18,6 +19,11 @@ from research.sparse_solvers.solvers import errors
 
 
 class IndustrialTests(unittest.TestCase):
+    def setUp(self):
+        # Keep the mocked output root private even when a campaign sets a run directory.
+        self.enterContext(patch.dict(os.environ))
+        os.environ.pop("NHP_RUN_PARENT", None)
+
     def test_pause_only_between_gpu_measurements_and_outside_solver(self):
         system = problem("demo", sparse.eye(2), np.ones(2))
         row = dict(columns=1, total_ms=1, steps=0, residual=0, forward=0, passed=True)
