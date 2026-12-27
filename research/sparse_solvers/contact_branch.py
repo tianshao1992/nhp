@@ -47,10 +47,13 @@ CASES = {
 }
 
 
-def forcing(order):
+def forcing(order, *, drive=1):
+    """Keep physical forcing at harmonic 2 when the response period doubles."""
+    if drive not in (1, 2) or order < drive:
+        raise ValueError("Include the driving harmonic in the retained basis")
     cfg = HBConfig(order, max(128, 4 * order), "analytic")
     b = np.zeros((order + 1, 2), complex)
-    b[1] = [1.0, -1j]
+    b[drive] = [1.0, -1j]
     return b, cfg
 
 
@@ -60,10 +63,10 @@ class _Path:
     timing_hook = None
     device = "cpu"
 
-    def __init__(self, solver, case):
+    def __init__(self, solver, case, *, drive=1):
         self.case = case
         self.projection = None
-        b, cfg = forcing(case.order)
+        b, cfg = forcing(case.order, drive=drive)
         _, _, _, G, g = solver._project(case.omega, b, cfg, None)
         self.eq = _PortEquation(G, g, case.law(case.target), cfg, True, None)
         self.size = self.eq.free.size

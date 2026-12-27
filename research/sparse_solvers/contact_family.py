@@ -158,29 +158,48 @@ def doubled_orbit(solver, model, case, k, seed, policy, *, step_scale=1.0):
     change = min(np.linalg.norm(current - sign * previous) for sign in (-1, 1))
     if not change < 0.5 * np.linalg.norm(previous):
         raise ArithmeticError("Unresolved change of alternating branch, reduce the step")
-    ref = replay(half, k, out, difference=True, drive=2, step_scale=step_scale)
     events = tuple(zip(steps[-1].modes, steps[-1].starts, strict=True))
+    check = check_double(half, k, out, events, step_scale=step_scale, phase_atol=policy.phase_atol)
+    if not check["verified"]:
+        raise ArithmeticError("Time replay did not confirm the alternating response")
+    row.update(retry=retry, change=change / np.linalg.norm(previous), **check)
+    return row, out
+
+
+def check_double(half, k, out, events, *, step_scale=1.0, phase_atol=1e-3):
+    """Check a 2T candidate at fixed k. Retain the error even when the check fails."""
+    odd = np.linalg.norm(out.displacement[1::2])
+    if not odd > 1e-6:
+        raise ArithmeticError("No resolved odd harmonics in the proposed 2T solution")
+    ref = replay(half, k, out, difference=True, drive=2, step_scale=step_scale)
     phase, duration = _timing(events, ref.events)
     error = np.linalg.norm(out.displacement - ref.displacement)
     # 奇次分量本身也要能和重积分区分开，防止退回单周期解。
-    if not (phase <= policy.phase_atol and duration <= 0.02 and error < 0.01 * odd):
-        raise ArithmeticError("Time replay did not confirm the alternating response")
-    row.update(
+    radii = np.array([ref.radius, ref.flow_radius, ref.fd_radius])
+    # A small absolute difference can span 1. 谱半径跨过 1 时保留未判定。
+    stability = "unresolved"
+    if (radii < 1).all():
+        stability = "stable"
+    elif (radii > 1).all():
+        stability = "unstable"
+    return dict(
+        verified=phase <= phase_atol and duration <= 0.02 and error < 0.01 * odd,
         odd=odd,
-        retry=retry,
-        change=change / np.linalg.norm(previous),
         error_over_odd=error / odd,
         radius=ref.radius,
+        flow_radius=ref.flow_radius,
         fd_radius=ref.fd_radius,
+        stability=stability,
         phase=phase,
         duration=duration,
         closure=ref.closure,
         flow_error=ref.flow_error,
     )
-    return row, out
 
 
-def experiment(folder, case, bounds, targets, *, limit, interval=None, index=2, double=()):
+def experiment(
+    folder, case, bounds, targets, *, limit, interval=None, index=2, double=(), double_policy=None
+):
     """Keep all intersections in trace order, independent of amplitude and stability."""
     model = chain(4)
     solver = ContactHarmonics(*model)
@@ -251,6 +270,9 @@ def experiment(folder, case, bounds, targets, *, limit, interval=None, index=2, 
             raise ArithmeticError("Missing verified single-period seed")
         phase, state, history = alternating_seed(case, double[0], initial)
         write_csv(folder / "transient.csv", history)
+        if double_policy is not None:
+            policy = double_policy
+            case = replace(case, order=policy.orders[0])
         seed = doubled_seed(case, double[0], phase, state)
         doubled = []
         for k in double:
@@ -259,6 +281,7 @@ def experiment(folder, case, bounds, targets, *, limit, interval=None, index=2, 
             doubled.append(row)
             write_csv(folder / "double.csv", doubled)
             print("2T", k, row["radius"], flush=True)
+        return seed
 
 
 def main():
