@@ -34,6 +34,20 @@ python -m docs.build_pages
 
 </details>
 
+## 2026-12-27 · 接触跳阶、两周期独立核验与幅值校正加速
+
+**影响** `AdaptiveContact` 新增可选的 `max_skips`、`odd_rtol`、`odd_atol` 和 `predict_order`。校正失败可有限次跳阶，重启后重新确认。两周期弱信号检查要求外力无奇次项。`correct_amplitude` 可接收 `AmplitudeTangent`，复用两次线性求解，固定参数切线奇异时仍需完整增广解法。`contact_adaptive` 先保存频域选择，再以独立两段射击核验，`--retry-seed` 可在首阶预测失败时尝试非零幅值夹区。默认的单周期路径和稠密幅值校正接口保持兼容。
+
+**复核** [实验 17](docs/methods/17_contact_adaptive.ipynb) 和[复算指南](docs/contact_adaptive.md)给出配对命令。三个高刚度目标的六条路径经跳阶后逐对复核。首批十点按比例升阶全部通过，新增八点有一点超出夹区且时域复核不一致。局部计时含预热的 12 对通过精度检查，不能外推整套求解开销。`python -m unittest discover -s tests -v` 本机 697 项通过，Ruff、空内核执行、离线公式和链接检查通过。验证限于所述接触链和局部解族。
+
+- [5dc5e48](https://github.com/tianshao1992/nhp/commit/5dc5e48111d4ade2c9251c239187ad3fd6bdd027) Demonstrate contact order failures and paired correction costs in lab 17 and the offline guide
+- [8b615e9](https://github.com/tianshao1992/nhp/commit/8b615e99612631dcc80b3fcec6d740f5015f4cac) Recover missing first-order seeds inside the amplitude bracket while preserving failed controls
+- [7f69068](https://github.com/tianshao1992/nhp/commit/7f69068365dc2effafdb891f881b87bea8c4a9b1) Reuse factored contact tangents for matrix-free amplitude sections and paired timing checks
+- [eb099a4](https://github.com/tianshao1992/nhp/commit/eb099a4a706c16b03e3302b40a91999ba09ffa48) Compare local and geometric enrichment against two independent time checks near a flip
+- [1b29d2e](https://github.com/tianshao1992/nhp/commit/1b29d2efa05803b579be4f776df728e6dfed69db) Continue alternating time segments from a single-period multiplier and verify the full return
+- [9da2a9e](https://github.com/tianshao1992/nhp/commit/9da2a9ebe443d29ebd68e259573c0f1fe2c05445) Check doubled contact spectra and probes against the alternating displacement scale
+- [81091d9](https://github.com/tianshao1992/nhp/commit/81091d9f0dddafd558f5b3bc5b106007b2110da0) Restart contact enrichment from the last balanced order after bounded correction failures
+
 ## 2026-12-27 · 接触折返、奇次幅值延拓与近临界重放
 
 **影响** `nhp.continuation.correct_amplitude` 在指定实系数范数下释放一个参数，沿非零种子的方向校正。四节点摩擦分离研究新增 `contact_limits` 和 `contact_amplitude`。前者从两侧核对刚度局部极大值，允许单独指定交点校正器与容差，失败留空并保留原因。后者在相同阶次比较固定刚度与奇次幅值预测，分开记录单阶、跨阶和稳定性。两周期射击在待修正量过大时从相同初值用混合算法复算。接口沿用现有谐波和弧长配置，未改动默认扫频路径。
