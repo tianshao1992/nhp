@@ -70,6 +70,7 @@ def step_row(step):
         modes=" ".join(step.modes),
         starts=" ".join(map(str, step.starts)),
         slip=step.cycle.sliding_fraction,
+        normal_margin=step.cycle.normal_margin,
         loss=step.cycle.loss,
         dynamic=step.dynamic,
         peak_change=step.peak,

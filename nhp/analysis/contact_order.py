@@ -98,6 +98,9 @@ class AdaptiveContact:
     A match is evidence of consistency only. Both orders can miss the same event.
     Set probe to the number of extra harmonics to check at each provisional stop.
     The probe needs additional frequency blocks, including beyond orders[-1].
+    With margin_factor > 0, the smaller of two stationary normal margins
+    must exceed that factor times their change. This is a grazing diagnostic,
+    not an error bound. Set 0 for the original stopping policy.
     """
 
     orders: tuple[int, ...]
@@ -110,6 +113,7 @@ class AdaptiveContact:
     loss_atol: float = 0.0
     confirmations: int = 2
     probe: int = 0
+    margin_factor: float = 0.0
 
     def __post_init__(self):
         orders = tuple(self.orders)
@@ -136,6 +140,7 @@ class AdaptiveContact:
             self.peak_rtol,
             self.loss_rtol,
             self.loss_atol,
+            self.margin_factor,
         )
         if not all(not isinstance(x, bool) and isfinite(x) and x >= 0 for x in tolerances):
             raise ValueError("Tolerances must be finite and nonnegative")
@@ -153,10 +158,14 @@ class AdaptiveContact:
         scales = np.maximum(np.linalg.norm(d[1:], axis=0), np.linalg.norm(old[1:], axis=0))
         rtol, atol = self.displacement_rtol, self.displacement_atol
         no_slip = a.sliding_fraction == b.sliding_fraction == 0
+        # 两阶可能同时漏掉一个短接触。把距擦边的余量与跨阶变化放在同一力尺度上比较。
+        margin = min(a.normal_margin, b.normal_margin)
+        drift = abs(a.normal_margin - b.normal_margin)
         checks = (
             ("sequence", isfinite(phase)),
             ("phase", phase <= self.phase_atol),
             ("duration", duration <= self.duration_rtol),
+            ("margin", not self.margin_factor or margin > self.margin_factor * drift),
             ("displacement", gap <= atol + rtol * scale),
             ("dynamic", np.all(ac <= atol + rtol * scales)),
             ("peak", peak <= self.peak_rtol),

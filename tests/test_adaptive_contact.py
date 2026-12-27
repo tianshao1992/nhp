@@ -38,6 +38,41 @@ class Sequence:
 
 
 class ContactOrderTests(unittest.TestCase):
+    def test_stationary_margin_exposes_a_touch_missing_in_both_orders(self):
+        # N*(π) = (c-1) ε. The main pulse and its two edges hardly change.
+        eps = 1e-6
+
+        def series(h, c, angle):
+            a = np.zeros((h + 1, 2), complex)
+            a[:3, 1] = [-0.5 - eps, 0.5, 1]
+            a[h, 1] += c * eps
+            return np.exp(1j * angle * np.arange(h + 1)[:, None]) * a
+
+        for angle in (0, np.pi, 1.1):
+            a, b, c = (series(h, q, angle) for h, q in [(2, 0), (4, 0.8), (6, 1.2)])
+            plain = AdaptiveContact((2, 4, 6), confirmations=1)
+            checked = AdaptiveContact((2, 4, 6), confirmations=1, margin_factor=1)
+            args = 1, [[0]], law(0), HBConfig()
+            first = plain.solve(Sequence(a, b), *args)
+            second = checked.solve(Sequence(a, b, c), *args)
+            self.assertTrue(first.converged)
+            self.assertFalse(second.converged)
+            self.assertEqual(second.history[1].reason, "margin")
+            self.assertAlmostEqual(second.history[1].cycle.normal_margin, 0.2 * eps, delta=2e-15)
+            self.assertEqual(second.history[2].modes.count("open"), 2)
+            self.assertTrue(checked.solve(Sequence(a, series(4, 0.1, angle)), *args).converged)
+
+    def test_constant_clearance_and_exact_grazing(self):
+        for p in (-2, 0, 1.5):
+            self.assertEqual(contact_cycle(law(p), [[0, 0]]).normal_margin, abs(p))
+        a = np.zeros((2, 2))
+        b = np.zeros((4, 2))
+        policy = AdaptiveContact((1, 3), confirmations=1, margin_factor=1)
+        self.assertFalse(policy.solve(Sequence(a, b), 1, [[0]], law(0), HBConfig()).converged)
+        for f in (-1, True, np.nan, np.inf):
+            with self.assertRaises(ValueError):
+                AdaptiveContact((1, 3), margin_factor=f)
+
     def test_detuned_affine_reference_near_the_seventeenth_harmonic(self):
         events = reference(16.9999, 1e-5, panels=4096)
         self.assertEqual([m for m, _ in events], ["elastic", "positive", "open"])

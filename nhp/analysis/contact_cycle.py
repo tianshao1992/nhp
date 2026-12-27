@@ -22,6 +22,7 @@ class ContactCycle:
     normal_work: float
     normal_tail_rms: float
     shear_tail_rms: float
+    normal_margin: float = np.inf
 
 
 def harmonic_work(displacement, force):
@@ -76,7 +77,9 @@ def contact_cycle(law, displacement):
     Return total normal and absolute shear peaks, fractions of the full period,
     signed tangential and normal work, and force RMS above H. The latter measures
     the force projection for this orbit, not the error of the displacement itself.
-    法向峰值含预载。粘着、滑移和开离边界均参与峰值检查。
+    normal_margin is the smallest |N*| at a stationary point of the trial
+    normal force, including extrema inside gaps. It is in force units.
+    法向峰值含预载。开离段的驻点也要使用未截断的试算法向力。
     """
     return _inspect(law, displacement)[0]
 
@@ -104,6 +107,11 @@ def _inspect(law, displacement):
 
     # Slip traction follows ±μN. Only the two displacement series need stationary phases.
     stationary = [_turns(pairs[:, :, axis]) for axis in range(2)]
+    # A nearby touch can be invisible in every current event and in max(N, 0).
+    # 驻点已覆盖两周期，只算第一周期。常值时任取相位零。
+    phases = stationary[1][stationary[1] < tau]
+    trial = cycle.laws["normal"].coefficients
+    margin = np.min(abs(basis(phases, len(d)) @ trial)) if phases.size else abs(trial[0])
     peak = np.zeros(2)
     tail2 = np.zeros(2)
     opened = sliding = 0.0
@@ -139,5 +147,6 @@ def _inspect(law, displacement):
         normal_work=float(work[1]),
         normal_tail_rms=float(tail[1]),
         shear_tail_rms=float(tail[0]),
+        normal_margin=float(margin),
     )
     return metrics, tuple(events)

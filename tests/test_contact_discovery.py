@@ -264,7 +264,7 @@ class ContactDiscoveryTests(unittest.TestCase):
         def stop_after_first(*args, **kwargs):
             self.assertIsNone(kwargs.get("expected_modes"))
             self.assertIs(kwargs["initial"], seed.displacement)
-            cycle = SimpleNamespace(sliding_fraction=0.2, loss=0.1)
+            cycle = SimpleNamespace(sliding_fraction=0.2, loss=0.1, normal_margin=0.3)
             kwargs["on_step"](ContactStep(95, cycle, ("open",), starts=(0.0,)))
             raise np.linalg.LinAlgError("test failure")
 

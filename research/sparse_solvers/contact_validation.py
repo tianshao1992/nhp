@@ -144,13 +144,16 @@ def validate(
     ceiling=511,
     difference=False,
     check_each=True,
+    margin_factor=0.0,
 ):
     """Validate every candidate from the final search order, including budget exhaustion."""
     if case.order != 95 or ceiling < 223 or (ceiling - 159) % 32:
         raise ValueError("Use H95 for discovery and a ceiling of 159+32j with j>=2")
     if not offsets or len(set(offsets)) != len(offsets) or not all(0 < x < 0.001 for x in offsets):
         raise ValueError("Choose distinct relative offsets in (0,0.001)")
-    policy = AdaptiveContact(tuple(range(159, ceiling + 1, 32)), probe=probe)
+    policy = AdaptiveContact(
+        tuple(range(159, ceiling + 1, 32)), probe=probe, margin_factor=margin_factor
+    )
     model = chain(4)
     solver = ContactHarmonics(*model)
     try:
@@ -246,6 +249,12 @@ def main():
     parser.add_argument("--limit", type=int, default=500)
     parser.add_argument("--offsets", nargs="+", type=float, default=[0.00035, 0.0001, 0.000015])
     parser.add_argument("--probe", type=int, default=47)
+    parser.add_argument(
+        "--margin-factor",
+        type=float,
+        default=0.0,
+        help="Compare stationary normal clearance to its change between orders",
+    )
     parser.add_argument("--ceiling", type=int, default=511)
     parser.add_argument("--difference", action="store_true")
     parser.add_argument(
@@ -264,6 +273,7 @@ def main():
             ceiling=args.ceiling,
             difference=args.difference,
             check_each=not args.end_only,
+            margin_factor=args.margin_factor,
         )
 
 
