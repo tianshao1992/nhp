@@ -99,6 +99,42 @@ class FieldTests(unittest.TestCase):
             self.assertAlmostEqual(d, point.slopes[key], delta=2e-9)
             self.assertAlmostEqual(d, fd, delta=1e-5)
 
+    def test_local_preloads_match_independent_rebalanced_difference_and_full_dual(self):
+        d = np.array([1.0, -2 / 3])
+        m = replace(self.model, law=replace(self.model.law, preload=0.11), preload_offset=0.04 * d)
+        pt = study.evaluate(m, self.hz, by_point=True)
+        eq = m.balance(self.hz)
+        q = pairs(pt.case.orbit.displacement.reshape(eq.free.shape))
+        full, _ = field_adjoint(
+            self.frames, self.hz, pt.case, eq.linearize(q), study.gradient(pt.case), by_point=True
+        )
+        for k, values in pt.local.items():
+            np.testing.assert_allclose(values, full[k], atol=1e-10)
+            self.assertAlmostEqual(values.sum(), pt.slopes[k], delta=1e-10)
+        for direction in (d, *np.eye(2)):
+            values = [
+                study.evaluate(
+                    replace(m, preload_offset=m.preload_offset + a * direction), self.hz, pt
+                ).amplitude
+                for a in (-1e-5, 1e-5)
+            ]
+            fd = (values[1] - values[0]) / 2e-5
+            self.assertAlmostEqual(pt.local["preload"] @ direction, fd, delta=1e-6)
+        for bad in ([1, np.nan], np.eye(2), [1j, 2]):
+            with self.assertRaises(ValueError):
+                study.verify(self.frames, self.model, pt, preload_direction=bad)
+        [(_, row)] = recover(self.frames, self.hz, [pt.case])
+        self.assertLess(row["balance_uJ"], 1e-8)
+
+    def test_constant_receptance_sweep_cannot_create_a_peak_by_resetting_pressure(self):
+        # No modal increment. All three frequencies must give the same amplitude.
+        flat = replace(self.model, modes=[(lam, np.zeros_like(v)) for lam, v in self.modes])
+        tilted = replace(flat, grid=PhaseGrid(2, 0.034), preload_offset=np.array([0.18, -0.12]))
+        center = study.evaluate(tilted, self.hz)
+        self.assertGreater(abs(center.amplitude - study.evaluate(flat, self.hz).amplitude), 1e-5)
+        points = study.sweep(flat, center, count=1)
+        np.testing.assert_allclose([a for _, a in points], center.amplitude, atol=1e-10, rtol=0)
+
     def test_two_sided_peak_check_rejects_a_slope_jump(self):
         def corner(_, f, seed):
             point = study.Point(f, None, {"hz": 1 if f < 100 else -1}, 0)

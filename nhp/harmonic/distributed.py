@@ -28,6 +28,20 @@ def _rate(q):
     return out
 
 
+def _offsets(offset, area, law):
+    """局部名义预载 / Validate before changing the reference for normal DC."""
+    if offset is None:
+        return None
+    if np.shape(offset) != np.shape(area) or np.iscomplexobj(offset):
+        raise ValueError("Expected one real preload offset per contact point")
+    values = np.array(offset, dtype=float, copy=True)
+    local = law.preload + values
+    if not np.isfinite(local).all() or np.any(local < 0):
+        raise ValueError("Point preloads must be finite and nonnegative")
+    values.setflags(write=False)
+    return values
+
+
 @dataclass(frozen=True)
 class PhaseGrid:
     """采样相位 / Align the grid with the area's first harmonic along one axis.
@@ -56,9 +70,15 @@ class PhaseGrid:
         grad[:, self.axis, 1:3] = area[:, None] * np.array([-b, a]) / amplitude**2
         return self.offset + np.arctan2(b, a), grad
 
-    def reaction(self, q, area, law):
+    def reaction(self, q, area, law, *, preload_offset=None):
+        preload_offset = _offsets(preload_offset, area, law)
         angle, _ = self.phase(q, area)
-        f = replay(rotate(q, angle) * _stiffness(law), law)[0]
+        trial = rotate(q, angle) * _stiffness(law)
+        if preload_offset is not None:
+            trial[:, 0, 0] += preload_offset
+        f = replay(trial, law)[0]
+        if preload_offset is not None:
+            f[:, 0, 0] -= preload_offset
         return phasors(area[:, None, None] * rotate(f, -angle))
 
 
@@ -76,6 +96,16 @@ class Linearization:
     @property
     def reaction(self):
         return self.orbit.reaction
+
+    def contributions(self, z):
+        """Local parameter gradients per point for z=Gᵀψ in real Fourier coordinates.
+
+        Contact changes are independent at fixed q. The sum over points gives
+        the derivative for one uniform parameter. Area is already included.
+        """
+        if np.shape(z) != self.residual.shape or np.iscomplexobj(z) or not np.isfinite(z).all():
+            raise ValueError("Expected a finite real dual with the displacement shape")
+        return {name: -np.einsum("ijk,ijk->i", z, r) for name, r in self.force_partials.items()}
 
     def solve(self, rhs, *, transpose=False, rtol=1e-10):
         """解 J v = rhs 或 Jᵀ v = rhs。No branch switching or regularization."""
@@ -98,25 +128,48 @@ class JenkinsBalance:
 
     g[h] and free[h] use a−ib phasors and real DC. Areas multiply the
     contact forces once. All derivatives act on the physical displacement.
+    Optional preload_offset[j] adds to the reference preload before area
+    weighting. The static reaction is balanced separately at each point.
     """
 
-    def __init__(self, g, free, area, law, *, grid=PhaseGrid()):
+    def __init__(self, g, free, area, law, *, grid=PhaseGrid(), preload_offset=None):
         self.g, self.free, self.area = _system(g, free, area)
         self.law, self.grid = law, grid
         self.shape = len(self.area), 3, 2 * len(self.free) - 1
         self.k = _stiffness(law)
+        self.preload_offset = _offsets(preload_offset, self.area, law)
 
     def scaled(self, q):
+        """力单位的试算系数 / Include point preload offsets only in the normal DC."""
         if np.shape(q) != self.shape or np.iscomplexobj(q) or not np.isfinite(q).all():
             raise ValueError("Expected real coefficients (points,3,1+2H)")
-        return self.k * q
+        trial = self.k * q
+        if self.preload_offset is not None:
+            trial[:, 0, 0] += self.preload_offset
+        return trial
+
+    def _reaction(self, f, angle):
+        result = rotate(f, -angle)
+        if self.preload_offset is not None:
+            result[:, 0, 0] -= self.preload_offset
+        return self.area[:, None, None] * result
+
+    def reaction_dual(self, v):
+        """Gᴴ v = conj(Gᵀ conj(v)). Avoid keeping another dense copy of G."""
+        if np.shape(v) != self.shape or np.iscomplexobj(v) or not np.isfinite(v).all():
+            raise ValueError("Expected a real adjoint with the displacement shape")
+        z = phasors(v).reshape(self.free.shape)
+        y = (self.g.transpose(0, 2, 1) @ z.conj()[..., None])[..., 0].conj()
+        return pairs(y)
 
     def orbit(self, q, iterations=0):
         x = self.scaled(q)
         angle, _ = self.grid.phase(q, self.area)
         f, opened, slipped, defect = project(rotate(x, angle), self.law)
-        force = self.area[:, None, None] * rotate(f, -angle)
-        return Orbit(phasors(q), phasors(force), opened, slipped, defect, iterations)
+        force = self._reaction(f, angle)
+        return Orbit(
+            phasors(q), phasors(force), opened, slipped, defect, iterations, self.preload_offset
+        )
 
     def residual(self, q):
         force = self.orbit(q).reaction.reshape(self.free.shape)
@@ -201,7 +254,7 @@ class JenkinsBalance:
             raise ValueError("Expected one finite real square tangent block per point")
         area = self.area[:, None, None]
         local = area * blocks * np.repeat(self.k, width)
-        force = area * rotate(f, -angle)
+        force = self._reaction(f, angle)
 
         def apply(a, v):
             z = rotate(v.reshape(self.shape), angle)
@@ -232,10 +285,7 @@ class JenkinsBalance:
             return v.ravel() + transfer(self.g, forward(v).reshape(self.shape)).ravel()
 
         def adjoint(v):
-            # Gᴴ y = conj(Gᵀ conj(y)). Avoid keeping another dense copy of G.
-            z = phasors(v.reshape(self.shape)).reshape(self.free.shape)
-            y = (self.g.transpose(0, 2, 1) @ z.conj()[..., None])[..., 0].conj()
-            return v.ravel() + backward(pairs(y))
+            return v.ravel() + backward(self.reaction_dual(v.reshape(self.shape)))
 
         # Fixed-q parameters do not change the sampling phase. Tangential
         # force scales as μ T(E/μ, N, 1) on each smooth branch.
@@ -255,5 +305,5 @@ class JenkinsBalance:
         op = LinearOperator((q.size, q.size), matvec=product, rmatvec=adjoint, dtype=float)
         residual = q + transfer(self.g, force) - pairs(self.free)
         derivative = LinearOperator(op.shape, matvec=forward, rmatvec=backward, dtype=float)
-        orbit = Orbit(phasors(q), phasors(force), opened, slipped, defect, 0)
+        orbit = Orbit(phasors(q), phasors(force), opened, slipped, defect, 0, self.preload_offset)
         return Linearization(residual, op, partials, orbit, derivative, changes)

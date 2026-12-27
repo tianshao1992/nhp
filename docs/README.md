@@ -93,6 +93,7 @@ for p in (points[0], points[-1]):
 21. **哪一个频点开始失稳，哪一个频点只改变了接触状态？** [全阶重求与解支校正](shroud_full_symmetry.md)分辨相距 0.011 Hz 的擦边和折叠，再用[绕数](shroud_winding.md)统计法向模型的增长指数。
 22. **滑移方向变化很快时，还能缩短积分时间吗？** [半角向量与角度积分](jenkins_half_angle.md)对照同一叶冠位移的接触力、周期功和计算耗时，保留强耗散、窄弧与短滑移的反例。
 23. **网格加密后，失稳区和折叠区会同步变化吗？** [三个网格的稀疏校正](shroud_mesh_symmetry.md)分别追踪临界点、实增长乘子与非对称解的两处折叠。
+24. **总预载相同，放在哪里有区别吗？** [实验 20](methods/20_pressure_peak.ipynb)从两个接触片算起，再到[八叶盘多参数峰值寻优](shroud_pressure.md)，解释为何固定频率会把峰高曲率的符号判反。
 
 [移动端点与二阶导数](methods/07_event_derivatives.ipynb) · [七组标准对照](derivatives.md) · [高刚度残差检查](gap_1d_solver.md)
 

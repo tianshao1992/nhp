@@ -52,6 +52,7 @@ class Orbit:
     slipped: np.ndarray
     defect: np.ndarray
     iterations: int
+    preload_offset: np.ndarray | None = None
 
     @property
     def work(self):
@@ -65,6 +66,8 @@ class Orbit:
             # Frictionless contact has no stick state, even though slipped is False.
             return np.zeros_like(self.opened)
         q = pairs(self.displacement.reshape(len(self.displacement), -1))
+        if self.preload_offset is not None:
+            q[:, 0, 0] += self.preload_offset / law.kn
         stuck = (self.opened == 0) & ~self.slipped
         bound = np.zeros(len(stuck))
         bound[stuck] = stick_violation(q[stuck] * _stiffness(law), law)
