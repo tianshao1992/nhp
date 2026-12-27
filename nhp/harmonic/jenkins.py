@@ -86,14 +86,9 @@ def _stiffness(law):
     return np.array([law.kn, law.kt, law.kt])[:, None]
 
 
-def solve_jenkins(g, free, area, law, *, mix=1.0, initial=None):
-    """Solve qₕ + Gₕ Fₕ(q) = freeₕ, with normal, radial and axial rows per patch.
-
-    输入为复幅 a−ib，首行直流。Area fractions multiply both stiffness and
-    preload. Closure defects are returned BEFORE scaling by patch area.
-    mix damps the update only. Always test the unscaled fixed point residual.
-    initial accepts an Orbit displacement with shape (H+1, patches, 3).
-    """
+def _system(g, free, area):
+    if np.iscomplexobj(area):
+        raise ValueError("Expected real areas")
     g, free, area = np.asarray(g), np.asarray(free), np.asarray(area, dtype=float)
     n = 3 * area.size
     if area.ndim != 1 or not np.all(area > 0) or not np.isclose(area.sum(), 1, rtol=1e-9):
@@ -102,18 +97,11 @@ def solve_jenkins(g, free, area, law, *, mix=1.0, initial=None):
         raise ValueError("Expected (H+1,3p,3p) and (H+1,3p), H >= 1")
     if any(not np.isfinite(z).all() or z[0].imag.any() for z in (g, free)):
         raise ValueError("Expected finite data and real DC terms")
-    if not 0 < mix <= 1:
-        raise ValueError("Require 0 < mix <= 1")
-    stiffness = _stiffness(law)
+    return g, free, area
 
-    def contact(q):
-        force, opened, slip, defect = project(q * stiffness, law)
-        return phasors(force * area[:, None, None]), opened, slip, defect
 
-    def residual(q):
-        fh = contact(q)[0].reshape(free.shape)
-        return pairs(free - (g @ fh[..., None])[..., 0]) - q
-
+def _seed(g, free, area, stiffness, initial):
+    n = free.shape[1]
     # 全粘预测，零激励阶不用分解 / Only solve driven harmonics for the seed.
     if initial is None:
         k = np.kron(area, stiffness.ravel())
@@ -129,7 +117,32 @@ def solve_jenkins(g, free, area, law, *, mix=1.0, initial=None):
         ):
             raise ValueError("Expected finite initial displacement phasors with real DC")
         seed = initial.reshape(free.shape)
-    q, steps = _anderson(residual, pairs(seed), mix)
+    return pairs(seed)
+
+
+def solve_jenkins(g, free, area, law, *, mix=1.0, initial=None):
+    """Solve qₕ + Gₕ Fₕ(q) = freeₕ, with normal, radial and axial rows per patch.
+
+    输入为复幅 a−ib，首行直流。Area fractions multiply both stiffness and
+    preload. Closure defects are returned BEFORE scaling by patch area.
+    mix damps the update only. Always test the unscaled fixed point residual.
+    initial accepts an Orbit displacement with shape (H+1, patches, 3).
+    """
+    g, free, area = _system(g, free, area)
+    if not 0 < mix <= 1:
+        raise ValueError("Require 0 < mix <= 1")
+    stiffness = _stiffness(law)
+
+    def contact(q):
+        force, opened, slip, defect = project(q * stiffness, law)
+        return phasors(force * area[:, None, None]), opened, slip, defect
+
+    def residual(q):
+        fh = contact(q)[0].reshape(free.shape)
+        return pairs(free - (g @ fh[..., None])[..., 0]) - q
+
+    seed = _seed(g, free, area, stiffness, initial)
+    q, steps = _anderson(residual, seed, mix)
     return Orbit(phasors(q), *contact(q), steps)
 
 

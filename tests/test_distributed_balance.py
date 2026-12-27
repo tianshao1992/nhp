@@ -1,0 +1,159 @@
+"""Matrix-free and grid-rotation checks, independent of the disk mesh."""
+
+import unittest
+from dataclasses import replace
+from unittest.mock import patch
+
+import numpy as np
+
+from nhp.forces.jenkins import Law
+from nhp.harmonic.distributed import JenkinsBalance, PhaseGrid, rotate
+from nhp.harmonic.jenkins import pairs, phasors, solve_jenkins
+
+
+def problem():
+    # Complex, nonreciprocal transfer to exercise the Hermitian transpose.
+    rng = np.random.default_rng(5)
+    g = 0.02 * (rng.normal(size=(4, 9, 9)) + 1j * rng.normal(size=(4, 9, 9)))
+    g[0] = g[0].real
+    q = rng.normal(size=(3, 3, 7)) * 0.04
+    q[:, 0, 1] = [0.25, 1.2, 0.13]
+    q[:, 1, 1] = [1.8, 0.6, 0.03]
+    q[:, 2, 2] = [0.93, 1.3, 0.04]
+    return g, phasors(q).reshape(4, 9), np.array([0.2, 0.3, 0.5]), Law(1.1, 0.7, 0.85, 0.46, 32)
+
+
+class DistributedBalanceTests(unittest.TestCase):
+    def test_fixed_grid_reuses_the_original_equations(self):
+        data = problem()
+        eq = JenkinsBalance(*data)
+        a = solve_jenkins(*data)
+        b = eq.solve()
+        self.assertEqual(a.iterations, b.iterations)
+        np.testing.assert_allclose(a.displacement, b.displacement, atol=1e-13)
+        self.assertTrue(b.slipped[0])
+        self.assertGreater(b.opened[1], 0)
+        self.assertFalse(b.slipped[2])
+        q = pairs(b.displacement.reshape(eq.free.shape))
+        self.assertLess(np.max(abs(eq.residual(q))), 1e-9)
+        self.assertEqual(eq.solve(initial=b.displacement).iterations, 1)
+
+    def test_newton_is_local_and_checks_the_terminal_step(self):
+        eq = JenkinsBalance(*problem(), grid=PhaseGrid(2))
+        a = eq.solve()
+        b = eq.newton()
+        np.testing.assert_allclose(a.displacement, b.displacement, atol=1e-9)
+        self.assertLess(
+            np.max(abs(eq.residual(pairs(b.displacement.reshape(eq.free.shape))))), 1e-10
+        )
+        self.assertEqual(eq.newton(b.displacement, limit=0).iterations, 0)
+        with self.assertRaises(ArithmeticError):
+            eq.newton(limit=0)
+        with self.assertRaises(ValueError):
+            eq.newton(tol=0)
+        with self.assertRaises(ArithmeticError):
+            eq.newton(limit=b.iterations - 1)
+        self.assertEqual(eq.newton(limit=b.iterations).iterations, b.iterations)
+
+    def test_rotation_and_shift_equivariance(self):
+        args = problem()
+        q = pairs(args[1])
+        q[0, 2, 2] = 0.5  # Intermittent sliding with a narrow return to stick.
+        shift = np.pi / args[-1].samples
+        a = rotate(q, shift)
+        np.testing.assert_allclose(rotate(a, -shift), q, atol=1e-15)
+        fixed = JenkinsBalance(*args)
+        moving = JenkinsBalance(*args, grid=PhaseGrid(2, 0.1))
+
+        def error(eq):
+            f = pairs(eq.orbit(q).reaction.reshape(eq.free.shape))
+            actual = pairs(eq.orbit(a).reaction.reshape(eq.free.shape))
+            return np.max(abs(rotate(f, shift) - actual))
+
+        self.assertGreater(error(fixed), 1e-5)
+        self.assertLess(error(moving), 1e-12)
+
+    def test_optional_switch_correction_does_not_relax_the_accepted_tangent(self):
+        g = np.tile(0.1 * np.eye(3), (2, 1, 1))
+        initial = np.zeros((2, 1, 3))
+        initial[1, 0, 1] = 1
+        eq = JenkinsBalance(g, 1.2 * initial[:, 0], [1], Law(1, 1, 1, 1, 32))
+        with self.assertRaises(ArithmeticError):
+            eq.newton(initial)
+        with self.assertWarns(RuntimeWarning):
+            orbit = eq.newton(initial, fallback=1e-7)
+        q = pairs(orbit.displacement.reshape(2, 3))
+        self.assertLess(np.max(abs(eq.linearize(q).residual)), 1e-10)
+        with self.assertRaises(ArithmeticError):
+            eq.linearize(pairs(initial[:, 0]))
+
+    def test_forward_and_adjoint_including_motion_of_grid(self):
+        args = problem()
+        q = pairs(args[1])
+        rng = np.random.default_rng(193)
+        x, y = rng.normal(size=(2, q.size))
+        for grid in (PhaseGrid(), PhaseGrid(None, 0.2), PhaseGrid(2, 0.1)):
+            eq = JenkinsBalance(*args, grid=grid)
+            lin = eq.linearize(q)
+            np.testing.assert_allclose(lin.residual, eq.residual(q), atol=2e-13)
+            np.testing.assert_allclose(lin.reaction, eq.orbit(q).reaction, atol=2e-13)
+
+            def force(a):
+                return pairs(eq.orbit(a).reaction.reshape(eq.free.shape))
+
+            for op, f in [(lin.jacobian, eq.residual), (lin.force_jacobian, force)]:
+                self.assertAlmostEqual(y @ (op @ x), x @ (op.T @ y), places=12)
+                delta = x.reshape(q.shape) * 1e-7
+                diff = (f(q + delta) - f(q - delta)) / (2e-7)
+                np.testing.assert_allclose(op @ x, diff.ravel(), atol=1e-8, rtol=1e-8)
+            adj = lin.solve(y.reshape(q.shape), transpose=True)
+            for name, r in lin.partials.items():
+
+                def residual(step):
+                    law = replace(eq.law, **{name: getattr(eq.law, name) + step})
+                    return JenkinsBalance(*args[:-1], law, grid=grid).residual(q)
+
+                fd = (residual(1e-6) - residual(-1e-6)) / 2e-6
+                np.testing.assert_allclose(r, fd, atol=1e-9)
+                self.assertAlmostEqual(np.vdot(adj, r), np.vdot(lin.solve(r), y), places=9)
+
+    def test_all_four_amplitude_derivatives_after_resolving(self):
+        args = problem()
+        eq = JenkinsBalance(*args, grid=PhaseGrid(2))
+        q = pairs(eq.solve().displacement.reshape(eq.free.shape))
+        lin = eq.linearize(q)
+        a, b = eq.area @ q[:, 2, 1:3]
+        obs = np.zeros_like(q)
+        obs[:, 2, 1:3] = eq.area[:, None] * np.array([a, b]) / np.hypot(a, b)
+        adj = lin.solve(obs, transpose=True)
+        self.assertEqual(set(lin.partials), {"kn", "kt", "preload", "mu"})
+        for name, r in lin.partials.items():
+
+            def amplitude(step):
+                law = replace(eq.law, **{name: getattr(eq.law, name) + step})
+                orbit = JenkinsBalance(*args[:-1], law, grid=eq.grid).solve()
+                return abs(eq.area @ orbit.displacement[1, :, 2])
+
+            fd = (amplitude(1e-5) - amplitude(-1e-5)) / 2e-5
+            self.assertAlmostEqual(-np.vdot(adj, r), fd, delta=3e-7)
+
+    def test_invalid_grid_and_unresolved_solve(self):
+        args = problem()
+        eq = JenkinsBalance(*args, grid=PhaseGrid(1))
+        for k in (-1, 3, 1.0, True):
+            with self.assertRaises(ValueError):
+                PhaseGrid(k)
+        with self.assertRaises(ArithmeticError):
+            eq.residual(np.zeros(eq.shape))
+        with self.assertRaises(ValueError):
+            eq.solve(mix=0)
+        q = pairs(eq.free)
+        for blocks in [np.zeros((3, 7, 7)), np.ones((3, 21, 21), complex)]:
+            with self.assertRaises(ValueError):
+                eq.jacobian(q, blocks=blocks)
+        lin = eq.linearize(q)
+        with patch("nhp.harmonic.distributed.gmres", return_value=(np.zeros(q.size), 0)):
+            with self.assertRaises(ArithmeticError):
+                lin.solve(q)
+        smooth = JenkinsBalance(*args[:-1], replace(args[-1], mu=0))
+        self.assertNotIn("mu", smooth.linearize(q).partials)

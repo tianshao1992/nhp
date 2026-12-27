@@ -166,6 +166,11 @@ def closed_windows(normal_pairs):
         return ([(0.0, math.tau)], True) if dc > 0 else ([], False)
 
     phases, _, closed = find_crossings(normal_pairs)
+    return windows_from_cuts(phases, closed)
+
+
+def windows_from_cuts(phases, closed):
+    """Join contact windows around the periodic cut after find_crossings."""
     if np.all(closed):
         return [(0.0, math.tau)], True
 

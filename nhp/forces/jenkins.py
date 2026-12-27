@@ -115,9 +115,46 @@ def _stick(elastic, limit):
     return stuck, offset
 
 
+def _pair_seed(elastic, limit):
+    """精确双圆盘初值 / Try a two-slip cycle, retaining zero if it is not certified.
+
+    cⱼ = projection of cⱼ₋₁ onto the disk centered at −Eⱼ with radius Rⱼ.
+    Two disjoint disks can shuttle the offset between their closest points
+    only if every intermediate disk contains the corresponding offset.
+    """
+    n, m = limit.shape
+    seed = np.zeros((n, 2))
+    rows = np.arange(n)
+    # 切向直流仅平移所有圆盘。Use a translation-invariant O(m) search for one pair.
+    center = elastic.mean(axis=2, keepdims=True)
+    i = (np.linalg.norm(elastic - center, axis=1) - limit).argmax(axis=1)
+    delta = elastic - elastic[rows, :, i][:, :, None]
+    distance = np.linalg.norm(delta, axis=1)
+    j = (distance - limit).argmax(axis=1)
+    length = distance[rows, j]
+    rounding = 32 * np.finfo(float).eps * np.max(abs(elastic), axis=(1, 2))
+    idx = np.flatnonzero(length > limit[rows, i] + limit[rows, j] + rounding)
+    if not len(idx):
+        return seed
+
+    # a < b. cₐ is carried through [a,b), c_b crosses the periodic cut.
+    a, b = np.minimum(i[idx], j[idx]), np.maximum(i[idx], j[idx])
+    u = (elastic[idx, :, b] - elastic[idx, :, a]) / length[idx, None]
+    ca = -elastic[idx, :, a] - limit[idx, a, None] * u
+    cb = -elastic[idx, :, b] + limit[idx, b, None] * u
+    phase = np.arange(m)
+    first = (a[:, None] <= phase) & (phase < b[:, None])
+    offset = np.where(first[:, None], ca[:, :, None], cb[:, :, None])
+    excess = np.linalg.norm(elastic[idx] + offset, axis=1) - limit[idx]
+    valid = excess.max(axis=1) <= rounding[idx]
+    seed[idx[valid]] = cb[valid]
+    return seed
+
+
 def _periodic(elastic, limit, cycle):
     """求 c(2π)=c(0)。Accelerate weak contraction using the two offset directions."""
-    offset = np.zeros((len(limit), 2))
+    # 始终重放整圈。Only the sampled return map is a sequence of disk projections.
+    offset = _pair_seed(elastic, limit) if cycle is _cycle else np.zeros((len(limit), 2))
     for k in range(50):
         force, end, slipped = cycle(elastic, limit, offset)
         gap = end - offset

@@ -1,6 +1,6 @@
 # 从两块质量到一条非线性频响
 
-[主页](../README.md) · [更新日志](../CHANGELOG.md) · [算例导航](../demo/README.md) · [有限元计时](../research/benchmarks/README.md) · [三个进阶算例](showcase.md) · [宽域寻峰与双分离](contact_wide.md) · [立方弹簧的孤立环](cubic_isola.md) · [可运行脚本](../demo/workflow.py) · [十八个数值实验](methods/README.md) · [离线图文版](guide.html)
+[主页](../README.md) · [更新日志](../CHANGELOG.md) · [算例导航](../demo/README.md) · [有限元计时](../research/benchmarks/README.md) · [三个进阶算例](showcase.md) · [宽域寻峰与双分离](contact_wide.md) · [立方弹簧的孤立环](cubic_isola.md) · [可运行脚本](../demo/workflow.py) · [数值实验](methods/README.md) · [离线图文版](guide.html)
 
 **限位弹簧加硬后，第一块质量的共振会往哪里移动？** 先做一次两自由度扫频，再用相同的模型校正峰频。理解这条路径后，就能把外载换成不平衡力，或把间隙弹簧换成摩擦元件。
 
@@ -81,6 +81,13 @@ for p in (points[0], points[-1]):
 9. **刚度给定后，为什么有时越升阶越难求？** [高阶折返](contact_limits.md)展示同一局部弧从两根到零根再到两根的变化。[实验 16](methods/16_contact_amplitude.ipynb)用奇次幅值追踪很弱的两周期响应。
 10. **两次升阶都通过，还要继续算吗？** [跨阶与时域复核](contact_adaptive.md)用反例解释错误停阶，比较两种幅值校正器。[实验 17](methods/17_contact_adaptive.ipynb)把相邻周期叠画后放大半差。
 11. **全粘的判断可靠吗？** [实验 18](methods/18_shroud_stick.ipynb)找出采样点之间的微滑。[叶冠分区与全阶核查](shroud_patches.md)把判据用于最多 256 对节点的八叶盘。
+12. **滑块记忆如何求导？** [双切向解析切线](jenkins_tangent.md)从初始切力的周期闭合条件求雅可比，分开验证摩擦功、预载偏导与滑移判据。
+13. **怎样只解一次转置系统就得到多个灵敏度？** [分布接触与伴随](distributed_balance.md)从三个实坐标的局部块构造全局算子，推导移动采样网格带来的秩一项。
+14. **闭合残差很小，横向切力就正确吗？** [双圆盘几何初值](jenkins_closure.md)解释弱收缩时的伪切力，逐个采样点验证几何初值，再重放整个周期。
+15. **三个共振峰，还是一次时间离散误差？** [实验 19](methods/19_sampling_phase.ipynb)以分段解析基准分辨伪峰，再对照[双切向峰值、灵敏度和全阶回代](shroud_peaks.md)。
+16. **扫频遇到折返以后怎么办？** [相位延拓](shroud_branches.md)从一条低幅解连续穿过两处折点，寻找同频的另外两条解。
+17. **对称激振一定只产生对称响应吗？** [整环扰动分块](shroud_bloch.md)找出只看 EO4 漏掉的失稳，[不对称轨道](shroud_symmetry.md)用独立时域积分检验吸引性。两项均限于法向模型。
+18. **时间步加倍后，摩擦功为什么反而离参考值更远？** [连续时间参考](jenkins_reference.md)在相同位移下分开计算轨道演化和 Fourier 投影的误差。
 
 [移动端点与二阶导数](methods/07_event_derivatives.ipynb) · [七组标准对照](derivatives.md) · [高刚度残差检查](gap_1d_solver.md)
 
