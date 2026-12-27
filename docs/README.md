@@ -1,6 +1,6 @@
 # 从两块质量到一条非线性频响
 
-[主页](../README.md) · [更新日志](../CHANGELOG.md) · [算例导航](../demo/README.md) · [有限元计时](../research/benchmarks/README.md) · [三个进阶算例](showcase.md) · [宽域寻峰与双分离](contact_wide.md) · [立方弹簧的孤立环](cubic_isola.md) · [可运行脚本](../demo/workflow.py) · [八个数值实验](methods/README.md) · [离线图文版](guide.html)
+[主页](../README.md) · [更新日志](../CHANGELOG.md) · [算例导航](../demo/README.md) · [有限元计时](../research/benchmarks/README.md) · [三个进阶算例](showcase.md) · [宽域寻峰与双分离](contact_wide.md) · [立方弹簧的孤立环](cubic_isola.md) · [可运行脚本](../demo/workflow.py) · [九个数值实验](methods/README.md) · [离线图文版](guide.html)
 
 **限位弹簧加硬后，第一块质量的共振会往哪里移动？** 先做一次两自由度扫频，再用相同的模型校正峰频。理解这条路径后，就能把外载换成不平衡力，或把间隙弹簧换成摩擦元件。
 
@@ -73,6 +73,7 @@ for p in (points[0], points[-1]):
 1. **核对积分。** 保持 `q` 与微分后端不变，对照 `aft` 和 `event` 的平均力、力系数与接触时长。
 2. **核对导数。** 保持积分规则不变，对照 `analytic` 和 `ad`。再用闭式解、单侧扰动或独立积分验证。两套实现如果共用错误的接触区间，也可能相互吻合。
 3. **核对截断。** 增加保留的谐波阶数，重新求解。观察峰频、接触力和接触窗是否同时趋于稳定。[定频对照](harmonic.md)用同一个振子分别检查配点混叠、两种微分和自动增阶。
+4. **核对多解。** [摩擦接触的多解与选阶](contact_discovery.md)在同一条刚度路径上比较只取第一根和保留回程根，再用相同的升阶历史比较三种停止条件。[动手实验 09](methods/09_contact_discovery.ipynb)不需要时域初值。
 
 [移动端点与二阶导数](methods/07_event_derivatives.ipynb) · [七组标准对照](derivatives.md) · [高刚度残差检查](gap_1d_solver.md)
 

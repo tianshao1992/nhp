@@ -218,6 +218,19 @@ python -m research.sparse_solvers.contact_duration --target 562.6 --samples 512 
 
 这个局部坐标要求选定的接触时长在待研究区间内能区分相邻解。给定网格上的最高刚度不能代替精确折点。有限阶 HB 的两根、掠碰和时域周期解的折返必须分别检验。
 
+### 不给时域初值，怎样找回折返两侧的根？
+
+[双支搜索](contact_discovery.py)从 H31 刚度加载路径出发，给低阶解补零，在 H95 追踪第一处刚度折返。用同一组谐波阶次对各个截面的去程和回程交点分别升阶。传入 `--audit` 才会在保存频域决策后调用多重射击。见[公式和采用前后的逐项对照](../../docs/contact_discovery.md)与[教学实验 09](../../docs/methods/09_contact_discovery.ipynb)。
+
+~~~bash
+python -m research.sparse_solvers.contact_discovery --audit
+python -m research.sparse_solvers.contact_discovery --targets 562.67 --orders 95 127 159 191 223
+~~~
+
+- `arc.csv` 记录用于定位的每个弧点和截面误差。只研究指定链上一个局部折返，目标区间必须能在去程和回程分别取到交点。折返定位或目标根校正失败会报错。
+- `paths.csv` 每条路径一行。检查 `accepted`、末次成功校正的阶次 `order`、失败阶次 `failed_order`、全场残差和功。若单阶校正失败，已完成的阶次仍保存在 `orders.csv`，继续尝试其余路径。第二条命令是这种情况的反例。
+- `audit.csv` 仅在事后核验时生成。参照 A、B 按时长延拓的两次穿越编号为 0、1。若 `match=unique`，`reference` 为唯一匹配的编号，`ref_radius` 为该时域解的谱半径。只统计同一刚度下 `accepted=True` 且唯一匹配的不同编号。区分 `ambiguous` 与 `neither`，不按路径名称推断稳定性。
+
 ### 滑移很短时选到哪一阶？
 
 [逐段核验](contact_refinement.py)把频域升阶与时域多重射击对照。示例专用于上述八自由度链，两个法向刚度都需能从延拓路径中校正出两条合格的射击解。
