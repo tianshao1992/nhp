@@ -34,6 +34,15 @@ python -m docs.build_pages
 
 </details>
 
+## 2026-12-28 · 实数锚点和复频率扫频
+
+**影响** `ShiftedKrylov(..., real_basis=True)` 允许直接传入实数回代。仅当两矩阵、锚点和载荷为实且逆算子返回实数组时适用。两组大基容量减半，目标移位和响应仍可为复数，默认行为不变。参见[静刚度与通道误差对照](docs/reuse_and_checks.md)。
+
+**复核** 本机运行 `tests.test_shifted`、`tests.test_gyro_response`、`tests.test_reuse_benchmark`、`tests.test_residual` 和 `tests.test_industrial` 共 46 项。对照 50,000 阶三对角链与真实陀螺仪。后者在静刚度锚点的首频曾满足力残差却未满足测点精度。仅为该实验收紧容差后，PARDISO 和 cuDSS 的五频结果均达标。重复运行时通道误差末位有差异，仍须独立验收。
+
+- [25df375](https://github.com/tianshao1992/nhp/commit/25df375e4787b74b43aaacf859d9a3a852b43246) Explain static real anchor reuse and verify detector accuracy separately from force balance
+- [8c3fc6a](https://github.com/tianshao1992/nhp/commit/8c3fc6a0115b77859570a8d9b717526723c2690e) Allow a real Arnoldi basis and real sparse factors for complex target shifts
+
 ## 2026-12-28 · 复移位扫频的误判与补偿核验成本
 
 **影响** `ShiftedKrylov.solve` 和 `solve_many` 共用原始复矩阵的补偿回代。先估计各自由度上的力，再对可能改变判定的列分块求和。基用尽后，允许利用已有投影最多修正两次。构造时设 `refine_steps=0` 可关闭修正，返回值的 `refinements` 记录实际接受次数。参见[轻阻尼振子和陀螺仪复算](docs/reuse_and_checks.md)。
