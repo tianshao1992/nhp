@@ -352,6 +352,55 @@ class ContactOrderTests(unittest.TestCase):
             )
         self.assertEqual([(s.order, s.matches) for s in steps], [(1, 0), (3, 1)])
 
+    def test_skipping_a_failed_equilibrium_restarts_the_confirmation_count(self):
+        class Interrupted(Sequence):
+            def solve(self, omega, b, force, config, *, initial):
+                if config.harmonics == 5:
+                    initial[:] = np.nan  # A failed solver may overwrite its working array.
+                    raise ArithmeticError("stalled")
+                if config.harmonics == 7:
+                    np.testing.assert_array_equal(initial, response(7))
+                return super().solve(omega, b, force, config, initial=initial)
+
+        policy = AdaptiveContact((1, 3, 5, 7, 9, 11), max_skips=1)
+        solver = Interrupted(*(response(h) for h in (1, 3, 7, 9, 11)))
+        log = []
+        run = policy.solve(
+            solver, 1, [[0]], law(0), HBConfig(), on_skip=lambda h, err: log.append((h, err))
+        )
+        self.assertTrue(run.converged)
+        self.assertEqual([s.matches for s in run.history], [0, 1, 0, 1, 2])
+        self.assertEqual(run.history[2].reason, "restart")
+        self.assertEqual(run.skipped, ((5, "stalled"),))
+        self.assertEqual(tuple(log), run.skipped)
+
+    def test_no_restart_without_a_seed_budget_or_valid_physics(self):
+        class FailAt(Sequence):
+            def solve(self, omega, b, force, config, *, initial):
+                if config.harmonics in failed:
+                    raise ArithmeticError(f"failed H{config.harmonics}")
+                return SimpleNamespace(displacement=response(config.harmonics))
+
+        for failed, expected in [({1}, 1), ({3, 5}, 5), ({7}, 7)]:
+            with self.assertRaisesRegex(ArithmeticError, f"failed H{expected}"):
+                AdaptiveContact((1, 3, 5, 7, 9, 11, 13), max_skips=1, confirmations=3).solve(
+                    FailAt(), 1, [[0]], law(0), HBConfig()
+                )
+        rejected = AdaptiveContact((1, 3, 5, 7, 9), max_skips=1).solve(
+            Sequence(response(1), response(3)),
+            1,
+            [[0]],
+            law(0),
+            HBConfig(),
+            verify=lambda out, cycle: len(out.displacement) < 4,
+        )
+        self.assertFalse(rejected.converged)
+        self.assertEqual(rejected.history[-1].reason, "verification")
+        self.assertEqual(rejected.skipped, ())
+        for value in (-1, 0.1, True):
+            with self.assertRaises(ValueError):
+                AdaptiveContact((1, 3), max_skips=value)
+
     def test_never_silently_drop_forcing_or_use_an_unsupported_contact(self):
         policy = AdaptiveContact((1, 3))
         b = np.array([[0, 0], [0, 0], [0, 1]])

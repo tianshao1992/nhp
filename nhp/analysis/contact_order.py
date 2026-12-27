@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING
 import numpy as np
 
 from ..forces import Friction
+from ..local import SolverError
 from .contact_cycle import ContactCycle, _inspect
 
 if TYPE_CHECKING:
@@ -55,6 +56,7 @@ class ContactRefinement:
     solution: "ContactResult"
     history: tuple[ContactStep, ...]
     converged: bool
+    skipped: tuple[tuple[int, str], ...] = ()
 
 
 def _rotations(a, b):
@@ -101,6 +103,8 @@ class AdaptiveContact:
     With margin_factor > 0, the smaller of two stationary normal margins
     must exceed that factor times their change. This is a grazing diagnostic,
     not an error bound. Set 0 for the original stopping policy.
+    max_skips permits a bounded restart after a failed equilibrium correction.
+    跳过的阶次没有解支结论。重启后从零开始累计跨阶确认次数。
     """
 
     orders: tuple[int, ...]
@@ -114,6 +118,7 @@ class AdaptiveContact:
     confirmations: int = 2
     probe: int = 0
     margin_factor: float = 0.0
+    max_skips: int = 0
 
     def __post_init__(self):
         orders = tuple(self.orders)
@@ -124,6 +129,12 @@ class AdaptiveContact:
         ):
             raise ValueError("Choose positive orders with increments of at least two")
         object.__setattr__(self, "orders", orders)
+        if (
+            isinstance(self.max_skips, bool)
+            or not isinstance(self.max_skips, Integral)
+            or self.max_skips < 0
+        ):
+            raise ValueError("max_skips must be a nonnegative integer")
         if isinstance(self.probe, bool) or not isinstance(self.probe, Integral) or self.probe < 0:
             raise ValueError("probe must be a nonnegative integer")
         if (
@@ -235,12 +246,15 @@ class AdaptiveContact:
         initial=None,
         expected_modes=None,
         on_step=None,
+        on_skip=None,
         verify=None,
         **options,
     ):
         """Use ContactHarmonics.solve and reuse its response cache.
 
-        Equilibrium failures propagate. Numerical errors in the optional probe
+        By default equilibrium failures propagate. With max_skips, on_skip(h, error)
+        receives each bypassed numerical failure. Only the last successful solution
+        can initialize another order. Numerical errors in the optional probe
         veto a stop without erasing the completed equilibrium or supplying a seed.
 
         amplitudes has a real DC row followed by the forced harmonics, all within
@@ -277,15 +291,28 @@ class AdaptiveContact:
         b = np.pad(b, ((0, highest + 1 - len(b)), (0, 0)))
         if options.get("seed_order") is not None:
             raise ValueError("Use initial or include the lower order in orders")
-        history = []
+        history, skipped = [], []
+        restart = False
         old = prior = None
         seed = initial
-        for h in self.orders:
+        for i, h in enumerate(self.orders):
             if history:
                 seed = np.pad(old, ((0, h + 1 - len(old)), (0, 0)))
-            out = solver.solve(
-                omega, b[: h + 1], law, replace(config, harmonics=h), initial=seed, **options
-            )
+            try:
+                out = solver.solve(
+                    omega, b[: h + 1], law, replace(config, harmonics=h), initial=seed, **options
+                )
+            except (ArithmeticError, SolverError, np.linalg.LinAlgError) as exc:
+                # Need a new starting point plus all subsequent comparisons.
+                # 没有已通过的种子或剩余预算不足时，保留原异常。
+                remaining = len(self.orders) - i - 1
+                if not history or len(skipped) >= self.max_skips or remaining <= self.confirmations:
+                    raise
+                skipped.append((h, str(exc)))
+                if on_skip is not None:
+                    on_skip(h, str(exc))
+                restart = True
+                continue
             d = out.displacement
             cycle, events = _inspect(law, d, matrix_free=options.get("krylov_order") is not None)
             step = ContactStep(
@@ -294,7 +321,10 @@ class AdaptiveContact:
                 tuple(m for m, _ in events),
                 starts=tuple(float(t % tau) for _, t in events),
             )
-            if history:
+            if restart:
+                step = replace(step, reason="restart")
+                restart = False
+            elif history:
                 step = self._compare(step, d, events, history[-1], seed, prior)
             if (
                 expected_modes is not None
@@ -319,4 +349,6 @@ class AdaptiveContact:
             if not valid or step.matches >= self.confirmations:
                 break
             old, prior = d, events
-        return ContactRefinement(out, tuple(history), step.matches >= self.confirmations)
+        return ContactRefinement(
+            out, tuple(history), step.matches >= self.confirmations, tuple(skipped)
+        )

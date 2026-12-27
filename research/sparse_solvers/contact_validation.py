@@ -251,6 +251,7 @@ def validate(
     stop_duration=0.02,
     extend=False,
     retrace_from=None,
+    max_skips=0,
 ):
     """Fix targets at H159, optionally follow the turn, then restart at the requested order.
 
@@ -292,6 +293,7 @@ def validate(
         probe=probe,
         margin_factor=margin_factor,
         duration_rtol=stop_duration,
+        max_skips=max_skips,
     )
     model = chain(4)
     solver = ContactHarmonics(*model)
@@ -425,6 +427,9 @@ def main():
     parser.add_argument("--stop-duration", type=float, default=0.02)
     parser.add_argument("--probe", type=int, default=47)
     parser.add_argument(
+        "--max-skips", type=int, default=0, help="Reset confirmations after a failed order"
+    )
+    parser.add_argument(
         "--margin-factor",
         type=float,
         default=0.0,
@@ -456,6 +461,7 @@ def main():
             retry_until=args.retry_until,
             stop_duration=args.stop_duration,
             probe=args.probe,
+            max_skips=args.max_skips,
             ceiling=args.ceiling,
             difference=args.difference,
             check_each=not args.end_only,

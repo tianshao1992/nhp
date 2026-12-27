@@ -104,6 +104,7 @@ def solve_path(
     law = case.law(k)
     start = perf_counter()
     steps = []
+    skipped = []
     out = None
     row = dict(
         k=k,
@@ -133,6 +134,7 @@ def solve_path(
             cfg,
             initial=seed.displacement,
             on_step=steps.append,
+            on_skip=lambda h, reason: skipped.append(f"H{h} {reason}"),
             verify=verify if check_each else None,
             reuse_state=True,
             polish=True,
@@ -151,8 +153,11 @@ def solve_path(
             row["accepted"] = True
     except (SolverError, ArithmeticError, np.linalg.LinAlgError) as e:
         row["error"] = str(e)
-        if len(steps) < len(policy.orders):
-            row["failed_order"] = policy.orders[len(steps)]
+        done = len(steps) + len(skipped)
+        if done < len(policy.orders):
+            row["failed_order"] = policy.orders[done]
+    if policy.max_skips:
+        row["skipped"] = " | ".join(skipped)
     row.update(order=steps[-1].order if steps else None, seconds=perf_counter() - start)
     return row, steps, out
 
