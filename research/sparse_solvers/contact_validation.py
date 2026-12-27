@@ -10,7 +10,7 @@ from nhp.analysis.contact_order import _timing
 from nhp.fem import ContactHarmonics
 from nhp.local import SolverError
 from nhp.tools.Results import write_csv
-from research.sparse_solvers.contact_branch import CASES, correct
+from research.sparse_solvers.contact_branch import CASES, branch, correct
 from research.sparse_solvers.contact_discovery import solve_path, step_row
 from research.sparse_solvers.contact_harmonics import chain
 from research.sparse_solvers.contact_replay import replay, time_maximum
@@ -20,27 +20,50 @@ from research.sparse_solvers.run import record
 FAILURES = (ArithmeticError, ValueError, SolverError, np.linalg.LinAlgError)
 
 
-def locate(solver, case, bounds, limit, offsets=()):
+def _first_maximum(walk, fraction):
+    """Keep both flanks. A failed exit is distinct from a zero intersection count."""
+    points = []
+    lower = None
+    for pt in walk:
+        points.append(pt)
+        if pt.turn:
+            if lower is not None or pt.turn != "max":
+                raise ArithmeticError("Unexpected turn in the first local bracket")
+            lower = pt.k * (1 - fraction)
+        if lower is not None and pt.k < lower:
+            return points, lower
+    raise ArithmeticError("Incomplete bracket for the first maximum")
+
+
+def locate(solver, case, bounds, limit, offsets=(), *, retrace_from=None, restart=159):
     """Follow a rising branch across its first maximum at H95, H127 and H159.
 
     Offsets are relative to H159. Continue on the descending side before
     counting intersections. Omit offsets to trace the maximum alone, without
     imposing a crossing range for a different set of targets.
     """
-    points = []
-    lower = None
-    for pt in scan(solver, case, bounds, limit):
-        points.append(pt)
-        if pt.turn:
-            if lower is not None or pt.turn != "max":
-                raise ArithmeticError("Unexpected turn in the first local bracket")
-            lower = pt.k * (1 - 0.001)
-        if lower is not None and pt.k < lower:
-            break
+    if retrace_from is None:
+        points, lower = _first_maximum(scan(solver, case, bounds, limit), 0.001)
+        arcs = list(local_arcs(solver, case, points, [127, 159], offset=0.0015, targets=[lower]))
     else:
-        raise ArithmeticError("Incomplete bracket for the first maximum")
-    arcs = list(local_arcs(solver, case, points, [127, 159], offset=0.0015, targets=[lower]))
-    fine, path = arcs[-1]
+        # 先沿 H31 弧线跨过加载途中的折返，再从同一个低刚度平衡点逐阶重走。
+        # A large shift of the maximum can invalidate every short transfer chart.
+        lo, _ = bounds
+        if not 0 < retrace_from < lo or restart < 159 or (restart - 159) % 32:
+            raise ValueError("Require a lower loading origin and restart order 159+32j")
+        coarse = replace(case, order=31)
+        ramp = list(scan(solver, coarse, (retrace_from, lo), limit))
+        (seed,) = intersections(solver, coarse, ramp, lo)
+        arcs = []
+        for h in range(95, restart + 1, 32):
+            level = replace(case, order=h)
+            d = np.pad(seed.displacement, ((0, h - 31), (0, 0)))
+            start = correct(solver, case.law(lo), h, d, omega=case.omega)
+            walk = branch(solver, level, lo, start.displacement, bounds=bounds, limit=limit)
+            points, _ = _first_maximum(walk, 0.02)
+            arcs.append((level, points))
+    # Keep targets tied to H159 even if the last independently traced order is higher.
+    fine, path = next(pair for pair in arcs if pair[0].order == 159)
     peak = next(p for p in path if p.turn)
     targets = [peak.k * (1 - x) for x in offsets]
     return arcs, fine, peak, targets
@@ -220,6 +243,7 @@ def validate(
     targets=None,
     stop_duration=0.02,
     extend=False,
+    retrace_from=None,
 ):
     """Fix targets at H159, optionally follow the turn, then restart at the requested order.
 
@@ -266,7 +290,13 @@ def validate(
     solver = ContactHarmonics(*model)
     try:
         arcs, anchor, peak, generated = locate(
-            solver, case, bounds, limit, offsets if targets is None else ()
+            solver,
+            case,
+            bounds,
+            limit,
+            offsets if targets is None else (),
+            retrace_from=retrace_from,
+            restart=restart_order,
         )
         if targets is None:
             targets = generated
@@ -375,6 +405,11 @@ def main():
     )
     parser.add_argument("--restart-order", type=int, default=159)
     parser.add_argument(
+        "--retrace-from",
+        type=float,
+        help="Cross earlier turns at H31 and trace each restart order from the lower bound",
+    )
+    parser.add_argument(
         "--extend", action="store_true", help="Extend a transferred maximum along both flanks"
     )
     parser.add_argument(
@@ -409,6 +444,7 @@ def main():
             offsets=args.offsets,
             targets=args.targets,
             restart_order=args.restart_order,
+            retrace_from=args.retrace_from,
             extend=args.extend,
             retry_until=args.retry_until,
             stop_duration=args.stop_duration,

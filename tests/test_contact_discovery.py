@@ -35,14 +35,46 @@ from research.sparse_solvers.contact_survey import (
 )
 from research.sparse_solvers.contact_validation import (
     _candidates,
+    _first_maximum,
     _recheck,
     assess,
+    locate,
     matching,
     validate,
 )
 
 
 class ContactDiscoveryTests(unittest.TestCase):
+    def test_retrace_freezes_h159_targets_but_counts_later_orders(self):
+        case = replace(CASES[31], order=95)
+        module = "research.sparse_solvers.contact_validation."
+        seed = SimpleNamespace(displacement=np.zeros((32, 2)))
+
+        def walk(solver, fine, k, d, **options):
+            yield Point(k, d, 1, 0)
+            yield Point(100 + fine.order, d, 0, 0, "max")
+            yield Point(110, d, -1, 0)
+
+        with (
+            patch(module + "scan", return_value=[]),
+            patch(module + "intersections", return_value=[seed]),
+            patch(module + "correct", return_value=seed),
+            patch(module + "branch", walk),
+        ):
+            arcs, anchor, peak, keys = locate(
+                None, case, (100, 500), 10, (0.0001,), retrace_from=10, restart=223
+            )
+            self.assertEqual([c.order for c, _ in arcs], [95, 127, 159, 191, 223])
+            self.assertEqual(anchor.order, 159)
+            self.assertEqual(peak.k, 259)
+            self.assertEqual(keys, [259 * (1 - 0.0001)])
+            with self.assertRaisesRegex(ValueError, "origin"):
+                locate(None, case, (100, 500), 10, retrace_from=100)
+        with self.assertRaisesRegex(ArithmeticError, "Incomplete"):
+            _first_maximum(arcs[-1][1][:-1], 0.02)
+        with self.assertRaisesRegex(ArithmeticError, "Unexpected"):
+            _first_maximum([peak, peak], 0.02)
+
     def test_one_loading_path_finds_two_equilibria_without_shooting(self):
         solver = ContactHarmonics(*chain(4))
         targets = [562.6, 562.62, 562.645]
