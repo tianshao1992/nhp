@@ -38,31 +38,30 @@ def sampled_basis(nh, samples):
     return matrix, projection
 
 
-@lru_cache(maxsize=32)
-def _products(nh):
-    order = np.repeat(np.arange(nh), 2)
-    shift = np.tile((0.0, -pi / 2), nh)
-    return (
-        order[:, None] - order,
-        order[:, None] + order,
-        shift[:, None] - shift,
-        shift[:, None] + shift,
-    )
-
-
 def interval_matrix(nh, left, right):
     """按 Petrov 的区间矩计算实基投影。Petrov's real-basis interval moment.
 
     W[a,b] = diag(w) ∫ₐᵇ B(θ)ᵀ B(θ) dθ.
     权重依次为 1/(2π)、0、1/π。The weights are 1/(2π), 0, and 1/π.
     """
-    difference, total, shift_difference, shift_total = _products(nh)
     width, middle = right - left, (left + right) / 2
-    difference_term = np.sinc(width * difference / tau) * np.cos(
-        middle * difference + shift_difference
-    )
-    total_term = np.sinc(width * total / tau) * np.cos(middle * total + shift_total)
-    matrix = (width / 2) * weights(nh)[:, None] * (difference_term + total_term)
+    # 每个频率只积分一次。Products involve only i+j and i−j, even for a tiny panel.
+    h = np.arange(1 - nh, 2 * nh - 1)
+    scale = (width / 2) * np.sinc(width * h / tau)
+
+    def blocks(values):
+        # Consecutive windows store diagonals and anti-diagonals without index grids.
+        windows = np.lib.stride_tricks.sliding_window_view(values, nh)
+        return windows[:nh, ::-1], windows[nh - 1 :]
+
+    cd, cs = blocks(scale * np.cos(middle * h))
+    sd, ss = blocks(scale * np.sin(middle * h))
+    matrix = np.empty((2 * nh, 2 * nh))
+    matrix[0::2, 0::2] = cd + cs
+    matrix[1::2, 1::2] = cd - cs
+    matrix[1::2, 0::2] = ss + sd
+    matrix[0::2, 1::2] = ss - sd
+    matrix *= weights(nh)[:, None]
     matrix[:, 1] = 0.0
     return matrix
 

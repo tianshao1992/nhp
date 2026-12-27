@@ -3,15 +3,25 @@
 import unittest
 from math import tau
 
+import numpy as np
 import torch
+from scipy.special import roots_legendre
 
 from nhp import HarmonicBalance, Model
+from nhp.forces.analytic.fourier import basis, interval_matrix, weights
 from nhp.harmonic import HarmonicBalance as HB
 from nhp.harmonic.fourier import analyze, phase_history, synthesize
 from nhp.harmonic.model import Model as PhysicalModel
 
 
 class FourierTests(unittest.TestCase):
+    def test_interval_products_against_independent_gauss_rule(self):
+        for nh, a, b in [(1, 0, tau), (5, -1.5, 2), (65, 6.1, 7.2), (96, 1, 1.000001)]:
+            points, w = roots_legendre(max(40, 2 * nh))
+            values = basis(a + (points + 1) * (b - a) / 2, nh)
+            expected = (values.T * w) @ values * weights(nh)[:, None] * ((b - a) / 2)
+            np.testing.assert_allclose(interval_matrix(nh, a, b), expected, atol=5e-14 * (b - a))
+
     def test_public_imports(self):
         self.assertIs(HB, HarmonicBalance)
         self.assertIs(Model, PhysicalModel)

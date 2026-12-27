@@ -432,6 +432,25 @@ class _FrictionProjection:
         sign = 1 if panel.law == "positive" else -1
         return sign * (mu if kt else 0.0) * normal
 
+    def _add_tangent(self, target, moment, panel, grad):
+        """Accumulate W B_y + W[:,0] c_y in quadratic work.
+
+        位移导数只是选取切向或法向列并缩放。仅参数列需要一般矩阵乘法。
+        The stick offset is a rank-one term and can depend on every input.
+        """
+        width, n = self.shape[-1], self.pairs.size
+        kt, kn, _, mu = self.parameter_values[:4]
+        if panel.law == "elastic":
+            # Neither DC tangential displacement nor sin(0θ) creates shear.
+            target[:, 2 * width : n : width] += kt * moment[:, 2 : 2 * self.shape[0]]
+            target += np.outer(moment[:, 0], grad)
+        elif width == 2:
+            scale = kn
+            if panel.law != "normal":
+                scale *= (mu if kt else 0.0) * (1 if panel.law == "positive" else -1)
+            target[:, 1:n:2] += scale * moment
+        target[:, n:] += moment @ self.laws[panel.law].jacobian[:, n:]
+
     def _project(self, direction=None):
         derivatives = _FrictionDerivatives(self, direction)
         rows = 2 * self.shape[0]
@@ -442,13 +461,13 @@ class _FrictionProjection:
             for panel, moment in blocks:
                 law = self.laws[panel.law]
                 grad, change = derivatives.offset(panel.offset)
-                coefficients = law.jacobian + np.outer(self.dc, grad)
                 if direction is None:
                     # 相邻分段的力连续，一阶积分端点项抵消。
                     # Continuity of traction cancels the first-order endpoint terms.
                     force[:, coordinate] += self._panel_force(panel, moment)[:rows]
-                    jacobian[:, coordinate, :] += (moment @ coefficients)[:rows]
+                    self._add_tangent(jacobian[:, coordinate], moment[:rows], panel, grad)
                 else:
+                    coefficients = law.jacobian + np.outer(self.dc, grad)
                     # 一阶切线可能跳变，D_v J 需加上下端点的 Leibniz 项。
                     # D_v J includes +h(b) f_y(b) D_v b - h(a) f_y(a) D_v a for each panel.
                     # h(θ) is the weighted Fourier test basis.
