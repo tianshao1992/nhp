@@ -90,6 +90,7 @@ for p in (points[0], points[-1]):
 18. **时间步加倍后，摩擦功为什么反而离参考值更远？** [连续时间参考](jenkins_reference.md)在相同位移下分开计算轨道演化和 Fourier 投影的误差。
 19. **脱离时摩擦半径降到零，重接触从哪个方向起滑？** [闭合弧与端点处理](jenkins_open.md)比较增压速率与切向速度，再用[反向滑移的独立解](jenkins_open_tangent.md)检查切线误差。
 20. **振幅对了，刚度灵敏度就对吗？** 从[连续轨道的变分方程](jenkins_variation.md)到[重求峰值的三种误差](shroud_continuous.md)，用有限元回代和重新寻峰检查导数符号。
+21. **哪一个频点开始失稳，哪一个频点只改变了接触状态？** [全阶重求与解支校正](shroud_full_symmetry.md)分辨相距 0.011 Hz 的擦边和折叠，再用[绕数](shroud_winding.md)统计法向模型的增长指数。
 
 [移动端点与二阶导数](methods/07_event_derivatives.ipynb) · [七组标准对照](derivatives.md) · [高刚度残差检查](gap_1d_solver.md)
 

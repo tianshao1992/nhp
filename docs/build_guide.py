@@ -48,6 +48,8 @@ CHAPTERS.extend(
         ("shroud-branches", "相位延拓与同频三解", DOCS / "shroud_branches.md"),
         ("shroud-bloch", "横向失稳与整环乘子", DOCS / "shroud_bloch.md"),
         ("shroud-symmetry", "对称性破缺与同周期多解", DOCS / "shroud_symmetry.md"),
+        ("shroud-full-symmetry", "全阶错开解、擦边与折叠", DOCS / "shroud_full_symmetry.md"),
+        ("shroud-winding", "整环 Hill 增长指数计数", DOCS / "shroud_winding.md"),
         ("jenkins-reference", "连续滑移与投影误差", DOCS / "jenkins_reference.md"),
         ("jenkins-open", "重接触与零摩擦半径", DOCS / "jenkins_open.md"),
         ("jenkins-open-tangent", "分离时的切线与尾项", DOCS / "jenkins_open_tangent.md"),
