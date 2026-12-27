@@ -38,6 +38,43 @@ def mat_contents(sweep):
 
 
 class SweepTests(unittest.TestCase):
+    def test_probe_remains_on_upper_duffing_branch(self):
+        # H=1: y = A² solves y[(40 - w² + 1.5y)² + (0.4w)²] = 100.
+        # The unique initial root continues into the largest of three roots.
+        for method in ("analytic", "ad"):
+            p = HarmonicBalance(
+                Model(K=40, C=0.4, M=1),
+                HarmonicLoad((0,), sine=10),
+                Cubic((0,), k=2),
+                HBConfig(1, 32, method),
+            )
+            sweep = FrequencySweep(6.7, 7.2, probe=7.1, secant=True, endpoints=True)
+            curve = sweep.solve(p)
+            self.assertIsNone(curve.failure)
+            np.testing.assert_allclose(curve.values[[0, 1, -1]], [6.7, 7.1, 7.2])
+            for w, q in zip(curve.values, curve.coefficients, strict=True):
+                d = 40 - w**2
+                roots = np.roots([2.25, 3 * d, d**2 + (0.4 * w) ** 2, -100])
+                upper = max(y.real for y in roots if abs(y.imag) < 1e-10)
+                self.assertAlmostEqual(np.linalg.norm(q[0, 2:4]) ** 2, upper, places=8)
+            warm = sweep.solve(p, initial=curve.coefficients[0])
+            np.testing.assert_allclose(curve.coefficients, warm.coefficients, atol=1e-10)
+
+    def test_both_probes_reuse_the_converged_start(self):
+        p = oscillator()
+        for sweep, target, expected in (
+            (FrequencySweep(6.725, 7.2, endpoints=True), 7.2, 3.0016330331),
+            (ParameterSweep("k", 6.725, 2, 1.95, 1.8, endpoints=True), 1.8, 2.4717059131),
+        ):
+            with self.subTest(sweep=sweep):
+                curve = sweep.solve(p)
+                self.assertIsNone(curve.failure)
+                self.assertEqual(curve.values[-1], target)
+                self.assertAlmostEqual(
+                    np.linalg.norm(curve.coefficients[-1, 0, 2:4]), expected, places=8
+                )
+                self.assertEqual(p.fn.k, 2)
+
     def test_frequency_seeds_and_endpoint_inherit_tolerance(self):
         for method in ("ad", "analytic"):
             config = FrequencySweep(5.1, 5.85, arc_len=0.12, endpoints=True, max_err=1e-12)

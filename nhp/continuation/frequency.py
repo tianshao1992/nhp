@@ -49,7 +49,7 @@ class FrequencySweep:
     def steps(self, problem, *, initial=None):
         """Yield (ω, X, info), with ω in rad/s and the AFT cache at this point.
 
-        initial 指定起点 Fourier 系数，校正后的解用于探测同一分支。
+        initial 只指定起点 Fourier 系数。探测始终从校正后的起点解出发。
         默认只用探测点估计步长。With secant=True both seeds belong to the curve
         and the previous accepted point orients each step. endpoints=True retains
         the starting point and solves at the exact stopping frequency after a crossing.
@@ -80,7 +80,9 @@ class FrequencySweep:
         previous = None
         if probe is not None:
             w1 = newton.balance.scalar(probe)
-            x1 = newton.solve_w_X(w1, X0=x if initial is not None else None)
+            # A fresh linear seed can select another root at the probe even
+            # when the first point lies on a smooth continuation branch.
+            x1 = newton.solve_w_X(w1, X0=x)
             # 加权弦长 / Initial ds² = ‖Wₓ ΔX‖² + (w_ω Δω)².
             weight = torch.as_tensor(self.weight, dtype=x.dtype, device=x.device)
             dx = weight.reshape(-1)[: x.numel()] * (x1 - x)
