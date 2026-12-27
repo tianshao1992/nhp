@@ -198,15 +198,66 @@ def _first_harmonic(trial, law):
     return force, 1 - half / np.pi, slipped
 
 
-def project(q, law):
-    """Return incremental force, open fraction, sliding flag and history mismatch per point."""
+def _coefficients(q, law):
     q = np.asarray(q, dtype=float)
     if q.ndim != 3 or not np.isfinite(q).all():
         raise ValueError("Expected finite Fourier coefficients in three dimensions")
-    n, _, width = q.shape
-    nh = (width + 1) // 2
+    width = q.shape[2]
     if q.shape[1] != 3 or width % 2 != 1 or law.samples < width:
         raise ValueError("Expected (points, 3, 1+2H) and at least 1+2H samples")
+    return q
+
+
+def stick_violation(q, law):
+    """全粘反证 / Lower bound (N) on the extra friction radius needed for constant offset.
+
+    Use the same force-scaled q as project. Full stick needs |E(θ)+c| ≤ R(θ)
+    with one constant c and R = μ max(P+q_n, 0). Thus any two phases must
+    satisfy |E₁−E₂| ≤ R₁+R₂. A positive result rules out full-cycle stick.
+    零值不能证明全粘。分离时切向偏置会重置，不能据此判定接触弧内滑移。
+    """
+    q = _coefficients(q, law)
+    n, _, width = q.shape
+    h = width // 2
+    if h == 0 or n == 0:
+        return np.zeros(n)
+
+    # 切向常量先消去 / Ignore tangential DC to avoid subtracting large offsets.
+    normal = law.preload + q[:, 0, :1]
+
+    def excess(left, right):
+        radius = np.maximum(normal + left[:, 0], 0) + np.maximum(normal + right[:, 0], 0)
+        distance = np.linalg.norm(left[:, 1:] - right[:, 1:], axis=1)
+        return 0.5 * (distance - law.mu * radius).max(axis=1)
+
+    # 主谐波椭圆长轴。Test both ends using the complete trajectory.
+    modes = q[:, 1:, 1:].reshape(n, 2, h, 2).transpose(0, 2, 1, 3)
+    dominant = np.linalg.norm(modes, axis=(2, 3)).argmax(axis=1)
+    _, _, vt = np.linalg.svd(modes[np.arange(n), dominant])
+    angle = np.arctan2(vt[:, 0, 1], vt[:, 0, 0])
+    phases = (angle[:, None] + [0, np.pi]) / (dominant[:, None] + 1)
+    ends = q[..., 1:] @ basis(phases, h + 1)[..., 2:].swapaxes(1, 2)
+    bound = excess(ends[..., :1], ends[..., 1:])
+
+    # π, π/2, ... also test even harmonics, which cancel in half-cycle differences.
+    count = 16 * 2 ** (h - 1).bit_length()
+    spectrum = np.zeros((n, 3, h + 1), complex)
+    spectrum[..., 1:] = 0.5 * (q[..., 1::2] - 1j * q[..., 2::2])
+    values = np.fft.irfft(spectrum, n=count, norm="forward")
+    for j in range(1, h.bit_length() + 1):
+        other = np.roll(values, count // 2**j, axis=2)
+        bound = np.maximum(bound, excess(values, other))
+
+    # 擦边留出舍入余量 / Suppress roundoff at grazing.
+    scale = law.mu * (law.preload + abs(q[:, 0]).sum(axis=1)) + abs(q[:, 1:, 1:]).sum(axis=(1, 2))
+    return np.maximum(0, bound - 16 * width * np.finfo(float).eps * scale)
+
+
+def project(q, law):
+    """Return incremental force, open fraction, sliding flag and history mismatch per point."""
+    q = _coefficients(q, law)
+    n, _, width = q.shape
+    nh = (width + 1) // 2
     keep = np.r_[0, 2 : width + 1]
     grid, transform = sampled_basis(nh, law.samples)
     trial = q.copy()

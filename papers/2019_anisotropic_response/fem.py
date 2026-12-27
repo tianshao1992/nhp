@@ -8,26 +8,12 @@ from pathlib import Path
 import numpy as np
 from scipy.sparse.linalg import splu
 
-from nhp.forces.jenkins import Law, project
+from nhp.forces.jenkins import Law
+from nhp.harmonic.jenkins import solve_jenkins
 from nhp.models.ndcsi4 import shroud_map
 from papers.disk import ALPHA, BETA, geometry
 
 OUT = Path(__file__).resolve().parent / "results/fem"
-
-
-def _phasors(q):
-    """[DC, a1, b1, ...] → [DC, a1-i b1, ...], angular harmonics first."""
-    return np.concatenate([q[..., :1], q[..., 1::2] - 1j * q[..., 2::2]], axis=-1).transpose(
-        2, 0, 1
-    )
-
-
-def _pairs(q):
-    h, n = q.shape
-    out = np.empty((n, 2 * h - 1))
-    out[:, 0] = q[0].real
-    out[:, 1::2], out[:, 2::2] = q[1:].real.T, -q[1:].imag.T
-    return out.reshape(-1, 3, 2 * h - 1)
 
 
 @dataclass
@@ -62,25 +48,6 @@ def maps(hz, order=3):
     return terms, weights
 
 
-def _anderson(f, q):
-    """Anderson mixing of recent residuals with rank-revealing least squares."""
-    points, residuals = [], []
-    for _ in range(75):
-        r = f(q)
-        if np.max(np.abs(r)) < 1e-9:
-            return q
-        x = q + r
-        if points:
-            dr = np.array(residuals) - r.ravel()
-            c = np.linalg.lstsq(dr.T, -r.ravel(), rcond=1e-9)[0]
-            q = x + (c @ (np.array(points) - x.ravel())).reshape(q.shape)
-        else:
-            q = x
-        residuals = residuals[-6:] + [r.ravel()]
-        points = points[-6:] + [x.ravel()]
-    raise RuntimeError(f"No convergence, last residual {np.max(abs(r)):.3g} um")
-
-
 def solve(terms, area, law, *, lumped=False):
     """一组柔度供两种离散使用 / Use identical FE states and loads in both comparisons."""
     area = np.asarray(area)
@@ -92,28 +59,10 @@ def solve(terms, area, law, *, lumped=False):
     # q0 and G in µm and µm/N at each harmonic. ΔN = N - preload.
     response = np.array([lift.T @ (m.b @ m.response) for m in terms]) * 1e6
     q0, g = response[:, :, 0], response[:, :, 1:] @ lift
-    stiffness = np.array([law.kn, law.kt, law.kt])[:, None]
-
-    # Both stiffnesses and preload scale with area. The homogeneous return map
-    # allows one common law per unit area fraction before restoring nodal forces.
-    def contact(q):
-        force, opened, slip, defect = project(q * stiffness, law)
-        return force * weights[:, None, None], opened, slip, defect
-
-    def residual(q):
-        force = contact(q)[0]
-        fh = _phasors(force).reshape(len(terms), -1)
-        return _pairs(q0 - (g @ fh[..., None])[..., 0]) - q
-
-    # Assume all points stick for the first guess. Use the true law for every residual.
-    k = np.kron(weights, stiffness.ravel())
-    locked = np.eye(len(k)) + g * k
-    seed = _pairs(np.linalg.solve(locked, q0[..., None])[..., 0])
-    q = _anderson(residual, seed)
-    force, opened, slip, defect = contact(q)
+    orbit = solve_jenkins(g, q0, weights, law)
+    qh, fh, work = orbit.displacement, orbit.reaction, orbit.work
+    opened, slip, defect = orbit.opened, orbit.slipped, orbit.defect
     # 逐阶回代到有限元方程 / Reconstruct every FE harmonic in metres.
-    qh, fh = _phasors(q), _phasors(force)
-    work = np.zeros(len(weights))
     damping, fe_error, jump_error = 0.0, 0.0, 0.0
     for h, m in enumerate(terms):
         reaction = lift @ fh[h].ravel()
@@ -125,8 +74,6 @@ def solve(terms, area, law, *, lumped=False):
             axial = 1e6 * abs(m.axial @ u)
             supplied = -1e6 * pi * (m.load @ u).imag
         damping += 1e6 * pi * h * m.omega * np.vdot(u, m.c @ u).real
-        # ∮ T·du_t = π Σ h Im(T_h·conj(q_h)). Normal elasticity stores zero net work.
-        work += pi * h * (fh[h, :, 1:] * qh[h, :, 1:].conj()).imag.sum(axis=1)
 
     energy_error = abs(supplied - damping - work.sum())
     if not (fe_error < 1e-6 and jump_error < 2e-9 and energy_error < 1e-6 and min(work) > -1e-9):
