@@ -92,6 +92,7 @@ for p in (points[0], points[-1]):
 20. **振幅对了，刚度灵敏度就对吗？** 从[连续轨道的变分方程](jenkins_variation.md)到[重求峰值的三种误差](shroud_continuous.md)，用有限元回代和重新寻峰检查导数符号。
 21. **哪一个频点开始失稳，哪一个频点只改变了接触状态？** [全阶重求与解支校正](shroud_full_symmetry.md)分辨相距 0.011 Hz 的擦边和折叠，再用[绕数](shroud_winding.md)统计法向模型的增长指数。
 22. **滑移方向变化很快时，还能缩短积分时间吗？** [半角向量与角度积分](jenkins_half_angle.md)对照同一叶冠位移的接触力、周期功和计算耗时，保留强耗散、窄弧与短滑移的反例。
+23. **网格加密后，失稳区和折叠区会同步变化吗？** [三个网格的稀疏校正](shroud_mesh_symmetry.md)分别追踪临界点、实增长乘子与非对称解的两处折叠。
 
 [移动端点与二阶导数](methods/07_event_derivatives.ipynb) · [七组标准对照](derivatives.md) · [高刚度残差检查](gap_1d_solver.md)
 

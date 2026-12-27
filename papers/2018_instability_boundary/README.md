@@ -68,5 +68,6 @@ $g=10,k_g=400$ 时，连续接触给出 6.997425 和 8.129779 rad/s，位移峰�
 | 哪一条不对称轨道能吸引扰动后的响应？ | 同一法向模型，整环独立积分 | [同周期分支与多周期复核](../../docs/shroud_symmetry.md) · `python -m papers.2018_instability_boundary.symmetry --capture --refine` |
 | 擦边和折叠只相距 0.011 Hz，如何分别识别？ | 八个法向接头，全阶端口 | [切支、折叠和峰值](../../docs/shroud_full_symmetry.md) · 分别运行本篇 `full_symmetry` 与 `symmetry_arcs` 模块 |
 | 只找正实乘子会漏掉哪些增长方向？ | 全部波数，有限谐波截断 | [Hill 矩阵与轮廓计数](../../docs/shroud_winding.md) · `python -m papers.2018_instability_boundary.winding` |
+| 加密后，临界点与折叠间距同时收敛吗？ | 法向模型，1,560 至 29,880 自由度每扇区 | [网格迁移和稀疏校正](../../docs/shroud_mesh_symmetry.md) · `python -m papers.2018_instability_boundary.mesh_symmetry` |
 
 法向模型着重对照图 11–13 所涉及的失稳边界、乘子和时域验证。它不含切向摩擦记忆，不能给第一行的三条解作稳定性判定。
