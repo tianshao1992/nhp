@@ -34,6 +34,15 @@ python -m docs.build_pages
 
 </details>
 
+## 2026-12-28 · 同一批次内共用后续频点的投影空间
+
+**影响** `ShiftedKrylov.solve_many(..., enrich=True)` 在重建全场前用同一块内已增长的基重算较早移位的小型投影。原方程超差时再检查原短基，默认关闭。额外投影不需要锚点回代，仍须独立核验检测输出。见[两自由度反例与频率顺序对照](docs/reuse_and_checks.md)。
+
+**复核** 本机运行移位、残差、陀螺仪、复用及工业专项 54 项。覆盖块宽为一、实基和复基、重复频率及近似逆导致大基超差的回退。真实陀螺仪在两个后端和三种次序下首轮从 26/30 增至 30/30，每次仍用十次静刚度回代。三机方法计时另用 `7624fb3`，只比较逐点求解。
+
+- [d41d4a0](https://github.com/tianshao1992/nhp/commit/d41d4a0729b0f1199f30a91e255ff53cc6b0ac36) Describe optional block reprojection and compare static gyro factors across hosts
+- [d5b7e87](https://github.com/tianshao1992/nhp/commit/d5b7e8766fb909b4a7852008a66e86ff2c6aa2aa) Reproject early shifts in the shared block basis with a checked prefix fallback
+
 ## 2026-12-28 · 陀螺仪的实锚点扫频和弱测点验收
 
 **影响** [陀螺仪频响](research/sparse_solvers/gyro.py)新增 `Static-SuperLU`、`Static-PARDISO-1`、`Static-PARDISO-8` 和 `Static-cuDSS`。每轮只分解一次实静刚度，逐频扩展共用实基。`gyro.csv` 的 `passed` 现要求求解器状态正常、原方程力平衡达标，且全场和检测向量相对差均不超过 `--response-rtol`，默认 1e-7。`balance_passed` 与 `response_passed` 分列保留。旧表须先统一判据。详见[弱测点反例](docs/reuse_and_checks.md)。
