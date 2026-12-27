@@ -411,32 +411,26 @@ class SchurPCG:
                 f[part.trace] -= part.coupling.T @ part.factor.solve(residual[part.interior])
         return f
 
-    def _panel(self, b, rtol, maxiter):
+    def _panel(self, b, rtol, maxiter, nb, ns):
         """Independent CG recurrences sharing matrix products and triangular solves."""
 
         def dot(x, y):
             return np.einsum("ij,ij->j", x, y)
 
-        nb = norm(b, axis=0)
-        ns = norm(self.scale[:, None] * b, axis=0)
         target = rtol * np.minimum(nb, ns / self.scale[self.interface].max())
         u = np.zeros((len(self.interface), b.shape[1]))
         steps = np.zeros(b.shape[1], dtype=int)
-        active = np.flatnonzero(b.any(axis=0))
-        if not len(active):
-            return u, steps
+        active = np.arange(b.shape[1])
         bounds = np.finfo(float)
-        if not np.all(
-            (target[active] > np.sqrt(bounds.tiny)) & (target[active] < np.sqrt(bounds.max))
-        ):
+        if not np.all((target > np.sqrt(bounds.tiny)) & (target < np.sqrt(bounds.max))):
             raise ArithmeticError("Rescale the load before solving")
-        r = self._condense(b[:, active])
+        r = self._condense(b)
         if self._t is not None:
             start = self._t @ self._coefficients(self._t.T @ r)
             u[:, active] = start
             r -= self._action(start)
         # Column norms and conjugacy coefficients are independent, even for repeated loads.
-        # 收敛列退出，避免零方向和秩亏。只在最后回到逐列的原方程复核。
+        # 收敛列退出，避免零方向和秩亏。最终在原方程上复核。
         p = rho = None
         for _ in range(maxiter):
             keep = norm(r, axis=0) > target[active]
@@ -460,10 +454,30 @@ class SchurPCG:
             steps[active] += 1
         return u, steps
 
-    def _column(self, b, rtol, maxiter, initial=None):
-        x = np.zeros_like(b)
+    def _recover(self, b, u):
+        """Recover xᵢ = Aᵢᵢ⁻¹(bᵢ − Bᵢ u) for a vector or a narrow load panel."""
+        x = np.empty_like(b)
+        x[self.interface] = u
+        for part in self.domains:
+            i = part.interior
+            x[i] = part.factor.solve(b[i] - part.coupling @ u[part.trace])
+        return x
+
+    def _check(self, b, x, rtol, nb, ns):
+        """Check nonzero loads on the original system, compensating risky columns."""
+        residual = _checked_residual(self.host, x, b, self.scale, rtol * nb, rtol * ns)
+        scale = self.scale if b.ndim == 1 else self.scale[:, None]
+        axis = None if b.ndim == 1 else 0
+        raw = norm(residual, axis=axis) / nb
+        scaled = norm(scale * residual, axis=axis) / ns
+        if not np.isfinite([raw, scaled]).all():
+            raise ArithmeticError("Non-finite true residual")
+        return residual, raw, scaled
+
+    def _column(self, b, rtol, maxiter, retry=None):
+        """Solve a single load or continue a failed panel column with its remaining budget."""
         if not b.any():
-            return x, 0, 0.0, 0.0, 0
+            return np.zeros_like(b), 0, 0.0, 0.0, 0
         g = self.interface
         nb, ns = norm(b), norm(self.scale * b)
         # 保守绝对容差 / Bound both full residuals assuming exact local recovery.
@@ -471,7 +485,11 @@ class SchurPCG:
         if not np.sqrt(np.finfo(float).tiny) < atol < np.sqrt(np.finfo(float).max):
             raise ArithmeticError("Rescale the load before solving")
 
-        steps = restarts = 0
+        if retry is None:
+            residual, steps, restarts = b, 0, 0
+        else:
+            x, residual, steps, raw, scaled = retry
+            restarts = 1
 
         def count(_):
             nonlocal steps
@@ -479,55 +497,54 @@ class SchurPCG:
 
         op = self.operator
         pre = LinearOperator(op.shape, matvec=self._precondition, dtype=float)
-        residual = b
-        raw = scaled = 1.0
         while True:
-            # Condense the true residual, solve S du = f, then recover all interiors.
             previous = steps
-            if initial is not None:
-                du, steps = initial
-                initial = None
-            else:
-                f = self._condense(residual)
-                start = None if self._t is None else self._t @ self._coefficients(self._t.T @ f)
-                target = min(atol, 0.1 * norm(f)) if restarts else atol
-                du, info = cg(
-                    op,
-                    f,
-                    x0=start,
-                    M=pre,
-                    atol=target,
-                    rtol=0,
-                    maxiter=maxiter - steps,
-                    callback=count,
-                )
-                if info < 0:
-                    raise ArithmeticError(f"Schur PCG breakdown {info}")
-            updated = x[g] + du
-            unchanged = restarts > 0 and np.array_equal(updated, x[g])
-            x[g] = updated
-            for part in self.domains:
-                i = part.interior
-                updated = x[i] + part.factor.solve(residual[i] - part.coupling @ du[part.trace])
-                unchanged = unchanged and np.array_equal(updated, x[i])
-                x[i] = updated
-            del updated
-            if unchanged:
-                # Same stored displacement, same failed equilibrium check.
-                return x, steps, raw, scaled, restarts
-            residual = _checked_residual(self.host, x, b, self.scale, rtol * nb, rtol * ns)
-            raw, scaled = norm(residual) / nb, norm(self.scale * residual) / ns
-            if not np.isfinite([raw, scaled]).all():
-                raise ArithmeticError("Non-finite true residual")
+            f = self._condense(residual)
+            start = None if self._t is None else self._t @ self._coefficients(self._t.T @ f)
+            target = min(atol, 0.1 * norm(f)) if restarts else atol
+            du, info = cg(
+                op,
+                f,
+                x0=start,
+                M=pre,
+                atol=target,
+                rtol=0,
+                maxiter=maxiter - steps,
+                callback=count,
+            )
+            if info < 0:
+                raise ArithmeticError(f"Schur PCG breakdown {info}")
+            update = self._recover(residual, du)
+            if restarts:
+                update += x
+                if np.array_equal(update, x):
+                    return x, steps, raw, scaled, restarts
+            x = update
+            residual, raw, scaled = self._check(b, x, rtol, nb, ns)
             # 无界面迭代时至多再作一次缺陷校正，避免舍入误差导致空转。
             if max(raw, scaled) <= rtol or steps >= maxiter or (previous == steps and restarts):
                 return x, steps, raw, scaled, restarts
             restarts += 1
 
+    def _batch(self, b, rtol, maxiter):
+        """Recover once per domain. 只对未通过复核且尚有预算的列做缺陷校正。"""
+        nb = norm(b, axis=0)
+        ns = norm(self.scale[:, None] * b, axis=0)
+        u, steps = self._panel(b, rtol, maxiter, nb, ns)
+        x = self._recover(b, u)
+        residual, raw, scaled = self._check(b, x, rtol, nb, ns)
+        restarts = np.zeros_like(steps)
+        for j in np.flatnonzero((np.maximum(raw, scaled) > rtol) & (steps < maxiter)):
+            retry = x[:, j], residual[:, j], int(steps[j]), raw[j], scaled[j]
+            x[:, j], steps[j], raw[j], scaled[j], restarts[j] = self._column(
+                b[:, j], rtol, maxiter, retry
+            )
+        return x, steps, raw, scaled, restarts
+
     def solve(self, b, *, rtol=1e-8, maxiter=1500, batch_size=1):
         """Share interface work across up to batch_size independent loads.
 
-        原方程验收、内点恢复、必要的缺陷校正和迭代预算仍逐列处理。
+        内点恢复与原方程复核共享多列乘法，必要的缺陷校正仍按列处理。
         """
         b = np.asarray(b)
         if (
@@ -549,18 +566,23 @@ class SchurPCG:
         if not width:
             raise ValueError("Expected a positive batch_size")
         rhs = np.asarray(b, dtype=float).reshape(len(b), -1)
-        x = np.empty_like(rhs)
+        x = np.zeros_like(rhs)
         steps, restarts = np.zeros((2, rhs.shape[1]), dtype=int)
         raw, scaled = np.zeros((2, rhs.shape[1]))
         for start in range(0, rhs.shape[1], width):
             panel = rhs[:, start : start + width]
-            if panel.shape[1] > 1:
-                u, count = self._panel(panel, rtol, maxiter)
-            for i, load in enumerate(panel.T):
-                j = start + i
-                initial = (u[:, i], int(count[i])) if panel.shape[1] > 1 else None
+            if panel.shape[1] == 1:
+                j = start
                 x[:, j], steps[j], raw[j], scaled[j], restarts[j] = self._column(
-                    load, rtol, maxiter, initial
+                    panel[:, 0], rtol, maxiter
                 )
+                continue
+            live = np.flatnonzero(panel.any(axis=0))
+            if not len(live):
+                continue
+            ids = slice(start, start + len(live)) if len(live) == panel.shape[1] else start + live
+            x[:, ids], steps[ids], raw[ids], scaled[ids], restarts[ids] = self._batch(
+                rhs[:, ids], rtol, maxiter
+            )
         passed = bool(max(raw.max(), scaled.max()) <= rtol)
         return SchurResult(x.reshape(b.shape), steps, raw, scaled, restarts, passed)

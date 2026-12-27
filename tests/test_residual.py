@@ -120,6 +120,7 @@ class ResidualTests(unittest.TestCase):
             PCG(a).solve(b),
             block_pcg(PCG(a), np.column_stack([b, b * 0])),
             SchurPCG(a, labels).solve(b),
+            SchurPCG(a, labels).solve(np.column_stack([b, 2 * b, b * 0]), batch_size=3),
             SchurPCG(a, labels, cache_bytes=4096).solve(b),
         ]
         for out in outputs:

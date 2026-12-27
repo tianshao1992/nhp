@@ -22,6 +22,40 @@ def chain(n=8):
 
 
 class SchurTests(unittest.TestCase):
+    def test_recover_and_check_nonzero_columns_together_even_without_interface_work(self):
+        a = chain(16)
+        solver = SchurPCG(a, layer_partition(a, 3))
+        exact = np.random.default_rng(89).normal(size=(16, 8))
+        exact[solver.interface] = 0
+        exact[:, 2] = 0
+        b = a @ exact
+        with (
+            patch.object(solver, "_recover", wraps=solver._recover) as recover,
+            patch.object(solver, "_check", wraps=solver._check) as check,
+            patch.object(solver, "_column", side_effect=AssertionError("Unnecessary restart")),
+        ):
+            out = solver.solve(b, batch_size=4)
+        self.assertTrue(out.converged)
+        assert_array_equal(out.steps, 0)
+        assert_allclose(out.x, exact, atol=1e-13)
+        for action in (recover, check):
+            self.assertEqual([c.args[0].shape[1] for c in action.call_args_list], [3, 4])
+
+    def test_retry_only_the_failed_column_after_bulk_recovery(self):
+        a = sparse.csr_matrix([[1.0, 1e-13, 0], [0, 1, 0], [0, 0, 2]])
+        solver = SchurPCG(a, [0, -1, 1])
+        b = np.array([[1.0, 0.0], [1.0, 0.0], [0.0, 1.0]])
+        with patch.object(solver, "_recover", wraps=solver._recover) as recover:
+            out = solver.solve(b, rtol=1e-14, batch_size=2)
+        self.assertTrue(out.converged)
+        self.assertEqual([c.args[0].shape for c in recover.call_args_list], [(3, 2), (3,)])
+        assert_array_equal(out.restarts, [1, 0])
+        with patch.object(solver, "_column", side_effect=AssertionError("No iterations left")):
+            limited = solver.solve(b, rtol=1e-14, batch_size=2, maxiter=1)
+        self.assertFalse(limited.converged)
+        assert_array_equal(limited.restarts, 0)
+        assert_array_equal(limited.steps, [1, 0])
+
     def test_independent_panel_repeated_zero_and_scaled_rhs(self):
         a = chain(45)
         labels = layer_partition(a, 6)
