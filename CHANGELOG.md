@@ -34,6 +34,15 @@ python -m docs.build_pages
 
 </details>
 
+## 2026-12-28 · 共振峰的单位换算、零种子和弱三阶响应
+
+**影响** 固定参数追峰和弧长延拓用目标谐波的幅值平方验收驻点，最终候选变小时收紧尺度。目标直接受迫时单独检查其力平衡。线性初值缺少目标谐波时先按请求参数定频校正，无可用幅值则报告 `SolverError`。普通定频调用不变。
+
+**复核** 本机运行 `tests.test_peak_scaling`、`tests.test_resonance`、`tests.test_workflow` 等 81 项和[算法说明](docs/algorithms.md)中七段示例。用解析峰、单谐波 Duffing 公式、三次卷积和独立时域灵敏度核对两种求导与三档截断。时域对照仅覆盖从静止可达的局部周期支。
+
+- [5df513f](https://github.com/tianshao1992/nhp/commit/5df513fd263d4296b3b84be3143b21b2cdb79e58) Explain dimensionally consistent peak checks and independent Duffing time integration
+- [0312c9d](https://github.com/tianshao1992/nhp/commit/0312c9deb26b980ebcf0f337eecd84fa12a65166) Scale peak balance and stationarity by the observed harmonic across continuation steps
+
 ## 2026-12-28 · 实正定序列的 GPU 分解与分层导热
 
 **影响** 新增 `nhp.fem.cudss_sequence` 与 `solve_layers(..., cuda=True)`。同模式实正定 CSR 复用 cuDSS 分析，系数变化后重新做数值分解。与 PARDISO 路径互斥。`layered` 的热平衡改用载荷绝对值之和归一化。见[复算与适用边界](docs/reuse_and_checks.md)。
