@@ -241,6 +241,32 @@ def _radius(phi):
     return float(max(abs(np.linalg.eigvals(phi))))
 
 
+def _difference_pair(cycle, u):
+    """Choose h from adjacent return maps alone, before looking at the analytic tangent.
+
+    近掠碰时相同的初值扰动会引发更大的事件平移。要求相邻两档中心差分
+    既保留事件次序，又在矩阵和谱半径上独立趋稳。步长预算耗尽就拒绝。
+    """
+    coarse = None
+    reason = "no stable adjacent pair"
+    for j in range(7):
+        h = 2e-7 / 2**j
+        try:
+            fine = cycle.difference(u, h)
+        except ArithmeticError as exc:
+            coarse, reason = None, str(exc)
+            continue
+        if not np.isfinite(fine).all() or not np.linalg.norm(fine) > 0:
+            raise ArithmeticError("Invalid perturbed return map")
+        if coarse is not None:
+            change = np.linalg.norm(fine - coarse) / np.linalg.norm(fine)
+            if change < 3e-5 and abs(_radius(fine) - _radius(coarse)) < 3e-5:
+                return coarse, fine, h, change
+            reason = "no stable adjacent pair"
+        coarse = fine
+    raise ArithmeticError(f"Unresolved return-map difference: {reason}")
+
+
 def diagnose(case, x, d, k, *, samples=512, difference=False):
     """HB supplies an event sequence and an initial guess, not the return map."""
     if samples < 32 or not 0 < k < np.inf:
@@ -271,6 +297,8 @@ def _audit(case, cycle, seed, *, samples, difference=False, correct=False):
         fd_coarse=None,
         fd_fine=None,
         fd_radius=None,
+        fd_step=None,
+        fd_change=None,
         passed=False,
         error="",
     )
@@ -302,10 +330,10 @@ def _audit(case, cycle, seed, *, samples, difference=False, correct=False):
         if not 0 < rho < np.inf:
             raise ArithmeticError("Invalid multiplier radius")
         if difference:
-            for key, step in [("fd_coarse", 2e-7), ("fd_fine", 1e-7)]:
-                fd = cycle.difference(u, step)
-                row[key] = np.linalg.norm(fd - phi) / np.linalg.norm(phi)
-            row["fd_radius"] = _radius(fd)
+            coarse, fine, row["fd_step"], row["fd_change"] = _difference_pair(cycle, u)
+            row["fd_coarse"] = np.linalg.norm(coarse - phi) / np.linalg.norm(phi)
+            row["fd_fine"] = np.linalg.norm(fine - phi) / np.linalg.norm(phi)
+            row["fd_radius"] = _radius(fine)
             if not all(
                 e < 1e-4 for e in (row["fd_coarse"], row["fd_fine"], abs(row["fd_radius"] - rho))
             ):
@@ -327,7 +355,7 @@ def main():
     parser.add_argument("--case", type=int, choices=CASES, default=31)
     parser.add_argument("--stiffness", type=float, nargs="+", help="Defaults to the seed stiffness")
     parser.add_argument("--samples", type=int, default=512, help="Interior checks per segment")
-    parser.add_argument("--difference", action="store_true", help="Check the return map twice")
+    parser.add_argument("--difference", action="store_true", help="Refine the return-map check")
     args = parser.parse_args()
     case = CASES[args.case]
     with record("contact-shooting", vars(args)) as folder:

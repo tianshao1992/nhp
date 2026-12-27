@@ -13,6 +13,11 @@ from research.sparse_solvers.contact_harmonics import chain
 from research.sparse_solvers.contact_shooting import SIZE, _audit, _Cycle, _seed
 
 
+def _normal_event(value, slope, elapsed):
+    """Divide out the known zero at separation or recontact. 消去区间起点的单根。"""
+    return slope if elapsed == 0 else value / elapsed
+
+
 def _hidden_entry(sol, normal):
     """Find a positive trial force between two negative open-step endpoints."""
     for peak in sol.t_events[1]:
@@ -62,8 +67,8 @@ def integrate(initial, start, k, *, case=CASES[31], samples=None, step_scale=1.0
             if t == left:
                 return initial_margin
             return (law.mu * normal(s) - abs(shear(s))) / (t - left) ** multiplicity
-        if mode in sign and modes[-2] == "open":
-            return k * (vn @ s[8:]) / case.omega if t == left else normal(s) / (t - left)
+        if (mode == "open" and edges) or (mode in sign and modes[-2] == "open"):
+            return _normal_event(normal(s), k * (vn @ s[8:]) / case.omega, t - left)
         return normal(s)
 
     def release(t, s):
@@ -145,6 +150,10 @@ class Reference:
     phase: float
     fd_radius: float | None
     displacement: np.ndarray
+    fd_step: float | None
+    fd_change: float | None
+    fd_coarse: float | None
+    fd_fine: float | None
 
 
 def replay(case, k, out, *, difference=False, step_scale=1.0):
@@ -199,6 +208,10 @@ def _verify(case, cycle, state, difference, step_scale):
         error,
         check["fd_radius"],
         d,
+        check["fd_step"],
+        check["fd_change"],
+        check["fd_coarse"],
+        check["fd_fine"],
     )
 
 
@@ -229,9 +242,18 @@ def time_maximum(case, k, out, *, dk=1e-3, step_scale=1.0):
         raise ArithmeticError("No nearby change of sign of dk/dwidth")
     width = brentq(slope, *sorted((first, other)), xtol=1e-12)
     cycle, state, derivative = point(width)
-    if not slope(width * 0.999) > 0 > slope(width * 1.001):
-        raise ArithmeticError("Stationary point is not a local stiffness maximum")
-    ref = _verify(replace(case, target=cycle.kn), cycle, state, False, step_scale)
+    # 用中心解分别校正左右邻点，拒绝跨支或接触次序失效的极值。
+    for direction in (-1, 1):
+        side, u, gradient = width_point(
+            case, cycle, state, width * (1 + direction * 0.001), (left, right), dk=dk
+        )
+        if not (gradient * direction < 0 and side.kn < cycle.kn):
+            raise ArithmeticError("Stationary point is not a local stiffness maximum")
+        drift = np.max(abs(u[cycle.n :] - state[cycle.n :]))
+        if not (drift < 0.05 * width and _audit(case, side, u, samples=128)["passed"]):
+            raise ArithmeticError("Invalid or nonlocal orbit next to the stationary point")
+    fine = replace(case, target=cycle.kn, order=len(out.displacement) - 1)
+    ref = _verify(fine, cycle, state, False, step_scale)
     if not abs(derivative) < 1e-5 or not ref.plus_one_distance < 1e-6:
         raise ArithmeticError("Unconfirmed stationary point or missing +1 multiplier")
     return cycle.kn, width, derivative, ref

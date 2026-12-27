@@ -2,6 +2,7 @@
 
 import unittest
 from math import tau
+from types import SimpleNamespace
 
 import numpy as np
 from scipy.integrate import solve_ivp
@@ -12,11 +13,45 @@ from research.sparse_solvers.contact_branch import CASES, OMEGA, correct, trace
 from research.sparse_solvers.contact_duration import crossings, follow, grazing
 from research.sparse_solvers.contact_harmonics import chain
 from research.sparse_solvers.contact_refinement import _audit, spectrum
-from research.sparse_solvers.contact_replay import _hidden_entry, integrate, replay
-from research.sparse_solvers.contact_shooting import SIZE, _Cycle, _seed, diagnose
+from research.sparse_solvers.contact_replay import _hidden_entry, _normal_event, integrate, replay
+from research.sparse_solvers.contact_shooting import SIZE, _Cycle, _difference_pair, _seed, diagnose
 
 
 class ShootingTests(unittest.TestCase):
+    def test_first_step_after_separation_can_include_recontact(self):
+        # N(t)=t(t−ε). A zero at t=0 can hide the actual incoming event.
+        def first_entry(remove):
+            def entry(t, y):
+                return _normal_event(y[0], y[1], t) if remove else y[0]
+
+            entry.terminal, entry.direction = True, 1
+            sol = solve_ivp(
+                lambda t, y: [y[1], 2],
+                (0, 0.01),
+                [0, -0.001],
+                first_step=0.01,
+                method="DOP853",
+                events=entry,
+            )
+            return sol.t[-1]
+
+        self.assertEqual(first_entry(False), 0)
+        self.assertAlmostEqual(first_entry(True), 0.001, places=12)
+
+    def test_difference_step_uses_only_the_two_perturbed_returns(self):
+        def estimate(u, h):
+            if h > 1e-7:
+                raise ArithmeticError("different event order")
+            return np.diag([0.9, 0.4 + 6e9 * h**2])
+
+        a, b, h, change = _difference_pair(SimpleNamespace(difference=estimate), None)
+        self.assertEqual(h, 2.5e-8)
+        self.assertLess(change, 3e-5)
+        self.assertGreater(a[1, 1], b[1, 1])
+        bad = SimpleNamespace(difference=lambda u, h: np.eye(2) / h)
+        with self.assertRaisesRegex(ArithmeticError, "stable adjacent"):
+            _difference_pair(bad, None)
+
     def test_one_step_can_hide_both_normal_crossings(self):
         # N = ε² − (t−1/2)². Endpoints are negative for every test.
         def maximum(t, s):

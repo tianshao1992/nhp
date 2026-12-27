@@ -50,7 +50,11 @@ class ContactDiscoveryTests(unittest.TestCase):
         self.assertLess(abs(turn.slope), 1e-7)
         self.assertLess(turn.residual, 1e-11)
         tip = crossing(solver, case, turn.k, (points[0].k, points[0].d), (turn.k, turn.d))
-        kn, width, slope, reference = time_maximum(case, turn.k, tip)
+        kn, width, slope, reference = time_maximum(CASES[31], turn.k, tip)
+        self.assertEqual(reference.displacement.shape, tip.displacement.shape)
+        with patch("research.sparse_solvers.contact_replay._audit", return_value={"passed": False}):
+            with self.assertRaisesRegex(ArithmeticError, "Invalid or nonlocal"):
+                time_maximum(case, turn.k, tip)
         self.assertAlmostEqual(kn, 562.647867, delta=2e-5)
         self.assertLess(abs(slope), 1e-5)
         self.assertGreater(width, 0)
