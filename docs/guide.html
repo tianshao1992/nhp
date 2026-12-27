@@ -201,7 +201,7 @@ for p in (points[0], points[-1]):
 </tr>
 <tr>
 <td>检查复用收益与求解精度</td>
-<td><a href="#reuse-checks">分层耦合与排序、cuDSS 重分解、复移位共振核验和终点换支</a> · <a href="#warp-distributed">GPU 与 CPU 分阶段选择</a></td>
+<td><a href="#reuse-checks">分层耦合与排序、cuDSS 重分解、三机复移位残差核验和终点换支</a> · <a href="#warp-distributed">GPU 与 CPU 分阶段选择</a></td>
 </tr>
 <tr>
 <td>找出扫频遗漏的孤立解</td>
@@ -2218,6 +2218,50 @@ for omega, factor, field in zip(w, a, fields, strict=True):
 </tbody>
 </table>
 <p>三组同频位移摘要一致，基最终为九维，没有触发修正。直接复动刚度相对残差最大约 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>2.82</mn><mo>×</mo><msup><mn>10</mn><mrow><mi>−</mi><mn>9</mn></mrow></msup></mrow><annotation encoding="application/x-tex">2.82\times10^{-9}</annotation></semantics></math>，全场相对差最大 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>1.65</mn><mo>×</mo><msup><mn>10</mn><mrow><mi>−</mi><mn>8</mn></mrow></msup></mrow><annotation encoding="application/x-tex">1.65\times10^{-8}</annotation></semantics></math>，通道向量相对差最大 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>1.97</mn><mo>×</mo><msup><mn>10</mn><mrow><mi>−</mi><mn>8</mn></mrow></msup></mrow><annotation encoding="application/x-tex">1.97\times10^{-8}</annotation></semantics></math>。这里比较同一精度策略的实现代价。要选择直接法、静刚度预条件 GMRES 或移位法，仍需在目标机器上对相同频带作端到端对照。</p>
+<p><strong>合并同一批稀疏乘积的重复计算。</strong> 同一非零元需要乘以实部、虚部和各自的低位。在一批 CSR 行内把相同因子只拆一次，实质量矩阵的每个元素由八次拆分减为一次。换批即释放，不跨求解缓存。设网格偏置为 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>1.5</mn><mo>×</mo><msup><mn>2</mn><mi>e</mi></msup></mrow><annotation encoding="application/x-tex">1.5\times 2^e</annotation></semantics></math>，间距为 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msup><mn>2</mn><mrow><mi>e</mi><mo>−</mo><mn>52</mn></mrow></msup><annotation encoding="application/x-tex">2^{e-52}</annotation></semantics></math>。若一组项的最大绝对值严格小于 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msup><mn>2</mn><mrow><mi>e</mi><mo>−</mo><mn>53</mn></mrow></msup><annotation encoding="application/x-tex">2^{e-53}</annotation></semantics></math>，它们的高位恒为零，仍按原顺序把这些值全部加入尾和。恰好半格时沿用原流程。临界残差仍回退逐行复核。</p>
+<p>用上面代码复算，固定单线程 PARDISO，首频复锚，基上限 24，预热一轮，正式六轮交替。每次重建因子，分别记录七次补偿复核的时间之和与含分解、回代和释放的全程时间。表中列出同机中位数，括号内是全程最小值和最大值，单位为毫秒。两版为 <code>354d87c</code> 和 <code>c2f63a9</code>，均在主机上求解。</p>
+<table>
+<colgroup>
+<col style="width: 15%" />
+<col style="width: 21%" />
+<col style="width: 21%" />
+<col style="width: 21%" />
+<col style="width: 21%" />
+</colgroup>
+<thead>
+<tr>
+<th>主机 CPU</th>
+<th style="text-align: right;">原复核</th>
+<th style="text-align: right;">新复核</th>
+<th style="text-align: right;">原五频全程</th>
+<th style="text-align: right;">新五频全程</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Windows 笔记本</td>
+<td style="text-align: right;">579.62</td>
+<td style="text-align: right;">473.76</td>
+<td style="text-align: right;">1204.08（1172.52–1317.05）</td>
+<td style="text-align: right;">1101.92（1057.12–1174.10）</td>
+</tr>
+<tr>
+<td>EPYC 7642</td>
+<td style="text-align: right;">526.36</td>
+<td style="text-align: right;">406.81</td>
+<td style="text-align: right;">1111.97（1102.28–1116.14）</td>
+<td style="text-align: right;">990.16（982.77–996.25）</td>
+</tr>
+<tr>
+<td>Ryzen 9 5900X</td>
+<td style="text-align: right;">332.83</td>
+<td style="text-align: right;">254.89</td>
+<td style="text-align: right;">621.15（610.00–637.56）</td>
+<td style="text-align: right;">537.66（531.52–554.22）</td>
+</tr>
+</tbody>
+</table>
+<p>每台主机两版的五个位移向量与七次复核的残差向量逐次字节一致。三机直接回代相对残差均低于 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>2.82</mn><mo>×</mo><msup><mn>10</mn><mrow><mi>−</mi><mn>9</mn></mrow></msup></mrow><annotation encoding="application/x-tex">2.82\times10^{-9}</annotation></semantics></math>，测点向量相对差均低于 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>1.97</mn><mo>×</mo><msup><mn>10</mn><mrow><mi>−</mi><mn>8</mn></mrow></msup></mrow><annotation encoding="application/x-tex">1.97\times10^{-8}</annotation></semantics></math>。只比较该频带和分解策略。若几乎不触发补偿，或大多数时间花在逐行求和上，预期收益有限。可用 <a href="../tests/test_shifted.py">test_shifted.py</a> 复核半格两侧、空行、含虚部的三因子乘积与阈值回退。</p>
 <h2>实刚度分解也能扫复频率</h2>
 <p>若 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>K</mi><mo>,</mo><mi>M</mi><mo>,</mo><mi>b</mi><mo>,</mo><msub><mi>σ</mi><mn>0</mn></msub></mrow><annotation encoding="application/x-tex">K,M,b,\sigma_0</annotation></semantics></math> 都为实数且参考逆保持实数，递推只需要实数基。目标 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>σ</mi><annotation encoding="application/x-tex">\sigma</annotation></semantics></math> 的虚部仍然进入小型最小二乘问题。用两次实数乘法分别恢复位移的实部和虚部，可以避免把整个基临时转为复数。<code>real_basis=True</code> 不会删去复载荷的相位。传入复数类型矩阵、非实载荷或非实锚点会报错，逆算子也必须返回实数数组。默认复数路径不变。</p>
 <p>沿用上面陀螺仪的数据，以零为锚点。静刚度为实对称正定时，可以用单线程 PARDISO 或 cuDSS。cuDSS 在显卡上分解、回代静刚度，Arnoldi 正交化、复数小问题和全场核验仍在主机。保持同一锚点分解至整个扫描结束。</p>
