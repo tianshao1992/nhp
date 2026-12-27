@@ -260,6 +260,50 @@ class ShiftedTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 list(basis.solve_many(shifts, block=width))
 
+    def test_real_anchor_keeps_complex_fields_with_half_basis_storage(self):
+        n = 12
+        k = sparse.diags([-0.2, 4.0, -0.2], [-1, 0, 1], shape=(n, n), format="csr")
+        m = sparse.diags(np.arange(n, dtype=float), format="csr")
+        b = np.arange(n, dtype=float) + 1
+        anchor = -0.1
+        inverse = Mock(wraps=splu((k - anchor * m).tocsc()).solve)
+        basis = ShiftedKrylov(k, m, b, anchor, inverse, real_basis=True)
+        shifts = [0.1j, 0.4 - 0.02j, 0.4 + 0.02j, anchor]
+        result = list(basis.solve_many(shifts, block=3, rtol=1e-11))
+        self.assertEqual(basis.u.nbytes + basis.v.nbytes, 8 * n * (2 * n + 1))
+        for shift, field in zip(shifts, result, strict=True):
+            ref = np.linalg.solve((k - shift * m).toarray(), b)
+            self.assertTrue(field.converged)
+            assert_allclose(field.x, ref, rtol=1e-9, atol=1e-11)
+            assert_allclose(basis.solve(shift, rtol=1e-11).x, ref, rtol=1e-9, atol=1e-11)
+        assert_allclose(result[1].x, result[2].x.conj())
+        self.assertEqual(inverse.call_count, basis.dimension)
+        for call in inverse.call_args_list:
+            self.assertEqual(call.args[0].dtype, np.float64)
+
+    def test_real_anchor_resonance_and_invalid_inputs(self):
+        k, m = 3 * sparse.eye(1), sparse.eye(1)
+        basis = ShiftedKrylov(k, m, [1.0], 0, lambda v: v / 3, real_basis=True)
+        shift = 3.0 - (1 + 1j) * 2.0**-40
+        out = basis.solve(shift)
+        self.assertTrue(out.converged)
+        self.assertGreater(out.refinements, 0)
+        self.assertLessEqual(abs(1 - (3 - shift) * out.x[0]), 1e-8)
+        for args in (
+            (k, m, [1.0], 1j),
+            (k, m, [1 + 1j], 0),
+            (k * (1 + 1j), m, [1.0], 0),
+            (k, m * 1j, [1.0], 0),
+        ):
+            with self.assertRaisesRegex(ValueError, "real"):
+                ShiftedKrylov(*args, np.copy, real_basis=True)
+        with self.assertRaisesRegex(ValueError, "real_basis"):
+            ShiftedKrylov(k, m, [1.0], 0, np.copy, real_basis="auto")
+        bad = ShiftedKrylov(k, m, [1.0], 0, lambda r: r * 1j, real_basis=True)
+        with self.assertRaisesRegex(ArithmeticError, "real"):
+            bad.solve(0.0)
+        self.assertEqual(bad.dimension, 0)
+
     def test_bad_inputs(self):
         a = sparse.eye(2)
         for b in ([0, 0], [0], [np.nan, 0], [[1], [1]]):

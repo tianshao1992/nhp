@@ -22,6 +22,16 @@ def _roundoff_scale(a):
     return 8 * np.finfo(float).eps * (rows + 4) * np.sqrt(rows * cols) * largest
 
 
+def _apply(basis, coeff):
+    """Do not cast an entire real n by j basis to match complex coefficients."""
+    if np.iscomplexobj(basis):
+        return basis @ coeff
+    result = np.empty((basis.shape[0], *coeff.shape[1:]), dtype=complex)
+    result.real = basis @ coeff.real
+    result.imag = basis @ coeff.imag
+    return result
+
+
 def _majorant(a):
     # abs(a) could combine duplicates before taking absolute values. Keep
     # the individual products, even for opposite entries at one coordinate.
@@ -47,12 +57,15 @@ class ShiftedKrylov:
     matrices, factorization and load direction fixed throughout the sweep.
     Matrix products and true residual checks are on the host. No inverse of
     M is needed. Storage for the two complex bases is 16 n (2m + 1) bytes.
+    With real_basis=True, K, M, b, the anchor and its inverse are real.
+    This halves basis storage and allows real sparse factors to receive
+    real vectors directly. Target shifts and solutions can still be complex.
     At the basis limit, a failed cancellation-sensitive check permits up to
     refine_steps projected corrections. Only strict improvements are retained.
     仅适用单参数矩阵族。校正后仍超差则返回未收敛状态，需分段重建或直接求解。
     """
 
-    def __init__(self, k, m, b, anchor, inverse, *, max_basis=20, refine_steps=2):
+    def __init__(self, k, m, b, anchor, inverse, *, max_basis=20, refine_steps=2, real_basis=False):
         if not issparse(k) or not issparse(m) or k.ndim != 2 or k.shape != m.shape:
             raise ValueError("Expected matching sparse K and M")
         n = k.shape[0]
@@ -76,11 +89,18 @@ class ShiftedKrylov:
         if not np.isfinite(self.anchor) or not 0 < self.load < np.inf:
             raise ValueError("Expected a finite shift and nonzero finite load")
 
+        if not isinstance(real_basis, bool):
+            raise ValueError("Expected a boolean real_basis option")
+        if real_basis and (
+            self.anchor.imag or b.imag.any() or k.dtype.kind == "c" or m.dtype.kind == "c"
+        ):
+            raise ValueError("A real basis requires real K, M, load and anchor")
+        dtype = float if real_basis else complex
         width = min(n, max_basis)
-        self.v = np.empty((n, width + 1), dtype=complex, order="F")
-        self.u = np.empty((n, width), dtype=complex, order="F")
-        self.h = np.zeros((width + 1, width), dtype=complex)
-        self.v[:, 0] = self.b / self.load
+        self.v = np.empty((n, width + 1), dtype=dtype, order="F")
+        self.u = np.empty((n, width), dtype=dtype, order="F")
+        self.h = np.zeros((width + 1, width), dtype=dtype)
+        self.v[:, 0] = (self.b.real if real_basis else self.b) / self.load
         self.dimension = 0
         self._limit = width
 
@@ -90,11 +110,13 @@ class ShiftedKrylov:
         z = np.asarray(self.inverse(self.v[:, j]))
         if z.shape != self.b.shape or not np.isfinite(z).all():
             raise ArithmeticError("Invalid anchor solve")
+        if np.isrealobj(self.u) and np.iscomplexobj(z):
+            raise ArithmeticError("Expected real values from the anchor solve")
         self.u[:, j] = z
         w = self.m @ self.u[:, j]
         scale = norm(w)
         basis = self.v[:, : j + 1]
-        column = np.zeros(j + 1, dtype=complex)
+        column = np.zeros(j + 1, dtype=self.h.dtype)
         for _ in range(2):  # 再正交化，避免共振附近相邻方向丢失正交性。
             c = (w.conj() @ basis).conj()
             column += c
@@ -128,10 +150,13 @@ class ShiftedKrylov:
         rhs = np.zeros(j + 1, dtype=complex)
         accepted = 0
         for _ in range(self.refine_steps):
-            rhs[:width] = (defect.conj() @ self.v[:, :width]).conj()
+            if np.isrealobj(self.v):
+                rhs[:width] = _apply(self.v[:, :width].T, defect)
+            else:
+                rhs[:width] = (defect.conj() @ self.v[:, :width]).conj()
             try:
                 y = np.linalg.lstsq(small, rhs, rcond=None)[0]
-                candidate = x + self.u[:, :j] @ y
+                candidate = x + _apply(self.u[:, :j], y)
                 if not np.isfinite(candidate).all() or np.array_equal(candidate, x):
                     break
                 r = _pencil_residual(self.k, self.m, shift, candidate, self.b)
@@ -185,7 +210,7 @@ class ShiftedKrylov:
         while True:
             j = self.dimension
             _, _, y = self._project(shift)
-            x = self.u[:, :j] @ y
+            x = _apply(self.u[:, :j], y)
             r = self.b - (self.k @ x - shift * (self.m @ x))
             result = self._check(shift, x, r, rtol, j)
             if result.converged or j == self._limit:
@@ -226,7 +251,7 @@ class ShiftedKrylov:
                 self._extend()
 
         # Later extensions leave the first j columns intact. Pad shorter y with zero.
-        x = self.u[:, : self.dimension] @ coeff[: self.dimension]
+        x = _apply(self.u[:, : self.dimension], coeff[: self.dimension])
         residual = self.m @ x
         residual *= shifts
         residual -= self.k @ x
