@@ -2,6 +2,7 @@
 
 import unittest
 from dataclasses import replace
+from unittest.mock import patch
 
 import numpy as np
 
@@ -10,10 +11,24 @@ from nhp.harmonic.jenkins import refine_jenkins, solve_jenkins
 
 
 class StickViolationTests(unittest.TestCase):
+    def test_confirmation_count_resets_after_a_false_plateau(self):
+        free = np.array([[0.0, 0.0, 0.0], [0.0, -1j, 0.0]])
+        g = np.zeros((2, 3, 3))
+        law = Law(1, 1, 1, 0.5)
+        base = solve_jenkins(g, free, [1], law)
+        changed = replace(base, reaction=base.reaction * 1.01)
+        with patch(
+            "nhp.harmonic.jenkins.solve_jenkins",
+            side_effect=[base, base, changed, changed, changed],
+        ):
+            history = refine_jenkins(g, free, [1], law, max_samples=1024)
+        self.assertEqual([step.agreements for step in history], [0, 1, 0, 1, 2])
+        self.assertTrue(history[-1].passed)
+
     def test_last_interval_slip_before_lift_off(self):
         free = np.zeros((2, 3), complex)
         free[1] = [300, -1j, 0]
-        checks = refine_jenkins(np.zeros((2, 3, 3)), free, [1], Law(1, 1, 0, 0.3), max_samples=512)
+        checks = refine_jenkins(np.zeros((2, 3, 3)), free, [1], Law(1, 1, 0, 0.3), max_samples=1024)
         for check in checks[:2]:
             self.assertFalse(check.orbit.slipped[0])
             self.assertAlmostEqual(check.orbit.opened[0], 0.5)
@@ -21,7 +36,9 @@ class StickViolationTests(unittest.TestCase):
             self.assertFalse(check.passed)
         self.assertTrue(checks[2].orbit.slipped[0])
         self.assertFalse(checks[2].passed)
-        self.assertTrue(checks[3].passed)
+        self.assertEqual(checks[3].agreements, 1)
+        self.assertFalse(checks[3].passed)
+        self.assertTrue(checks[4].passed)
 
     def test_64_steps_miss_the_peak_between_samples(self):
         q = np.zeros((1, 3, 7))
@@ -81,15 +98,17 @@ class StickViolationTests(unittest.TestCase):
         history = refine_jenkins(g, free, [1], law, max_samples=128)
         self.assertFalse(history[-1].passed)
         self.assertTrue(all(c.violation > 0 for c in history))
-        history = refine_jenkins(g, free, [1], law, max_samples=512)
+        history = refine_jenkins(g, free, [1], law, max_samples=512, confirmations=1)
         self.assertTrue(history[-1].passed)
         self.assertEqual(history[-1].law.samples, 512)
         self.assertTrue(history[-1].orbit.slipped[0])
-        free_slip = refine_jenkins(g, free, [1], Law(1, 1, 1, 0, 64), max_samples=128)
+        free_slip = refine_jenkins(g, free, [1], Law(1, 1, 1, 0, 64), max_samples=256)
         self.assertTrue(free_slip[-1].passed)
         np.testing.assert_allclose(free_slip[-1].orbit.work, 0.0)
         with self.assertRaises(ValueError):
             refine_jenkins(g, free, [1], law, max_samples=32)
+        with self.assertRaises(ValueError):
+            refine_jenkins(g, free, [1], law, max_samples=256, confirmations=0)
         for kw in (dict(mix=0.0), dict(initial=free), dict(initial=np.ones((2, 1, 3)) * 1j)):
             with self.assertRaises(ValueError):
                 solve_jenkins(g, free, [1], law, **kw)

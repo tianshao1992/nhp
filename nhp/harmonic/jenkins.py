@@ -138,30 +138,39 @@ class PhaseCheck:
     law: Law
     orbit: Orbit
     violation: float
+    agreements: int
     passed: bool
 
 
-def refine_jenkins(g, free, area, law, *, max_samples, rtol=1e-3, mix=1.0):
+def refine_jenkins(g, free, area, law, *, max_samples, rtol=1e-3, confirmations=2, mix=1.0):
     """Double tangential steps on the same HB grid. Inspect history[-1].passed.
 
     Require agreement of sliding and opening sets, relative changes in
     displacement and per-patch losses, and no full-stick contradiction on
-    either grid. 仅检验切向积分自洽，不能证明谐波阶数足够或解支唯一。
+    either grid. Require two consecutive agreements by default. 仅检验切向
+    积分自洽，不能证明谐波阶数足够或解支唯一。
     """
     if not isinstance(max_samples, Integral) or max_samples < law.samples or not 0 < rtol < 1:
         raise ValueError("Need max_samples >= initial samples and 0 < rtol < 1")
+    if (
+        not isinstance(confirmations, Integral)
+        or isinstance(confirmations, bool)
+        or confirmations < 1
+    ):
+        raise ValueError("Need a positive integer number of confirmations")
     history = []
+    agreements = 0
     while law.samples <= max_samples:
         a = solve_jenkins(g, free, area, law, mix=mix)
         violation = float(a.false_stick(law).max())
-        passed = False
+        agrees = False
         if history and not violation and not history[-1].violation:
             prev = history[-1].orbit
             # 零耗能时允许相量点积的舍入 / Roundoff scale for pure stick.
             product = abs(a.reaction[:, :, 1:]) * abs(a.displacement[:, :, 1:])
             scale = np.pi * np.arange(len(product)) @ product.sum(axis=(1, 2))
             noise = 64 * np.finfo(float).eps * scale
-            passed = bool(
+            agrees = bool(
                 np.array_equal(a.slipped, prev.slipped)
                 and np.array_equal(a.opened > 0, prev.opened > 0)
                 and np.max(abs(a.displacement - prev.displacement))
@@ -169,8 +178,9 @@ def refine_jenkins(g, free, area, law, *, max_samples, rtol=1e-3, mix=1.0):
                 and np.max(abs(a.reaction - prev.reaction)) <= rtol * np.max(abs(a.reaction))
                 and np.sum(abs(a.work - prev.work)) <= rtol * np.sum(abs(a.work)) + noise
             )
-        history.append(PhaseCheck(law, a, violation, passed))
-        if passed:
+        agreements = agreements + 1 if agrees else 0
+        history.append(PhaseCheck(law, a, violation, agreements, agreements >= confirmations))
+        if history[-1].passed:
             break
         law = replace(law, samples=2 * law.samples)
     return history
