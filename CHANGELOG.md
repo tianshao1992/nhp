@@ -34,6 +34,15 @@ python -m docs.build_pages
 
 </details>
 
+## 2026-12-28 · 割线扫频的局部预测与探点细分
+
+**影响** `FrequencySweep(..., secant=True)` 从校正后的起点沿频率切线预测第二个解。Newton 失败或加权校正距离超过预测步长时减半重试。内部细分点只参与定向，曲线仍保存指定的探点。探点阶段也受 max_step 约束。失败时保留起点与对应的时域缓存。见[探点与折点复核](docs/algorithms.md)。
+
+**复核** 本机运行扫频、限位、分析、共振和算例稳健性专项 33 项。两种导数的 20 个探点工况联合验收从 6 项通过增至全部通过。单谐波三解区另取 270 个有序探点，默认预算下同支 268 个，明确失败 2 个，预算调至 16 次后全部同支。七阶稳定高支仅在共有频率对照独立时域积分。未验证任意强弯曲解支的唯一性。
+
+- [4df90e1](https://github.com/tianshao1992/nhp/commit/4df90e12f975548af3854dbc30b218d13b1aef5a) Explain weighted secant probes and quantify branch selection near folds
+- [7af80f3](https://github.com/tianshao1992/nhp/commit/7af80f35514d02ecb8d2dc5b48339705443ea99d) Predict secant probes along the frequency tangent and subdivide distant corrections
+
 ## 2026-12-28 · 扫频、扫参与已保存曲线的截面校正
 
 **影响** 终点被严格夹住时，先在两端解的全部系数上插值。校正距离超过一整段弦长时，从参数更近的端点重试一次。两次校正均失败时保留失败诊断。已保存曲线的横截查询采用相同检查。距离只是局部筛查条件，不能保证穿过折返后解支唯一。见[同频多解对照](docs/reuse_and_checks.md)。
