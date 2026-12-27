@@ -104,6 +104,8 @@ The [paper catalog](papers/README.md) covers 30 Petrov entries and the Wang isol
 
 **Does the mean response reveal local lift-off?** In the [eight-blade study](docs/shroud_patches.md), the mean joint stays closed while 96 of 256 nodal pairs open during the cycle. [Lab 18](docs/methods/18_shroud_stick.ipynb) shows how slip can also fall between time samples, even with accurate normal contact events.
 
+**Are all the peaks real?** [Lab 19](docs/methods/19_sampling_phase.ipynb) compares three sampling grids with an analytic first-harmonic solution. The [distributed shroud study](docs/shroud_peaks.md) checks the resulting forced peaks and sensitivities against independent sparse field and adjoint solves.
+
 ```bash
 git clone https://github.com/tianshao1992/nhp.git
 cd nhp

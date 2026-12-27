@@ -1,6 +1,6 @@
 # 从两块质量到一条非线性频响
 
-[主页](../README.md) · [更新日志](../CHANGELOG.md) · [算例导航](../demo/README.md) · [有限元计时](../research/benchmarks/README.md) · [三个进阶算例](showcase.md) · [宽域寻峰与双分离](contact_wide.md) · [立方弹簧的孤立环](cubic_isola.md) · [可运行脚本](../demo/workflow.py) · [十八个数值实验](methods/README.md) · [离线图文版](guide.html)
+[主页](../README.md) · [更新日志](../CHANGELOG.md) · [算例导航](../demo/README.md) · [有限元计时](../research/benchmarks/README.md) · [三个进阶算例](showcase.md) · [宽域寻峰与双分离](contact_wide.md) · [立方弹簧的孤立环](cubic_isola.md) · [可运行脚本](../demo/workflow.py) · [数值实验](methods/README.md) · [离线图文版](guide.html)
 
 **限位弹簧加硬后，第一块质量的共振会往哪里移动？** 先做一次两自由度扫频，再用相同的模型校正峰频。理解这条路径后，就能把外载换成不平衡力，或把间隙弹簧换成摩擦元件。
 
@@ -84,6 +84,7 @@ for p in (points[0], points[-1]):
 12. **滑块记忆如何求导？** [双切向解析切线](jenkins_tangent.md)从初始切力的周期闭合条件求雅可比，分开验证摩擦功、预载偏导与滑移判据。
 13. **怎样只解一次转置系统就得到多个灵敏度？** [分布接触与伴随](distributed_balance.md)从三个实坐标的局部块构造全局算子，推导移动采样网格带来的秩一项。
 14. **闭合残差很小，横向切力就正确吗？** [双圆盘几何初值](jenkins_closure.md)解释弱收缩时的伪切力，逐个采样点验证几何初值，再重放整个周期。
+15. **三个共振峰，还是一次时间离散误差？** [实验 19](methods/19_sampling_phase.ipynb)以分段解析基准分辨伪峰，再对照[双切向峰值、灵敏度和全阶回代](shroud_peaks.md)。
 
 [移动端点与二阶导数](methods/07_event_derivatives.ipynb) · [七组标准对照](derivatives.md) · [高刚度残差检查](gap_1d_solver.md)
 

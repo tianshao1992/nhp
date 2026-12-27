@@ -73,6 +73,20 @@ class DistributedBalanceTests(unittest.TestCase):
         self.assertGreater(error(fixed), 1e-5)
         self.assertLess(error(moving), 1e-12)
 
+    def test_optional_switch_correction_does_not_relax_the_accepted_tangent(self):
+        g = np.tile(0.1 * np.eye(3), (2, 1, 1))
+        initial = np.zeros((2, 1, 3))
+        initial[1, 0, 1] = 1
+        eq = JenkinsBalance(g, 1.2 * initial[:, 0], [1], Law(1, 1, 1, 1, 32))
+        with self.assertRaises(ArithmeticError):
+            eq.newton(initial)
+        with self.assertWarns(RuntimeWarning):
+            orbit = eq.newton(initial, fallback=1e-7)
+        q = pairs(orbit.displacement.reshape(2, 3))
+        self.assertLess(np.max(abs(eq.linearize(q).residual)), 1e-10)
+        with self.assertRaises(ArithmeticError):
+            eq.linearize(pairs(initial[:, 0]))
+
     def test_forward_and_adjoint_including_motion_of_grid(self):
         args = problem()
         q = pairs(args[1])

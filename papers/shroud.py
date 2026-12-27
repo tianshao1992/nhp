@@ -9,7 +9,8 @@ from scipy import sparse
 from scipy.sparse.linalg import LinearOperator, eigsh
 
 from nhp.fem import port_receptance
-from nhp.forces.jenkins import Law, project
+from nhp.forces.jenkins import Law
+from nhp.harmonic.distributed import JenkinsBalance, PhaseGrid
 from nhp.harmonic.jenkins import Orbit, pairs, phasors, solve_jenkins
 from nhp.models.ndcsi4 import shroud_map
 from papers.disk import ALPHA, BETA, factor, geometry
@@ -51,7 +52,8 @@ class Sector:
 
 def sectors(split):
     """Even and odd harmonics see different disk and shroud constraints."""
-    x, _, _, fe, t0, t1, crown, area = geometry(split=split)
+    # Match modes()'s cache key so both studies share the same H8 assembly.
+    x, _, _, fe, t0, t1, crown, area = geometry(backend="skfem", device=None, split=split)
     weights = np.zeros((len(x), 1))
     for side in crown:
         weights[side] = area[:, None] / 2
@@ -126,11 +128,111 @@ def interpolate(base, modes, ref_hz, hz):
     return result
 
 
+def response_slope(modes, hz, harmonics):
+    """插值柔度对 Hz 求导 / Derivative of interpolate, including the load column."""
+    n = modes[0][1].shape[0]
+    result = [np.zeros((n, n))]
+    for h in range(1, harmonics + 1):
+        lam, shape = modes[h % 2]
+        w = tau * h * hz
+        c = ALPHA + BETA * lam
+        slope = 1e6 * tau * h * (2 * w - 1j * c) / (lam - w**2 + 1j * w * c) ** 2
+        result.append((shape * slope) @ shape.T)
+    return result
+
+
+def _field_column(h, hz, frame, case, solve):
+    """One nonzero harmonic of the net field frequency column."""
+    w, lift = tau * h * hz, case.surface.lift
+    f = case.orbit.reaction[h].ravel()
+    u = solve(frame.ports.T @ np.r_[-(lift @ f), float(h == 1)])
+    change = (1j * ALPHA - 2 * w) * (frame.mass @ u) + 1j * BETA * (frame.stiffness @ u)
+    v = solve(tau * h * change)
+    return (1e6 * (lift.T @ (frame.ports[:-1] @ v))).reshape(-1, 3)
+
+
+def field_slope(frames, hz, case, solver="scipy"):
+    """Fixed-contact ∂R/∂f (µm/Hz) from the net-load field, with R=q+GF−g.
+
+    Z u = load − Bᵀ L F,  Z v = (∂Z/∂f) u. The residual contains −B u,
+    so the projected v enters with a *positive* sign. No modal truncation.
+    """
+    reaction = case.orbit.reaction
+    result = np.zeros(reaction.shape, dtype=complex)
+    for h in range(1, len(reaction)):
+        frame = frames[h % 2]
+        with factor(frame.dynamic(tau * h * hz), solver) as solve:
+            result[h] = _field_column(h, hz, frame, case, solve)
+    return pairs(result.reshape(len(result), -1))
+
+
+def field_adjoint(frames, hz, case, lin, gradient, solver="scipy", *, limit=4):
+    """全阶伴随校正 / Apply the exact transposed transfer to the dual loads.
+
+    Only for real EO4 constraints and complex symmetric dynamic stiffness.
+    Use the interpolated Jacobian as a preconditioner. The final residual
+    and all five sensitivities use sparse harmonic solves with no modal cutoff.
+    """
+    if np.max(abs(case.orbit.reaction - lin.reaction)) > 1e-9:
+        raise ValueError("The tangent must refer to the recovered orbit")
+    lift = case.surface.lift
+    dual = lin.solve(gradient, transpose=True)
+    column = np.zeros_like(lin.reaction)
+    history = []
+    with ExitStack() as stack:
+        solves = []
+        for h in range(len(column)):
+            frame = frames[h % 2]
+            solve = stack.enter_context(factor(frame.dynamic(tau * h * hz), solver))
+            solves.append(solve)
+            if h:
+                column[h] = _field_column(h, hz, frame, case, solve)
+        for step in range(limit + 1):
+            # Gᴴ λ = conj(G conj(λ)), since each G is complex symmetric.
+            adj = phasors(dual)
+            for h, solve in enumerate(solves):
+                b = frames[h % 2].ports[:-1]
+                rhs = b.T @ (lift @ adj[h].ravel().conj())
+                y = solve(rhs if h else rhs.real)
+                adj[h] = (1e6 * (lift.T @ (b @ y.conj()))).reshape(-1, 3)
+            z = pairs(adj.reshape(len(adj), -1))
+            error = dual - gradient + (lin.force_jacobian.T @ z.ravel()).reshape(dual.shape)
+            history.append(float(np.linalg.norm(error)))
+            if history[-1] <= 1e-9 * np.linalg.norm(gradient):
+                slopes = {name: -np.vdot(z, r) for name, r in lin.force_partials.items()}
+                slopes["hz"] = -np.vdot(phasors(dual), column).real
+                return slopes, history
+            if step < limit:
+                dual -= lin.solve(error, transpose=True)
+    raise ArithmeticError(f"Full-order adjoint did not converge: {history}")
+
+
+@dataclass
+class Anchor:
+    """Exact surface response at ref Hz, modal correction to the frequency increment."""
+
+    surf: Surface
+    law: Law
+    base: list
+    modes: list
+    ref: float
+    grid: PhaseGrid = PhaseGrid()
+
+    def balance(self, hz):
+        g, free = self.surf.project(interpolate(self.base, self.modes, self.ref, hz))
+        return JenkinsBalance(g, free, self.surf.area, self.law, grid=self.grid)
+
+    def slope(self, hz, force):
+        g, free = self.surf.project(response_slope(self.modes, hz, len(self.base) - 1))
+        return pairs((g @ force.reshape(*free.shape, 1))[..., 0] - free).ravel()
+
+
 @dataclass
 class Case:
     surface: Surface
     law: Law
     orbit: Orbit
+    grid: PhaseGrid = PhaseGrid()
 
     @property
     def axial(self):
@@ -189,9 +291,7 @@ def _recover(frames, hz, cases, solver, block):
                         row["damping_uJ"] += 1e6 * pi * h * omega * np.vdot(u, cu).real
     for c, a, row in zip(cases, actual, checks):
         # 由回代位移重新走一周期 / Re-project instead of trusting the HB reaction.
-        k = np.array([c.law.kn, c.law.kt, c.law.kt])[:, None]
-        shear = project(pairs(a.reshape(len(a), -1)) * k, c.law)[0]
-        force = phasors(shear * c.surface.area[:, None, None])
+        force = c.grid.reaction(pairs(a.reshape(len(a), -1)), c.surface.area, c.law)
         delta = force - c.orbit.reaction
         row["reaction_N"] = np.max(abs(delta))
         # Bound the full nonlinear residual without retaining the displacement fields.
@@ -258,9 +358,6 @@ def correct(frames, hz, responses, case, solver, *, limit=5):
                 return case, history
             if step == limit:
                 break
-            case = Case(
-                surf,
-                law,
-                solve_jenkins(g, shifted, surf.area, law, initial=case.orbit.displacement),
-            )
+            balance = JenkinsBalance(g, shifted, surf.area, law, grid=case.grid)
+            case = Case(surf, law, balance.solve(initial=case.orbit.displacement), case.grid)
     raise ArithmeticError(f"Full-order correction did not converge: {history}")

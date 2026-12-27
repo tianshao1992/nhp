@@ -125,8 +125,12 @@ class JenkinsBalance:
         q, it = _anderson(lambda z: -self.residual(z), q, mix)
         return self.orbit(q, it)
 
-    def newton(self, initial=None, *, tol=1e-10, limit=16):
-        """从给定相量或全粘预测校正 / Damped Newton, no automatic reseeding."""
+    def newton(self, initial=None, *, tol=1e-10, limit=16, fallback=None):
+        """从给定相量或全粘预测校正 / Damped Newton, no automatic reseeding.
+
+        Optional fallback (N) applies only to trial corrections. Re-linearize
+        the accepted orbit independently before using its sensitivities.
+        """
         if not 0 < tol < np.inf or type(limit) is not int or limit < 0:
             raise ValueError("Need positive tolerance and a nonnegative limit")
         q = _seed(self.g, self.free, self.area, self.k, initial)
@@ -136,7 +140,7 @@ class JenkinsBalance:
                 return self.orbit(q, step)
             if step == limit:
                 break
-            change = self.linearize(q).solve(r)
+            change = self.linearize(q, fallback=fallback).solve(r)
             norm = np.linalg.norm(r)
             for j in range(9):
                 scale = 0.5**j
