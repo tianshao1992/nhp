@@ -15,7 +15,7 @@ from nhp.fem import ContactHarmonics
 from research.sparse_solvers.contact_branch import CASES, Point, branch, crossing
 from research.sparse_solvers.contact_discovery import _coverage, discover, find_pair
 from research.sparse_solvers.contact_harmonics import chain
-from research.sparse_solvers.contact_replay import time_maximum
+from research.sparse_solvers.contact_replay import Reference, time_maximum
 from research.sparse_solvers.contact_survey import (
     follow_maximum,
     intersections,
@@ -174,18 +174,21 @@ class ContactDiscoveryTests(unittest.TestCase):
         events = (("open", 1.0), ("positive", 1.02))
         d = np.ones((4, 2))
         step = ContactStep(3, None, ("open", "positive"), 0, starts=(1.0, 1.02), reason="match")
-        ref = SimpleNamespace(
+        ref = Reference(
             events=events,
             displacement=d,
             radius=0.9,
+            growth=-0.1,
+            plus_one_distance=0.1,
             phase=0,
             closure=0,
             fd_radius=None,
             fd_step=None,
+            fd_scheme=None,
             fd_change=None,
             fd_coarse=None,
             flow_error=0.0,
-            flow_radius=1.0,
+            flow_radius=0.9,
             fd_fine=None,
         )
         group = [
@@ -198,6 +201,7 @@ class ContactDiscoveryTests(unittest.TestCase):
             ):
                 a, b = _recheck(None, group, AdaptiveContact((1, 3)), False)
             self.assertEqual(a["complete"], second is ref)
+            self.assertIsNone(a["fd_scheme"])
             self.assertEqual(a["matches"], 2 if second is ref else 1)
             for row in [a, b]:
                 self.assertFalse(row["verified"])
