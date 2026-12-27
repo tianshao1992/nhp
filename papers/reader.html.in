@@ -43,7 +43,7 @@ blockquote{border-left:3px solid #137c78;margin:8px 0;padding:1px 18px;backgroun
 </style></head><body>
 <aside>
 <div class="brand"><img src="../docs/figures/nhp-resonance.png" alt="nhp">论文复算与逐图对照</div>
-<p>10 篇部分复算 · 7 篇方法验证 · 14 篇待输入<br>按图号查看计算条件、结果和未验证范围。</p>
+<p>10 篇部分复算 · 7 篇方法验证 · 14 篇待输入<br>另有 30 篇八叶盘有限元类比，按图号核查可比范围。</p>
 <form onsubmit="return false"><input aria-label="搜索" type="search" placeholder="题名、年份、关键词或 DOI">
 <select aria-label="范围"><option value="">全部</option><option>复算</option><option>方法</option><option>待输入</option><option>叶冠替代</option></select></form>
 <nav>{{papers}}<p hidden id="empty">未找到匹配项</p></nav>

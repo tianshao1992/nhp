@@ -6,6 +6,8 @@
 
 **从原文继续研究**　[大刚度与初值](../research/stiff_contact/README.md)固定事件积分，单独改变启动方式。[摩擦定频多解](../research/contact_branches/README.md)先按接触角求解，再与主支比较。[双接头降阶](../research/interface_reduction/README.md)检验柔度斜率对峰频的作用。这里的独立搜索和斜率修正是项目扩展。
 
+**有限元对照**　目录中的 30 篇均有独立算例。[八叶盘](disk_contact.md)统一几何，不同研究问题采用不同材料、激励和接头假设。[五档加密](disk_refinement.md)只用于首峰、预压优化与多解核验。每篇的 `comparison.csv` 区分原图号、相似观测量和独立检验。合成信号不能用作台架精度的证据。
+
 ## 1　大刚度时，Newton 解的是哪一组方程？
 
 写 $x(\theta)=H(\theta)q$，$\theta=\omega t$。单侧法向力为 $f_n=k_n[x-g]_+$。2002 年会议稿式 (18)–(22) 先求接触、分离、粘滑切换相位，再按状态分段积分。用 $\psi$ 表示含归一化系数的 Fourier 测试函数，$I_j$ 为闭合区间，得到

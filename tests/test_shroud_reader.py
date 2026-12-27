@@ -9,10 +9,16 @@ from papers.comparison import ROOT, STUDIES, comparisons, render
 
 
 class ReaderTests(unittest.TestCase):
+    def test_public_reader_has_no_dangling_code_anchors(self):
+        html = (ROOT / "index.html").read_text(encoding="utf8")
+        self.assertNotIn('href="#cb', html)
+        self.assertEqual(html.count('data-fem="1"'), len(STUDIES))
+
     def test_papers_and_commands(self):
         with (ROOT / "catalog.csv").open(encoding="utf-8-sig") as stream:
             catalog = {r["folder"] for r in csv.DictReader(stream)}
         self.assertEqual(len({s.folder for s in STUDIES}), len(STUDIES))
+        self.assertEqual({s.folder for s in STUDIES}, catalog - {"2022_cubic_isola"})
         for study in STUDIES:
             with self.subTest(folder=study.folder):
                 self.assertIn(study.folder, catalog)
@@ -25,7 +31,6 @@ class ReaderTests(unittest.TestCase):
     def test_independent_entry_points_and_figure_references(self):
         entries = {path.parent.name for path in ROOT.glob("20*/fem.py")}
         self.assertEqual(entries, {study.folder for study in STUDIES})
-        self.assertEqual(len(entries), 20)
         for study in STUDIES:
             with self.subTest(folder=study.folder):
                 self.assertEqual(study.module, f"papers.{study.folder}.fem")
@@ -49,6 +54,7 @@ class ReaderTests(unittest.TestCase):
         )
         self.assertNotIn("data:image/jpeg", html)
         self.assertNotIn("friction_peaks.csv", render([STUDIES[3]]))
+        self.assertNotIn("{{", render(STUDIES[-2:]))
         images = html.split('src="data:image/png;base64,')[1:]
         files = [
             ROOT / s.folder / "results/fem" / (name + ".png")

@@ -1,5 +1,6 @@
 """逐谐波全阶稀疏凝聚 / Independent FE reference for the tuned EO4 joint."""
 
+from copy import copy
 from math import pi, tau
 
 import numpy as np
@@ -71,7 +72,7 @@ class Reference(Joint):
             g[:, :, :2], free, hb.fn, hb.config, initial=phasor(seed), reuse_state=True
         )
         q = torch.from_numpy(np.stack((d.real, -d.imag), axis=1)).reshape(1, -1)
-        full = HarmonicBalance(self, self, hb.fn, hb.config)
+        full = HarmonicBalance(self, self, copy(hb.fn), hb.config)
         r, _ = full.equilibrium(q, full.scalar(tau * self.hz), False)
         check = self.balance(d, reaction, contact(full, q)["loss_uJ"])
         check["force_N"] = r.abs().max().item()
@@ -115,6 +116,7 @@ def stationary(hb, hz, seed, solver="scipy"):
         # H = A²/2. dH/dω = A (dA/df)/(2π).
         step = amplitude(seed) * gradient / (tau**2 * curvature)
         if abs(gradient) < 1e-8 and abs(step) < 1e-5:
+            # Single-blade slope vs Hz, but H″ is for the jump vs angular frequency.
             check.update(slope_um_Hz=gradient / 2, curvature=curvature, iterations=i + 1)
             return full, hz, seed, check
         if not abs(step) < 1:

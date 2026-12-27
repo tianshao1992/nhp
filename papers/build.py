@@ -190,7 +190,9 @@ def render(folder, markdown):
         return f'{attr}="{url}"'
 
     html = re.sub(r'(src|href)="([^"]+)"', link, fragment(markdown))
-    # Pandoc IDs are only unique within a given paper.
+    # Pandoc IDs are only unique within a given paper. Remove their empty
+    # line-number links as well, so they cannot switch the selected article.
+    html = re.sub(r'<a href="#cb\d+-\d+" aria-hidden="true" tabindex="-1"></a>', "", html)
     return re.sub(r' id="[^"]+"', "", html)
 
 
@@ -199,13 +201,13 @@ def build(*, books=False, kernel="python3"):
         rows = list(csv.DictReader(stream))
     cases = {s.folder: s for s in STUDIES}
     index = [
-        """# 论文复算与逐图对照 / Papers
+        f"""# 论文复算与逐图对照 / Papers
 
 [按图号阅读](index.html) · [文献与 DOI 索引](catalog.csv) · [Petrov 理论导读](../docs/petrov.md) · [八叶盘模型与单位](../docs/disk_contact.md) · [返回项目](../README.md)
 
 共 31 条文献记录，包括 30 条 Petrov 系列和 [Wang 等（2022）四自由度孤立环](2022_cubic_isola/README.md)。10 项部分复算原模型，7 项核验方法，14 项列出缺失输入。会议和期刊的重复内容只计一次证据。
 
-**从一篇论文开始。** [2006 共振峰](2006_direct_resonance/README.md)的 @run.py@ 复算论文小模型，@fem.py@ 用独立八叶盘检验受迫峰轨迹。20 篇采用这一布局，@comparison.csv@ 逐项列出原图号、本例子图、观测量、趋势和差别。即使替代模型完成，原模型缺少输入时仍标为「待输入」。2022 年 ContaDyn 台架验证一篇按全文缓存核对图注和文字。
+**从一篇论文开始。** [2006 共振峰](2006_direct_resonance/README.md)的 @run.py@ 复算论文小模型，@fem.py@ 用独立八叶盘检验受迫峰轨迹。全部 {len(cases)} 篇 Petrov 文献都有独立有限元入口，@comparison.csv@ 逐项列出原图号、本例子图、观测量、趋势和差别。即使替代模型完成，原模型缺少输入时仍标为「待输入」。图号与页码采用本地文献版本。2018 年微滑、2019 年静力统计及高能碰摩、2022 年 ContaDyn 的定位依据全文缓存，未逐页目视核对。
 
 ~~~bash
 python -m pip install -e ".[fem,demo,notebooks]"
@@ -214,7 +216,7 @@ python -m papers.2006_direct_resonance.run
 python -m papers.fem --download --paper 2006_direct_resonance
 ~~~
 
-在仓库根目录运行。最后一条校验并缓存公开网格，只算选定论文的有限元替代算例。打开该篇 @results/fem/index.html@ 查看本机图表。把命令中的 @--paper 2006_direct_resonance@ 去掉即独立运行全部 20 篇，另生成汇总页 @papers/results/index.html@。原模型数据在各篇 @results/@。新生成的计算结果和原文页均保留在本机。
+在仓库根目录运行。最后一条校验并缓存公开网格，只算选定论文的有限元替代算例。打开该篇 @results/fem/index.html@ 查看本机图表。把命令中的 @--paper 2006_direct_resonance@ 去掉即独立运行全部 {len(cases)} 篇，另生成汇总页 @papers/results/index.html@。原模型数据在各篇 @results/@。新生成的计算结果和原文页均保留在本机。
 
 **并排查看原图。** 如持有对应版本的 PDF，可安装 Poppler，运行 @python -m papers.source_pages 2006_direct_resonance path/to/paper.pdf@，再执行 @python -m papers.fem --report --paper 2006_direct_resonance@。页码从 PDF 文件第一页起计。比较前请核对版本，页序不同时以图号为准。没有 PDF 时仍可阅读图号、趋势与计算图。
 

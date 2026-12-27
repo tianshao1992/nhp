@@ -82,6 +82,9 @@ def study(split, solver, rows):
     for f, q in branch:
         rows["path"].append(dict(split=split, Hz=f, normal_um=amplitude(q, 1)))
     turns = list(boundaries(hb, branch))
+    upper = {r["p_N"]: r["Hz"] for r in turns if r["side"] == "upper"}
+    if any(r["Hz"] >= upper[r["p_N"]] for r in turns if r["side"] == "lower"):
+        raise ArithmeticError("overlapping or reversed fold pair")
     rows["turns"].extend(dict(split=split, **r) for r in turns)
     frequencies = [r["Hz"] for r in turns if r["p_N"] == P]
     target = np.mean(frequencies)

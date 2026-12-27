@@ -53,6 +53,16 @@ STUDIES = (
     Study("2009_response_robustness", "robustness", "robustness perturbations differences"),
     Study("2019_anisotropic_response", "distributed", "distributed"),
     Study("2022_contadyn_validation", "drive", "drive onset"),
+    Study("2003_time_domain_friction", "transient", "transient refinement"),
+    Study("2012_friction_measurement", "identification", "loop identification frf"),
+    Study("2018_microslip_damping", "damping", "damping cycle"),
+    Study("2020_blade_root_joint", "discretization", "discretization convergence"),
+    Study("2009_aeroelastic_forcing", "waves", "waves peaks check"),
+    Study("2009_rotating_rig", "rig", "rig peaks"),
+    Study("2015_symmetry_breaking", "symmetry", "symmetry order"),
+    Study("2019_anisotropic_modes", "orientation", "orientation derivatives"),
+    Study("2019_static_uncertainty", "statics", "statics samples"),
+    Study("2019_high_energy_rubbing", "rubbing", "rubbing harmonics"),
 )
 
 
@@ -163,7 +173,7 @@ def render(studies=STUDIES):
     page = Path(__file__).with_name("comparison.html.in").read_text(encoding="utf8")
     peaks = ROOT / "2003_friction_interface/results/fem/friction_peaks.csv"
     cells = []
-    if len(studies) == 1:
+    if len(studies) == 1 or not any(s.folder == "2003_friction_interface" for s in studies):
         page = page.split("<!--summary-->")[0] + page.split("<!--summary-end-->")[1]
     else:
         with peaks.open(encoding="utf8") as stream:

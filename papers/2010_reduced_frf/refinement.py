@@ -27,6 +27,8 @@ def optimum(hb, hz):
 
     p = brentq(evaluate, 2.1, 2.45, xtol=1e-8)
     derivative = evaluate(p)
+    if not abs(derivative) < 1e-6:
+        raise ArithmeticError("unresolved peak derivative at minimum")
     f, q = seed
     for offset in (-0.005, 0.005):
         evaluate(p + offset)

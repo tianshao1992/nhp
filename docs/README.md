@@ -102,7 +102,7 @@ for p in (points[0], points[-1]):
 | 选择求解方法或设计新的验证 | [四组算法与迁移](architecture.md) · [探索中的算例](../research/README.md) |
 | 找出扫频遗漏的孤立解 | [定频求根与闭环延拓](methods/08_cubic_isola.ipynb) · [论文图表对照](cubic_isola.md) |
 | 从模型推到残差和灵敏度 | [基本理论](theory.md) · [求解器算法](algorithms.md) · [隐式求导](methods/02_sensitivity.ipynb) |
-| 复算文献 | [逐篇索引](../papers/README.md) · [叶冠有限元对照](disk_contact.md) · [Petrov 方法导读](petrov.md) · [开源实现对照](implementations.md) |
+| 复算文献 | [逐篇索引](../papers/README.md) · [叶冠有限元对照](disk_contact.md) · [大网格与三解核查](disk_refinement.md) · [Petrov 方法导读](petrov.md) · [开源实现对照](implementations.md) |
 | 新增模型或接入有限元矩阵 | [架构](architecture.md) · [有限元接口](fem.md) · [14 本基础算例](../demo/basics/README.md) · [导出与批量对照](examples.md) |
 
 ## 离线阅读和更新

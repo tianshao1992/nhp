@@ -1,0 +1,44 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1040" height="424" viewBox="0 0 1040 424" role="img" aria-labelledby="t desc">
+<title id="t">Eight-blade disc. Two different numerical checks.</title>
+<desc id="desc">The EO4 resonance moves down by 135 Hz over five meshes. At 3028.046 Hz the refined mesh has three periodic states with different normal displacement and separation.</desc>
+<rect width="1040" height="424" rx="16" fill="#f5f8fa"/>
+<g font-family="Arial, sans-serif" fill="#16344c">
+<text x="36" y="42" font-size="23" font-weight="bold">Eight-blade disc   /   What changes under refinement?</text>
+<path d="M36 62H1004M520 88V390" stroke="#c5d3db"/>
+<g font-size="17" font-weight="bold">
+<text x="36" y="101">A   Forced peak · 2.276475 N · H3</text>
+<text x="550" y="101">B   One frequency · 0.31 N · H7</text>
+</g>
+<g font-size="14" fill="#475f72">
+<text x="36" y="129">Frequency in Hz, with 1 to 5 divisions per H8 edge</text>
+<text x="550" y="129">3028.046 Hz, 128,160 active DOFs per sector</text>
+</g>
+<path d="M94 167H467M94 219H467M94 271H467M94 323H467" stroke="#d0dde5"/>
+<g text-anchor="end" font-size="14" fill="#455f72">
+<text x="82" y="172">2800</text><text x="82" y="224">2750</text>
+<text x="82" y="276">2700</text><text x="82" y="328">2650</text>
+</g>
+<path d="M109 188.2L194 291L279 314.3L364 323.7L449 328.6" fill="none" stroke="#00786f" stroke-width="3.5"/>
+<g fill="#00786f">
+<circle cx="109" cy="188.2" r="5"/><circle cx="194" cy="291" r="5"/>
+<circle cx="279" cy="314.3" r="5"/><circle cx="364" cy="323.7" r="5"/><circle cx="449" cy="328.6" r="5"/>
+</g>
+<g font-size="15" font-weight="bold">
+<text x="125" y="191">2779.59</text><text x="386" y="305">2644.61</text>
+</g>
+<g text-anchor="middle" font-size="15">
+<text x="109" y="356">1</text><text x="194" y="356">2</text><text x="279" y="356">3</text>
+<text x="364" y="356">4</text><text x="449" y="356">5</text>
+</g>
+<g font-size="14" fill="#475f72">
+<text x="550" y="173">Normal jump (µm)</text><text x="740" y="173">Fraction of a cycle open</text>
+</g>
+<g fill="#e2eaf0"><rect x="739" y="197" width="196" height="20" rx="3"/><rect x="739" y="255" width="196" height="20" rx="3"/><rect x="739" y="313" width="196" height="20" rx="3"/></g>
+<g fill="#c35831"><rect x="739" y="197" width="14.5" height="20" rx="3"/><rect x="739" y="255" width="79.2" height="20" rx="3"/><rect x="739" y="313" width="94.6" height="20" rx="3"/></g>
+<g font-size="17" text-anchor="end"><text x="665" y="213">1.448</text><text x="665" y="271">4.713</text><text x="665" y="329">25.814</text></g>
+<g font-size="15" text-anchor="end"><text x="1000" y="213">7.4%</text><text x="1000" y="271">40.4%</text><text x="1000" y="329">48.3%</text></g>
+<g font-size="14" fill="#475f72">
+<text x="36" y="394">Peak frequency −4.86%   /   axial amplitude +1.35%</text>
+<text x="550" y="394">Three equilibria checked. Stability remains open.</text>
+</g></g>
+</svg>

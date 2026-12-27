@@ -55,4 +55,6 @@ $g=10,k_g=400$ 时，连续接触给出 6.997425 和 8.129779 rad/s，位移峰�
 
 [模型与单位](../../docs/disk_contact.md) · [本篇有限元脚本](fem.py) · [逐图对照表](comparison.csv)
 
+[另做 H7 折叠线与三解核验](../../docs/disk_refinement.md)可运行 `python -m papers.2018_instability_boundary.mesh_folds --split 1 2`。该扩展未计算全阶 Floquet 乘子。
+
 在仓库根目录运行 `python -m papers.2018_instability_boundary.fem`，首次使用请先按[文献索引](../README.md)准备网格。结果在本篇 `results/fem/`。

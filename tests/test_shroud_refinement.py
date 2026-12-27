@@ -111,6 +111,7 @@ class NonlinearTests(unittest.TestCase):
         ref = Reference(hb.model, f)
         seed = solve(hb, f)
         full, q, check = ref.response(hb, seed)
+        self.assertIsNot(full.fn, hb.fn)
         self.assertTrue(0.35 < contact(full, q)["open"] < 0.37)
         self.assertGreater(check["input_uJ"], check["viscous_uJ"])
         errors = []

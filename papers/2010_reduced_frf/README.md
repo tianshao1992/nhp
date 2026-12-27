@@ -54,4 +54,6 @@ $$
 
 [模型与单位](../../docs/disk_contact.md) · [本篇有限元脚本](fem.py) · [逐图对照表](comparison.csv)
 
+[进一步做五档 H8 网格和非线性全阶核验](../../docs/disk_refinement.md)可运行 `python -m papers.2010_reduced_frf.refinement --max-split 2`。
+
 在仓库根目录运行 `python -m papers.2010_reduced_frf.fem`，首次使用请先按[文献索引](../README.md)准备网格。结果在本篇 `results/fem/`。

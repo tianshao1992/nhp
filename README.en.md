@@ -90,7 +90,7 @@ The [Petrov research experiments](research/README.md) check high-stiffness initi
 
 Use Python 3.11 or later. Scripts write local figures and tables under `demo/results/`. The 14 worked examples have editable source notebooks. Run `python -m demo.basics 05 06` to export two examples with plots.
 
-The [paper catalog](papers/README.md) covers 30 Petrov entries and the Wang isola. Twenty articles include a separate eight-blade FE case. Each `comparison.csv` maps individual figures to observables and documents differences in models and units. [Exploratory studies](research/README.md) can mature into demos or [numerical methods](docs/methods/README.md).
+The [paper catalog](papers/README.md) covers 30 Petrov entries and the Wang isola. All 30 Petrov entries have eight-blade FE analogues. The [mesh study](docs/disk_refinement.md) checks forced peaks and three coexisting responses using up to 128,160 active DOFs per cyclic sector (1,025,280 equivalent ring DOFs). Each `comparison.csv` maps individual figures to observables and documents differences in models and units. [Exploratory studies](research/README.md) can mature into demos or [numerical methods](docs/methods/README.md).
 
 **Auditing a contact orbit.** [Three runnable labs](docs/contact_survey.md) examine a neglected seventh harmonic, a pair of intersections hidden inside one continuation step, and a contact missed by a time integrator. Each lab includes an independent check and a counterexample.
 
