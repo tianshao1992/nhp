@@ -2,11 +2,12 @@
 
 import os
 import unittest
+from contextlib import contextmanager
 from importlib.util import find_spec
 from unittest.mock import patch
 
 import numpy as np
-from numpy.testing import assert_allclose
+from numpy.testing import assert_allclose, assert_array_equal
 from scipy import sparse
 from scipy.sparse.linalg import splu
 
@@ -55,6 +56,93 @@ class CoupledTests(unittest.TestCase):
             if os.getenv("MKL_RT"):
                 other = solve_layers(self.a, d, b, pardiso_threads=1)
                 assert_allclose(other, x, rtol=1e-12, atol=1e-12)
+
+    def _check_cuda(self, d, b):
+        """Full sparse balance, including the insulated end rows."""
+        original = b.copy()
+        x = solve_layers(self.a, d, b, cuda=True)
+        assert_array_equal(b, original)
+        self.assertTrue(x.flags.writeable)
+        self.assertEqual(x.shape, b.shape)
+        full = coupled(self.a, d, len(b))
+        assert_allclose(full @ x.ravel(), b.ravel(), rtol=1e-12, atol=1e-12)
+        assert_allclose(x.ravel(), splu(full.tocsc()).solve(b.ravel().astype(float)), atol=1e-12)
+
+    def test_cuda_sequence_with_host_standin(self):
+        events = []
+
+        @contextmanager
+        def sequence(a, width):
+            events.append(("open", width))
+            matrix = a
+
+            def update(other):
+                nonlocal matrix
+                self.assertEqual(other.dtype, np.float64)
+                assert_array_equal(other.indices, a.indices)
+                assert_array_equal(other.indptr, a.indptr)
+                matrix = other
+                events.append("update")
+
+            def solve(rhs):
+                self.assertIn(rhs.shape, ((2,), (2, 1), (2, width)))
+                self.assertEqual(rhs.dtype, np.float64)
+                events.append(rhs.shape)
+                return np.linalg.solve(matrix.toarray(), rhs)
+
+            solve.refactor = update
+            yield solve
+            events.append("close")
+
+        with patch("nhp.fem._cudss.sequence", sequence):
+            self._check_cuda(self.d, self.b)
+            self.assertEqual(events, [("open", 1), (2,)] + ["update", (2,)] * 4 + ["close"])
+            events.clear()
+            self._check_cuda(self.d, np.broadcast_to(self.b[0], (35, 2)))
+            self.assertEqual(events, [("open", 1), (2,), "close"])
+
+            for n, widths in ((8, [8]), (17, [16, 1]), (32, [16, 16]), (35, [16, 16, 16])):
+                events.clear()
+                self._check_cuda(np.zeros(2), np.arange(2 * n).reshape(2, n).T)
+                expected = [("open", widths[0])] + [(2, m) for m in widths] + ["close"]
+                self.assertEqual(events, expected)
+
+    def test_cuda_options_and_failed_update(self):
+        with patch("nhp.fem._cudss.sequence") as backend:
+            solve_layers(self.a, self.d, self.b)
+            for opts in (dict(cuda=True, pardiso_threads=1), dict(cuda="false")):
+                with self.assertRaisesRegex(ValueError, "cuda"):
+                    solve_layers(self.a, self.d, self.b, **opts)
+            backend.assert_not_called()
+            solve = backend.return_value.__enter__.return_value
+            solve.side_effect = lambda b: b
+            solve.refactor.side_effect = ArithmeticError("factorization failed")
+            with self.assertRaisesRegex(ArithmeticError, "factorization failed"):
+                solve_layers(self.a, self.d, self.b, cuda=True)
+            backend.return_value.__exit__.assert_called_once()
+            self.assertEqual(solve.call_count, 1)
+
+    @unittest.skipUnless(find_spec("cupy") and find_spec("nvmath"), "optional CUDA solver")
+    def test_cuda_layer_factors_and_full_balance(self):
+        if os.getenv("CUDA_VISIBLE_DEVICES") in ("", "-1"):
+            self.skipTest("a CUDA device is required")
+        import cupy as cp
+        from nvmath.bindings import cudss
+
+        if not cp.is_available():
+            self.skipTest("a CUDA device is required")
+        for d, b, factors, solves in (
+            (self.d, self.b, 5, 5),
+            (self.d, np.broadcast_to(self.b[0], (35, 2)), 1, 1),
+            (np.zeros(2), np.arange(70).reshape(2, 35).T, 1, 3),
+            (np.zeros(2), np.arange(34).reshape(17, 2), 1, 2),
+        ):
+            with patch.object(cudss, "execute", wraps=cudss.execute) as execute:
+                self._check_cuda(d, b)
+            phases = [call.args[1] for call in execute.call_args_list]
+            self.assertEqual(phases.count(cudss.Phase.ANALYSIS), 1)
+            self.assertEqual(phases.count(cudss.Phase.FACTORIZATION), factors)
+            self.assertEqual(phases.count(cudss.Phase.SOLVE), solves)
 
     def test_invalid_model(self):
         for a, d, b in (

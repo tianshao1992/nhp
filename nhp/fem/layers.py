@@ -10,13 +10,30 @@ from scipy.sparse.linalg import splu
 from ._pardiso import sequence
 
 
-def solve_layers(a, coupling, loads, *, pardiso_threads=None):
+def _factor(a, width, cuda, pardiso_threads):
+    if cuda:
+        from ._cudss import sequence as cudss
+
+        return cudss(a, width)
+    if pardiso_threads is not None:
+        return sequence(a, threads=pardiso_threads)
+    return nullcontext(splu(a.tocsc(), permc_spec="MMD_AT_PLUS_A").solve)
+
+
+def solve_layers(a, coupling, loads, *, pardiso_threads=None, cuda=False):
     """Solve A xᵢ + D Σⱼ(xᵢ − xⱼ) = bᵢ over adjacent layers with insulated ends.
 
     A is a real SPD cross-section. D = diag(coupling) is nonnegative.
     loads and the returned field have shape (layers, n). No global assembly.
+    Default SuperLU. Choose either oneMKL PARDISO via pardiso_threads or
+    cuDSS via cuda=True. Only the sparse factors and solves run on the GPU.
+    Both alternatives reuse symbolic analysis across cosine modes.
     仅适用于截面和层间耦合不随轴向变化的模型，首尾各只有一个邻层。
     """
+    if not isinstance(cuda, (bool, np.bool_)):
+        raise ValueError("Expected a boolean cuda flag")
+    if cuda and pardiso_threads is not None:
+        raise ValueError("Choose either cuda or pardiso_threads")
     d, b = np.asarray(coupling), np.asarray(loads)
     if not sparse.issparse(a) or a.ndim != 2 or np.iscomplexobj(a):
         raise ValueError("Expected a real sparse cross-section")
@@ -43,34 +60,38 @@ def solve_layers(a, coupling, loads, *, pardiso_threads=None):
     # with coupling. Avoid round-trip DCT leakage between very unequal loads.
     uniform = all(np.array_equal(row, b[0]) for row in b[1:])
     if uniform or not d.any():
-        factor = (
-            nullcontext(splu(a.tocsc(), permc_spec="MMD_AT_PLUS_A").solve)
-            if pardiso_threads is None
-            else sequence(a, threads=pardiso_threads)
-        )
-        with factor as solve:
+        width = 1 if uniform else min(16, len(b))
+        with _factor(a, width, cuda, pardiso_threads) as solve:
             if uniform:
                 x = solve(np.asarray(b[0], dtype=float))
                 return np.broadcast_to(x, b.shape).copy()
             # Limit temporary dense blocks to 16 layers, including a partial tail.
             out = np.empty(b.shape)
-            for start in range(0, len(b), 16):
-                rows = slice(start, start + 16)
-                out[rows] = solve(np.asfortranarray(b[rows].T, dtype=float)).T
+            for start in range(0, len(b), width):
+                rows = slice(start, start + width)
+                block = b[rows].T
+                count = block.shape[1]
+                if cuda and 1 < count < width:
+                    # cuDSS has descriptors for one column and the full panel.
+                    # Pad only the tail, never reopening the factorization.
+                    padded = np.zeros((n, width), order="F")
+                    padded[:, :count] = block
+                    block = padded
+                out[rows] = solve(np.asfortranarray(block, dtype=float))[:, :count].T
             return out
 
     # L = Qᵀ diag(λ) Q with Q the orthonormal DCT-II on cell centers.
     rhs = dct(b.astype(float, copy=False), axis=0, norm="ortho")
     eigenvalues = 4 * np.sin(np.arange(len(b)) * np.pi / (2 * len(b))) ** 2
-    diagonal = sparse.diags(d, format="csr")
-    if pardiso_threads is None:
+    diagonal = sparse.diags(d, format="csr", dtype=np.float64)
+    if not cuda and pardiso_threads is None:
         for j, lam in enumerate(eigenvalues):
             lu = splu((a + lam * diagonal).tocsc(), permc_spec="MMD_AT_PLUS_A")
             rhs[j] = lu.solve(rhs[j])
             del lu
     else:
         # No change in sparsity. Reuse ordering, keep only one numerical factor.
-        with sequence(a, threads=pardiso_threads) as solve:
+        with _factor(a, 1, cuda, pardiso_threads) as solve:
             for j, lam in enumerate(eigenvalues):
                 if j:
                     solve.refactor(a + lam * diagonal)
