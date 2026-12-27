@@ -34,6 +34,16 @@ python -m docs.build_pages
 
 </details>
 
+## 2026-12-28 · 陀螺仪的实锚点扫频和弱测点验收
+
+**影响** [陀螺仪频响](research/sparse_solvers/gyro.py)新增 `Static-SuperLU`、`Static-PARDISO-1`、`Static-PARDISO-8` 和 `Static-cuDSS`。每轮只分解一次实静刚度，逐频扩展共用实基。`gyro.csv` 的 `passed` 现要求求解器状态正常、原方程力平衡达标，且全场和检测向量相对差均不超过 `--response-rtol`，默认 1e-7。`balance_passed` 与 `response_passed` 分列保留。旧表须先统一判据。详见[弱测点反例](docs/reuse_and_checks.md)。
+
+**复核** 本机专项 49 项通过。独立双振子反例在弱载荷下力残差小于 1e-9，检测向量误差却超过 99%，新判据识别出超差。真实陀螺仪每种方法五频，预热一次、正式一次。力容差 1e-8 时，四种方法在 1800 Hz 均因检测向量超差被拒绝。改为 3e-9 后，正式 20 点通过。仅用于数值核验。
+
+- [c8a0ce0](https://github.com/tianshao1992/nhp/commit/c8a0ce00934b3c381873834070466b783410a45f) Explain static factor reuse and independent gyro detector acceptance
+- [be4dfc7](https://github.com/tianshao1992/nhp/commit/be4dfc7752587a1e23f265988e12271f6e0bedf7) Benchmark a single real static factor across complex gyro frequencies
+- [31ec0e2](https://github.com/tianshao1992/nhp/commit/31ec0e23fff5cd578effce4b45a3db6013c20189) Require solver success and detector accuracy in gyro benchmark acceptance
+
 ## 2026-12-28 · 复移位原方程核验的高低位乘积复用
 
 **影响** 同一批 CSR 行内复用重复因子的高低位。低于半个网格间距时直接把该项累加到尾和，保留原累加顺序与临界回退。没有跨批缓存，未更改求解容差或公开接口。见[五频复核的三机计时](docs/reuse_and_checks.md)。
