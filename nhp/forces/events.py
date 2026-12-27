@@ -22,7 +22,7 @@ def _bounded_cuts(pairs, orders):
     margin = 32 * len(pairs) * math.ulp(scale)
     coeff = np.r_[pairs[0, 0], 0.5 * (a - 1j * b)]
     n = 1 << (4 * len(orders) - 1).bit_length()
-    for _ in range(7):
+    for level in range(7):
         step = math.tau / n
         values = np.fft.irfft(coeff, n, norm="forward")
         if not np.all(abs(values) > margin):
@@ -37,7 +37,50 @@ def _bounded_cuts(pairs, orders):
             # Only retain endpoints of sign-changing cells and the periodic cut.
             i = np.flatnonzero(change)
             return np.unique(np.r_[0, i, i + 1, n]) * step
+        if level == 6:
+            # A few cells near grazing may need far smaller brackets than the rest.
+            i = np.flatnonzero(change & monotone)
+            fixed = np.r_[0, i, i + 1, n] * step
+            uncertain = np.flatnonzero(~(definite | monotone))
+            return _local_cuts(pairs, orders, fixed, step, uncertain, curvature, margin)
         n *= 2
+    return None
+
+
+def _local_cuts(pairs, orders, fixed, step, uncertain, curvature, margin):
+    """Subdivide only unresolved cells. 局部曲率由中点二阶导数与三阶上界控制。"""
+    if len(uncertain) > 32:
+        return None
+    a, b = pairs[1:].T
+    third = orders**3 @ np.hypot(a, b)
+    rounding = 32 * len(pairs) * math.ulp(curvature)
+    brackets = [fixed]
+    left = uncertain * step
+    for _ in range(10):
+        if len(left) > 64:
+            return None
+        middle = left + step / 2
+        right = left + step
+        angles = np.outer(np.r_[left, middle, right], orders)
+        c, s = np.cos(angles), np.sin(angles)
+        x, y, z = np.split(pairs[0, 0] + c @ a + s @ b, 3)
+        if np.any(np.minimum(abs(x), abs(z)) <= margin):
+            return None
+        centers = slice(len(left), 2 * len(left))
+        d2 = c[centers] @ (orders**2 * a) + s[centers] @ (orders**2 * b)
+        bend = np.minimum(curvature, abs(d2) + rounding + third * step / 2) * step**2
+        change = np.signbit(x) != np.signbit(z)
+        definite = ~change & (np.minimum(abs(x), abs(z)) > margin + bend / 8)
+        monotone = abs(x - z) > 2 * margin + bend / 2
+        crossing = monotone & change
+        brackets.extend([left[crossing], right[crossing]])
+        split = ~(monotone | definite)
+        if not split.any():
+            return np.unique(np.concatenate(brackets))
+        if np.any(abs(y[split]) <= margin):
+            return None
+        left = np.r_[left[split], middle[split]]
+        step /= 2
     return None
 
 

@@ -17,6 +17,16 @@ def shifted_cosine(h, width):
 
 
 class BracketTests(unittest.TestCase):
+    def test_a_single_thin_pulse_needs_only_local_bisection(self):
+        center, width = 3.0307, 1e-5
+        q = np.zeros((129, 2))
+        q[0, 0] = -np.cos(width)
+        q[1] = [np.cos(center), np.sin(center)]
+        with patch.object(np, "roots", side_effect=AssertionError("unexpected fallback")):
+            windows, whole = events.closed_windows(q)
+        self.assertFalse(whole)
+        np.testing.assert_allclose(windows, [[center - width, center + width]], rtol=0, atol=5e-11)
+
     def test_no_grid_sample_in_contact_but_all_windows_resolved(self):
         h, width = 64, 0.03
         q = shifted_cosine(h, width)
