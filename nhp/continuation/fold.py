@@ -19,6 +19,15 @@ def refine_turn(equations, left, right, *, tol=1e-12, slope_tol=1e-7):
 
     以两点连线作局部坐标。在每个截面重解平衡，再对定向切线的末分量求零点。
     """
+    return turn_sections(equations, left, right, tol=tol, slope_tol=slope_tol)[1]
+
+
+def turn_sections(equations, left, right, *, tol=1e-12, slope_tol=1e-7):
+    """Correct two nearby predictors and return (state, tangent) on both sides and at the turn.
+
+    允许两端由前一阶平衡解与切线预测。每个截面都重新求解平衡方程。
+    The three returned sections are ordered left, stationary, right.
+    """
     if (
         left.ndim != 2
         or left.shape != right.shape
@@ -38,8 +47,13 @@ def refine_turn(equations, left, right, *, tol=1e-12, slope_tol=1e-7):
     e = chord / length
     scale = torch.ones_like(left)
     scale[:, -1] = length
+    cache = {}
 
     def section(u):
+        if u in cache:
+            delta, tangent = cache[u]
+            return left + delta, tangent
+
         # Work with increments so a short section does not subtract large coordinates.
         def augmented(delta, jacobian):
             r, j = equations(left + delta, jacobian)
@@ -48,7 +62,14 @@ def refine_turn(equations, left, right, *, tol=1e-12, slope_tol=1e-7):
                 j = torch.cat((j, e.unsqueeze(1)), dim=1)
             return torch.cat((r, plane), dim=1), j
 
-        delta, _, _, status = _newton(u * chord, augmented, scale, tol, 12, lambda _: True, None)
+        guess = u * chord
+        if cache:
+            v = min(cache, key=lambda x: abs(x - u))
+            if abs(u - v) < 0.5:
+                # dz/du = length · t/(eᵀt). 只复用已收敛的邻近截面。
+                d, t = cache[v]
+                guess = d + (u - v) * length * t / (e * t).sum()
+        delta, _, _, status = _newton(guess, augmented, scale, tol, 12, lambda _: True, None)
         if status != "converged" or torch.linalg.vector_norm(delta - u * chord) > 0.5 * length:
             raise ArithmeticError("Turn correction left the local chart")
         z = left + delta
@@ -56,6 +77,7 @@ def refine_turn(equations, left, right, *, tol=1e-12, slope_tol=1e-7):
         t = _tangent(j, e)
         if not (torch.max(abs(r)) <= tol and (t * e).sum() > 0.5):
             raise ArithmeticError("Invalid equilibrium or tangent on the chord")
+        cache[u] = delta, t
         return z, t
 
     def slope(u):
@@ -76,7 +98,7 @@ def refine_turn(equations, left, right, *, tol=1e-12, slope_tol=1e-7):
         inner = max(abs(slope(u - du / 4)), abs(slope(u + du / 4)))
         if not inner < 0.75 * outer:
             raise ArithmeticError("Unresolved jump around a stationary tangent")
-    return z, t
+    return section(0.0), (z, t), section(1.0)
 
 
 def correct_fold(problem, w, q):

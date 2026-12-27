@@ -173,8 +173,8 @@ class ContactHarmonics:
         if port_atol is not None and (isinstance(port_atol, bool) or not 0 < port_atol < np.inf):
             raise ValueError("port_atol must be finite and positive")
         before = self.factorizations
-        frequencies, b, responses, G, g = self._project(omega, amplitudes, config, timing_hook)
-        nh = len(g)
+        projection = self._project(omega, amplitudes, config, timing_hook)
+        G, g = projection[-2:]
         with measure(timing_hook, "contact.interface"):
             d, f = solve_receptance(
                 G,
@@ -188,6 +188,48 @@ class ContactHarmonics:
                 polish=polish,
                 timing_hook=timing_hook,
             )
+        return self._recover(
+            projection, before, d, f, force, config, max_err, rtol, port_atol, timing_hook
+        )
+
+    def recover(
+        self,
+        omega,
+        amplitudes,
+        force,
+        config,
+        displacement,
+        *,
+        max_err=1e-10,
+        rtol=1e-8,
+        timing_hook=None,
+    ):
+        """Recover a field without moving an equilibrium already corrected on an arc.
+
+        折返处固定参数的雅可比接近奇异。直接从端口平衡恢复全场，并核对端口、
+        全场与重新投影的非线性力。An invalid input is rejected without an LM retry.
+        """
+        if not all(0 < v < np.inf for v in (max_err, rtol)):
+            raise ValueError("Tolerances must be finite and positive")
+        before = self.factorizations
+        projection = self._project(omega, amplitudes, config, timing_hook)
+        d = np.array(displacement, dtype=complex, copy=True)
+        if d.shape != projection[-1].shape or not np.isfinite(d).all() or d[0].imag.any():
+            raise ValueError("Expected finite port coefficients with a real DC row")
+        with measure(timing_hook, "contact.interface"):
+            f = _reaction(d, force, config)
+        result = self._recover(
+            projection, before, d, f, force, config, max_err, rtol, 2 * max_err, timing_hook
+        )
+        if not result.field_residual <= rtol:
+            raise ArithmeticError("Recovered field fails the independent force check")
+        return result
+
+    def _recover(
+        self, projection, before, d, f, force, config, max_err, rtol, port_atol, timing_hook
+    ):
+        frequencies, b, responses, G, g = projection
+        nh = len(g)
         with measure(timing_hook, "contact.recover"):
             x = np.empty((nh, self._k.shape[0]), complex)
             for h, w in enumerate(responses):

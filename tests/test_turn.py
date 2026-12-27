@@ -4,7 +4,7 @@ import unittest
 
 import torch
 
-from nhp.continuation import refine_turn
+from nhp.continuation import refine_turn, turn_sections
 
 
 def point(x, p):
@@ -17,6 +17,29 @@ def parabola(z, jacobian):
 
 
 class TurnTests(unittest.TestCase):
+    def test_enrichment_when_the_target_disappears_and_returns(self):
+        # A new coefficient b moves the chart in its normal direction.
+        z, t = point(0, 1), point(1, 0)
+        for level, count in ((1.01, 2), (0.99, 0), (1.005, 2)):
+
+            def equations(y, jacobian):
+                x, b, p = y[0]
+                r = torch.stack((p + (x - 0.02) ** 2 - level, b - 0.03))[None]
+                j = y.new_tensor([[[2 * (x - 0.02), 0, 1], [0, 1, 0]]])
+                return r, j if jacobian else None
+
+            mid = z.new_tensor([[z[0, 0], 0, z[0, -1]]])
+            dx = t.new_tensor([[0.2 * t[0, 0], 0, 0]])
+            sections = turn_sections(equations, mid - dx, mid + dx)
+            z, t = sections[1]
+            torch.testing.assert_close(z, z.new_tensor([[0.02, 0.03, level]]))
+            p = [y[0, -1].item() for y, _ in sections]
+            self.assertEqual(sum((a - 1) * (b - 1) < 0 for a, b in zip(p, p[1:])), count)
+
+    def test_large_transverse_correction_is_rejected(self):
+        with self.assertRaisesRegex(ArithmeticError, "chart"):
+            turn_sections(parabola, point(-0.1, 2), point(0.1, 2))
+
     def test_hidden_maximum_in_both_directions(self):
         a, b = point(-0.3, 0.91), point(0.1, 0.99)
         for left, right, sign in [(a, b, 1), (b, a, -1)]:

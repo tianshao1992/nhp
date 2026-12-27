@@ -34,7 +34,16 @@ def intersections(solver, case, points, target):
         raise ValueError("Need a nonempty trace and a positive finite target")
     roots = []
     if points[0].k == target:
-        roots.append(correct(solver, case.law(target), case.order, points[0].d, omega=case.omega))
+        roots.append(
+            correct(
+                solver,
+                case.law(target),
+                case.order,
+                points[0].d,
+                omega=case.omega,
+                verify_only=True,
+            )
+        )
     for left, right in zip(points, points[1:]):
         out = crossing(solver, case, target, (left.k, left.d), (right.k, right.d))
         if out is None:
@@ -182,7 +191,9 @@ def main():
             from research.sparse_solvers.contact_replay import time_maximum
 
             peak = next(p for p in points if p.turn)
-            out = correct(solver, case.law(peak.k), case.order, peak.d, omega=case.omega)
+            out = correct(
+                solver, case.law(peak.k), case.order, peak.d, omega=case.omega, verify_only=True
+            )
             kn, width, slope, ref = time_maximum(case, peak.k, out)
             write_csv(
                 folder / "time.csv",

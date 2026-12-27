@@ -92,8 +92,10 @@ class _Path:
         return torch.from_numpy(r)[None], j
 
 
-def correct(solver, law, order, seed, *, omega=OMEGA):
+def correct(solver, law, order, seed, *, omega=OMEGA, verify_only=False):
     b, cfg = forcing(order)
+    if verify_only:
+        return solver.recover(omega, b, law, cfg, seed)
     return solver.solve(
         omega, b, law, cfg, initial=seed, reuse_state=True, polish=True, port_atol=2e-10
     )
@@ -175,6 +177,8 @@ def crossing(solver, case, target, left, right):
     k1, d1 = right
     if not (k0 < target <= k1 or k0 > target >= k1):
         return None
+    if target == k1:
+        return correct(solver, case.law(target), case.order, d1, omega=case.omega, verify_only=True)
     seed = d0 + (d1 - d0) * ((target - k0) / (k1 - k0))
     out = correct(solver, case.law(target), case.order, seed, omega=case.omega)
     # Use the same scaled chart as the corrector, even for a fully open contact.

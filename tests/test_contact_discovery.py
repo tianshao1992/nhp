@@ -50,6 +50,8 @@ class ContactDiscoveryTests(unittest.TestCase):
         self.assertLess(abs(turn.slope), 1e-7)
         self.assertLess(turn.residual, 1e-11)
         tip = crossing(solver, case, turn.k, (points[0].k, points[0].d), (turn.k, turn.d))
+        np.testing.assert_array_equal(tip.displacement, turn.d)
+        self.assertLess(tip.field_residual, 1e-8)
         kn, width, slope, reference = time_maximum(CASES[31], turn.k, tip)
         self.assertEqual(reference.displacement.shape, tip.displacement.shape)
         with patch("research.sparse_solvers.contact_replay._audit", return_value={"passed": False}):

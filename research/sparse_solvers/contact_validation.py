@@ -195,7 +195,7 @@ def validate(
         write_csv(folder / "audit.csv", [fields | r for r in from_time])
     print("Paired targets", sum(c["verified"] == 2 for c in coverage), "/", len(targets))
     print("Time checks", sum(r["verified"] for r in from_time), "/", 2 * len(targets), flush=True)
-    tip = correct(solver, fine.law(peak.k), fine.order, peak.d, omega=fine.omega)
+    tip = correct(solver, fine.law(peak.k), fine.order, peak.d, omega=fine.omega, verify_only=True)
     kn, width, slope, ref = time_maximum(fine, peak.k, tip)
     write_csv(
         folder / "time.csv",

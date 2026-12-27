@@ -15,6 +15,24 @@ from nhp.timing import Timings
 
 
 class ContactHarmonicsTests(unittest.TestCase):
+    def test_recover_an_arc_equilibrium_without_iterating(self):
+        law = Friction((0, 1), 2, 4, 0.15, 0.3, integration="event")
+        for backend in ("ad", "analytic"):
+            cfg = HBConfig(3, 128, backend)
+            base = self.solver.solve(1.4, self.b, law, cfg, port_atol=1e-9)
+            with patch(
+                "nhp.fem.contact_harmonics.solve_receptance", side_effect=AssertionError("LM")
+            ):
+                out = self.solver.recover(1.4, self.b, law, cfg, base.displacement)
+                np.testing.assert_array_equal(out.displacement, base.displacement)
+                np.testing.assert_allclose(out.x, base.x, atol=1e-13, rtol=0)
+                self.assertLess(out.field_residual, 1e-8)
+                self.assertEqual(out.factorizations, 0)
+                with self.assertRaisesRegex(ArithmeticError, "mismatch"):
+                    self.solver.recover(1.4, self.b, law, cfg, base.displacement + 1e-5)
+                with self.assertRaisesRegex(ValueError, "DC"):
+                    self.solver.recover(1.4, self.b, law, cfg, base.displacement + 1j)
+
     def test_profile_separates_cold_response_and_exact_state_reuse(self):
         from research.sparse_solvers.contact_harmonics import study
 
