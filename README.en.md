@@ -92,6 +92,8 @@ Use Python 3.11 or later. Scripts write local figures and tables under `demo/res
 
 The [paper catalog](papers/README.md) covers 30 Petrov entries and the Wang isola. Twenty articles include a separate eight-blade FE case. Each `comparison.csv` maps individual figures to observables and documents differences in models and units. [Exploratory studies](research/README.md) can mature into demos or [numerical methods](docs/methods/README.md).
 
+**Auditing a contact orbit.** [Three runnable labs](docs/contact_survey.md) examine a neglected seventh harmonic, a pair of intersections hidden inside one continuation step, and a contact missed by a time integrator. Each lab includes an independent check and a counterexample.
+
 ```bash
 git clone https://github.com/tianshao1992/nhp.git
 cd nhp

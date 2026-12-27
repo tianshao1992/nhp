@@ -2,6 +2,8 @@
 
 [实验 09 · 从头运行](methods/09_contact_discovery.ipynb) · [连续事件与逐段选阶](harmonic.md) · [研究程序](../research/sparse_solvers/contact_discovery.py) · [回归测试](../tests/test_contact_discovery.py)
 
+接着阅读[实验 10–12](contact_survey.md)，检查遗漏共振、跨阶折返与时域重放。
+
 **同一个模型中有三种容易混淆的现象。** 力的积分漏掉了短接触，延拓只找到了折返前的一个根，或有限阶解已经平衡却仍漏掉一段粘着。本章把这三项分开检验。最后看一个更难的例子，升阶后折返位置移动，原来能解的目标刚度可能不再与局部曲线相交。
 
 ## 1　先固定波形，排除积分误差

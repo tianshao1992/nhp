@@ -222,6 +222,13 @@ python -m research.sparse_solvers.contact_duration --target 562.6 --samples 512 
 
 [双支搜索](contact_discovery.py)从 H31 刚度加载路径出发，给低阶解补零，在 H95 追踪第一处刚度折返。用同一组谐波阶次对各个截面的去程和回程交点分别升阶。传入 `--audit` 才会在保存频域决策后调用多重射击。见[公式和采用前后的逐项对照](../../docs/contact_discovery.md)与[教学实验 09](../../docs/methods/09_contact_discovery.ipynb)。
 
+[实验 10–12](../../docs/contact_survey.md)给出公式、同工况对照、试探成本和完整复算命令。
+
+- [遗漏共振](contact_resonance.py)用独立的分段仿射解检查是否过早停阶。
+- [刚度窗口](contact_survey.py)按弧长追踪第一条连通支。`--transfer` 允许跨阶传递峰点与切线，失败后尝试从较低刚度重新出发并保留原因。
+- [三阶峰位比较](contact_window.py)逐阶判断固定目标在局部最大值的哪一侧。未决、位于峰顶上方、求根失败需分开记录。
+- [成对验证](contact_validation.py)先写频域历史和拒绝理由，再用[自由事件复核](contact_replay.py)核对两条轨道。`--difference` 再核对返回矩阵。两条轨道的参照不完整时不计作配对成功。
+
 ~~~bash
 python -m research.sparse_solvers.contact_discovery --audit
 python -m research.sparse_solvers.contact_discovery --targets 562.67 --orders 95 127 159 191 223
