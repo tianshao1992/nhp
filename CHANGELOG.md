@@ -40,6 +40,7 @@ python -m docs.build_pages
 
 **复核** 已运行 27 项 Warp 专项、五组 H8 叶冠端口与全场伴随对照、三档已知解规模对照。复算入口为 `python -m research.cuda_fem.warp_distributed --device cuda:0 --repeat 3` 及 `python -m research.cuda_fem.warp_distributed_scale --device cuda:0 --repeat 3`。设备测试仅针对 return 离散，不证明未知解支唯一。
 
+- [c125bc3](https://github.com/tianshao1992/nhp/commit/c125bc36bc1074bb4714f4bb5b790eadf52dc21e) Document the Warp shroud solver and paired EO4 validation
 - [c6ada33](https://github.com/tianshao1992/nhp/commit/c6ada33ab3c6d5a784e6203c04c2772192c7ab8d) Run two-tangent Jenkins histories, phase-aware Newton and adjoint solves with Warp
 - [2130538](https://github.com/tianshao1992/nhp/commit/2130538410c00655d05b69f7b9aea0524696767f) Integrate published EO4 contact model c17ae30 into the Warp feature branch
 
