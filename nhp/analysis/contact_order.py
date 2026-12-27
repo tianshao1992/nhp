@@ -197,6 +197,7 @@ class AdaptiveContact:
             replace(config, harmonics=h),
             d,
             refine=True,
+            krylov_order=options.get("krylov_order"),
             timing_hook=options.get("timing_hook"),
         )
         initial, first, error = trial.initial_error, trial.newton_error, trial.refined_error
@@ -210,7 +211,9 @@ class AdaptiveContact:
             or not (error <= options.get("max_err", 1e-10) or error < min(initial, first))
         ):
             return probe
-        cycle, switches = _inspect(law, trial.refined)
+        cycle, switches = _inspect(
+            law, trial.refined, matrix_free=options.get("krylov_order") is not None
+        )
         check = self._compare(
             ContactStep(h, cycle, tuple(m for m, _ in switches)),
             trial.refined,
@@ -284,7 +287,7 @@ class AdaptiveContact:
                 omega, b[: h + 1], law, replace(config, harmonics=h), initial=seed, **options
             )
             d = out.displacement
-            cycle, events = _inspect(law, d)
+            cycle, events = _inspect(law, d, matrix_free=options.get("krylov_order") is not None)
             step = ContactStep(
                 h,
                 cycle,

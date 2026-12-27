@@ -96,6 +96,16 @@ class ContactOrderTests(unittest.TestCase):
         self.assertLess(probed["duration"], 1e-5)
         self.assertEqual(probed["probes"], 2)
 
+    def test_newton_krylov_probe_vetoes_the_same_false_stop(self):
+        solver, b, force = problem()
+        policy = AdaptiveContact(tuple(range(1, 16, 2)), probe=2)
+        args = solver, 1.0, b, force, HBConfig(1, 192, "analytic")
+        full = policy.solve(*args, max_err=1e-12)
+        action = policy.solve(*args, max_err=1e-12, krylov_order=0)
+        self.assertTrue(action.converged)
+        self.assertEqual([s.reason for s in action.history], [s.reason for s in full.history])
+        np.testing.assert_allclose(action.solution.x, full.solution.x, rtol=0, atol=1e-11)
+
     def test_probe_does_not_claim_a_root_or_guarantee_a_wider_band(self):
         solver, b, force = problem()
         policy = AdaptiveContact((1, 3, 5), probe=2)

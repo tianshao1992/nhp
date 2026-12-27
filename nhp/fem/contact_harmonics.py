@@ -34,10 +34,15 @@ class ContactResult:
     port_error: float | None = None
 
 
-def _reaction(d, force, config):
+def _reaction(d, force, config, matrix_free=False):
     """Rebuild the projection independently of the final LM state."""
     nh, p = d.shape
     pairs = np.stack((d.real, -d.imag), axis=1)
+    if matrix_free:
+        from ..forces.analytic.friction import prepare
+
+        coeff = prepare(force, pairs, None, matrix_free=True).force
+        return coeff[:, 0] - 1j * coeff[:, 1]
     aft = projection_for(config.derivatives)(nh, config.samples, p, force)
     aft.process(torch.from_numpy(pairs).reshape(1, -1))
     coeff = aft.get_vector().detach().numpy().reshape(nh, 2, p)
@@ -125,7 +130,16 @@ class ContactHarmonics:
         return frequencies, b, responses, projected[:, :, :p], g
 
     def predict(
-        self, omega, amplitudes, force, config, displacement, *, refine=False, timing_hook=None
+        self,
+        omega,
+        amplitudes,
+        force,
+        config,
+        displacement,
+        *,
+        refine=False,
+        krylov_order=None,
+        timing_hook=None,
     ):
         """Check a lower-order displacement against the target amplitudes and config.
 
@@ -135,7 +149,14 @@ class ContactHarmonics:
         _, _, _, G, g = self._project(omega, amplitudes, config, timing_hook)
         with measure(timing_hook, "contact.predict"):
             return predict_receptance(
-                G, g, force, config, displacement, refine=refine, timing_hook=timing_hook
+                G,
+                g,
+                force,
+                config,
+                displacement,
+                refine=refine,
+                krylov_order=krylov_order,
+                timing_hook=timing_hook,
             )
 
     def solve(
@@ -152,6 +173,7 @@ class ContactHarmonics:
         port_atol=None,
         reuse_state=False,
         polish=False,
+        krylov_order=None,
         timing_hook=None,
     ):
         """Solve one frequency. b = amplitudes has shape (H+1,m) with real DC.
@@ -167,6 +189,9 @@ class ContactHarmonics:
         same frequency and preload. It reuses the current response columns.
         reuse_state applies only to identical port states inside this single
         solve with a fixed law. Full verification always reprojects the force.
+        krylov_order selects Newton–GMRES for an analytic coupled friction port.
+        It sets the LU preconditioner order, 0 for none, and leaves H unchanged.
+        Use a nearby initial state. A failed correction never launches dense LM.
         """
         if not all(0 < v < np.inf for v in (max_err, rtol)):
             raise ValueError("Tolerances must be finite and positive")
@@ -186,10 +211,21 @@ class ContactHarmonics:
                 max_err=max_err,
                 reuse_state=reuse_state,
                 polish=polish,
+                krylov_order=krylov_order,
                 timing_hook=timing_hook,
             )
         return self._recover(
-            projection, before, d, f, force, config, max_err, rtol, port_atol, timing_hook
+            projection,
+            before,
+            d,
+            f,
+            force,
+            config,
+            max_err,
+            rtol,
+            port_atol,
+            timing_hook,
+            matrix_free=krylov_order is not None,
         )
 
     def recover(
@@ -226,7 +262,19 @@ class ContactHarmonics:
         return result
 
     def _recover(
-        self, projection, before, d, f, force, config, max_err, rtol, port_atol, timing_hook
+        self,
+        projection,
+        before,
+        d,
+        f,
+        force,
+        config,
+        max_err,
+        rtol,
+        port_atol,
+        timing_hook,
+        *,
+        matrix_free=False,
     ):
         frequencies, b, responses, G, g = projection
         nh = len(g)
@@ -240,14 +288,14 @@ class ContactHarmonics:
         # Reusing f alone would cancel by construction, even at a wrong port root.
         with measure(timing_hook, "contact.recheck"):
             mismatch = np.max(abs(actual - d))
-            field_force = _reaction(actual, force, config)
+            field_force = _reaction(actual, force, config, matrix_free)
             gap = port_error = None
             if port_atol is None:
                 d, reaction = actual, field_force
             else:
                 if not np.isfinite(mismatch) or mismatch > port_atol:
                     raise ArithmeticError(f"Port mismatch {mismatch:.3e} exceeds {port_atol:.3e}")
-                reaction = _reaction(d, force, config)
+                reaction = _reaction(d, force, config, matrix_free)
                 gap = np.max(abs(field_force - reaction))
                 defect = d + (G @ reaction[..., None])[..., 0] - g
                 # LM measures individual real and imaginary coefficients.

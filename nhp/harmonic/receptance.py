@@ -76,6 +76,16 @@ class _PortEquation:
             tangent = self.aft.get_jacobian().detach().numpy().reshape(self.nh, 2 * self.n, x.size)
         return np.eye(x.size) + (self.blocks @ tangent).reshape(x.size, x.size)
 
+    def factor(self, x):
+        """Factor once for both trial corrections of an omitted-band probe."""
+        tangent = self.jacobian(x)
+        if not np.isfinite(tangent).all():
+            raise ArithmeticError("Non-finite port tangent")
+        with warnings.catch_warnings():
+            warnings.simplefilter("error", LinAlgWarning)
+            factor = lu_factor(tangent)
+        return lambda r: lu_solve(factor, r)
+
 
 def solve_receptance(
     G,
@@ -88,6 +98,7 @@ def solve_receptance(
     max_err=1e-10,
     reuse_state=False,
     polish=False,
+    krylov_order=None,
     timing_hook=None,
 ):
     """Solve d + G F(d) = g. Return displacement and force in the same port order.
@@ -101,6 +112,9 @@ def solve_receptance(
     reuse_state requires a fixed deterministic force law during this call.
     仅在连续两次请求的系数完全一致时复用本轮的力投影和微分图。
     polish optionally corrects a failed LM small-step exit without relaxing max_err.
+    For analytic coupled event friction, krylov_order=q instead uses local
+    Newton–GMRES with a q-order preconditioner (0 disables preconditioning).
+    Its event state is always reused. polish applies only to dense LM.
     """
     from ..local import solve_lm
 
@@ -133,8 +147,14 @@ def solve_receptance(
             timing_hook=timing_hook,
         )
 
-    eq = _PortEquation(G, g, force, config, reuse_state, timing_hook)
-    x = solve_lm(eq.residual, eq.jacobian, _pairs(seed), max_err=max_err, polish=polish)
+    if krylov_order is None:
+        eq = _PortEquation(G, g, force, config, reuse_state, timing_hook)
+        x = solve_lm(eq.residual, eq.jacobian, _pairs(seed), max_err=max_err, polish=polish)
+    else:
+        from .contact_krylov import KrylovContact
+
+        eq = KrylovContact(G, g, force, config, krylov_order, timing_hook)
+        x = eq.solve(_pairs(seed), max_err)
     x[eq.n : 2 * eq.n] = 0.0  # sin(0θ) is a dummy slot, even under LM roundoff.
     return eq.phasor(x), eq.phasor(eq.reaction(x))
 
@@ -155,7 +175,9 @@ class PortPrediction:
     refined_error: float | None = None
 
 
-def predict_receptance(G, g, force, config, displacement, *, refine=False, timing_hook=None):
+def predict_receptance(
+    G, g, force, config, displacement, *, refine=False, krylov_order=None, timing_hook=None
+):
     """Probe omitted harmonics without iterating to a new root.
 
     Zero-pad a shorter (H+1,n) displacement. Reproject at the target order K.
@@ -175,7 +197,12 @@ def predict_receptance(G, g, force, config, displacement, *, refine=False, timin
     ):
         raise ValueError("Expected a shorter finite port displacement with real DC")
 
-    eq = _PortEquation(G, g, force, config, True, timing_hook)
+    if krylov_order is None:
+        eq = _PortEquation(G, g, force, config, True, timing_hook)
+    else:
+        from .contact_krylov import KrylovContact
+
+        eq = KrylovContact(G, g, force, config, krylov_order, timing_hook)
     x = _pairs(np.pad(d, ((0, len(g) - len(d)), (0, 0))))
     r = eq.residual(x)
     reaction = eq.phasor(eq.reaction(x))
@@ -189,7 +216,7 @@ def predict_receptance(G, g, force, config, displacement, *, refine=False, timin
         return float(np.max(abs(v)))
 
     def correct(factor, state, residual):
-        trial = state - lu_solve(factor, residual)
+        trial = state - factor(residual)
         trial[dummy] = 0.0
         if not np.isfinite(trial).all():
             raise ArithmeticError("Non-finite port correction")
@@ -202,12 +229,7 @@ def predict_receptance(G, g, force, config, displacement, *, refine=False, timin
     newton = newton_error = failure = None
     refined = refined_error = None
     try:
-        tangent = eq.jacobian(x)
-        if not np.isfinite(tangent).all():
-            raise ArithmeticError("Non-finite port tangent")
-        with warnings.catch_warnings():
-            warnings.simplefilter("error", LinAlgWarning)
-            factor = lu_factor(tangent)
+        factor = eq.factor(x)
         trial, defect = correct(factor, x, r)
         newton_error = error(defect)
         newton = eq.phasor(trial)

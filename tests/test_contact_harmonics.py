@@ -15,6 +15,52 @@ from nhp.timing import Timings
 
 
 class ContactHarmonicsTests(unittest.TestCase):
+    def test_krylov_keeps_all_modes_and_rechecks_the_field(self):
+        b = np.pad(self.b, ((0, 16), (0, 0)))
+        b[16] = [0.025j, -0.04]
+        cfg = HBConfig(19, 128, "analytic")
+        dense = self.solver.solve(1.4, b, self.law, cfg, max_err=1e-12)
+        old = self.solver.solve(1.4, self.b, self.law, self.cfg)
+        seed = np.pad(old.displacement, ((0, 16), (0, 0)))
+        for order in (0, 3):
+            timing = Timings()
+            with patch("nhp.local.solve_lm", side_effect=AssertionError("dense fallback")):
+                result = self.solver.solve(
+                    1.4,
+                    b,
+                    self.law,
+                    cfg,
+                    initial=seed,
+                    max_err=1e-12,
+                    krylov_order=order,
+                    timing_hook=timing,
+                )
+            np.testing.assert_allclose(result.x, dense.x, atol=1e-11, rtol=0)
+            np.testing.assert_allclose(result.reaction, dense.reaction, atol=1e-10, rtol=0)
+            self.assertEqual(result.factorizations, 0)
+            self.assertLess(result.field_residual, 1e-8)
+            self.assertGreater(timing.summary()["port.product"][0], 0)
+            self.assertEqual("port.precondition" in timing.summary(), bool(order))
+
+    def test_krylov_probe_freezes_the_first_tangent_and_rejects_linear_failure(self):
+        args = 1.4, self.b, self.law, self.cfg
+        lower = self.solver.solve(*args).displacement[:2]
+        full = self.solver.predict(*args, lower, refine=True)
+        fast = self.solver.predict(*args, lower, refine=True, krylov_order=1)
+        np.testing.assert_allclose(fast.newton, full.newton, rtol=0, atol=1e-10)
+        np.testing.assert_allclose(fast.refined, full.refined, rtol=0, atol=1e-10)
+        with patch("nhp.harmonic.contact_krylov.gmres", return_value=(None, 1)):
+            with self.assertRaisesRegex(ArithmeticError, "GMRES"):
+                self.solver.solve(*args, krylov_order=1)
+            stalled = self.solver.predict(*args, lower, refine=True, krylov_order=1)
+            self.assertIsNone(stalled.refined)
+            self.assertIn("GMRES", stalled.tangent_error)
+        for invalid in (-1, True, 3, 1.5):
+            with self.assertRaisesRegex(ValueError, "krylov_order"):
+                self.solver.solve(*args, krylov_order=invalid)
+        with self.assertRaisesRegex(ValueError, "analytic event"):
+            self.solver.solve(1.4, self.b, self.law, HBConfig(3, 128, "ad"), krylov_order=1)
+
     def test_recover_an_arc_equilibrium_without_iterating(self):
         law = Friction((0, 1), 2, 4, 0.15, 0.3, integration="event")
         for backend in ("ad", "analytic"):

@@ -84,7 +84,7 @@ def contact_cycle(law, displacement):
     return _inspect(law, displacement)[0]
 
 
-def _inspect(law, displacement):
+def _inspect(law, displacement, *, matrix_free=False):
     """Compute cycle metrics and the switching schedule from one projection."""
     if not isinstance(law, Friction) or law.a0 is not None or law.integration != "event":
         raise ValueError("Expected a coupled two-axis event friction law")
@@ -100,7 +100,7 @@ def _inspect(law, displacement):
         raise ValueError("Expected finite (H+1, 2) local coefficients with real DC")
     d = d.astype(complex, copy=False)
     pairs = np.stack((d.real, -d.imag), axis=1)
-    cycle = prepare(law, pairs, samples=None)
+    cycle = prepare(law, pairs, samples=None, matrix_free=matrix_free)
     traction = cycle.force.copy()
     traction[0, 0, 1] += max(cycle.parameter_values[2], 0.0)
     work = harmonic_work(d, traction[:, 0] - 1j * traction[:, 1]).sum(axis=0)
