@@ -8,7 +8,7 @@ import torch
 
 from nhp import HBConfig
 from nhp.analysis import contact_cycle
-from nhp.continuation import ArcLengthSolver, refine_turn, turn_sections
+from nhp.continuation import ArcLengthSolver, refine_turn, turn_gradient, turn_sections
 from nhp.continuation.arclength import _tangent
 from nhp.fem import ContactHarmonics
 from nhp.forces import Friction
@@ -31,9 +31,11 @@ class Case:
     step: float
     ramp: tuple[float, ...]
     omega: float = OMEGA
+    kt: float = 2.0
+    mu: float = 0.3
 
     def law(self, k):
-        return Friction((0, 1), 2.0, k, self.preload, 0.3, integration="event")
+        return Friction((0, 1), self.kt, k, self.preload, self.mu, integration="event")
 
 
 # 短加载路径只定位起点。The branch beyond the turn is unknown to the predictor.
@@ -77,6 +79,12 @@ class _Path:
         direction = self.eq.phasor(tangent[0, :-1].numpy()) if turn else None
         return Point(k, d, tangent[0, -1].item(), norm, turn, direction)
 
+    def parameter_columns(self, *names):
+        """Project selected force derivatives from the current linearization."""
+        indices = [self.size + self.projection.parameters.index(name) for name in names]
+        columns = self.projection.jacobian[:, indices].reshape(-1, 4, len(names))
+        return (self.eq.blocks @ columns).reshape(self.size, len(names))
+
     def equations(self, state, jacobian):
         y = state.numpy().ravel()
         k = np.exp(y[-1] / SCALE)
@@ -94,7 +102,7 @@ class _Path:
             # 输入列 [d, kₜ, kₙ, P, μ]。Chain rule for the final coordinate α log kₙ.
             df = proj.jacobian.reshape(len(q), 4, -1)
             jd = (self.eq.blocks @ df[:, :, : q.size]).reshape(q.size, q.size) + np.eye(q.size)
-            dk = (self.eq.blocks @ df[:, :, -3:-2]).ravel() * (k / SCALE)
+            dk = self.parameter_columns("ky").ravel() * (k / SCALE)
             j = torch.from_numpy(np.column_stack((jd, dk)))[None]
         return torch.from_numpy(r)[None], j
 
@@ -121,15 +129,39 @@ class Point:
     fallback: str = ""
 
 
+def maximum_sensitivity(solver, case, peak):
+    """Local log derivatives of kₙ at a regular maximum on one event branch.
+
+    将解析切线的参数列投影回端口。刚度坐标为 SCALE log(kₙ)，故最后除以 SCALE。
+    """
+    if (
+        peak.turn != "max"
+        or peak.direction is None
+        or len(peak.d) != case.order + 1
+        or not 0 < peak.k < np.inf
+        or not all(0 < x < np.inf for x in (case.kt, case.preload, case.mu))
+    ):
+        raise ValueError("Need a directed maximum and positive finite contact parameters")
+    path = _Path(solver, case)
+    y = torch.from_numpy(np.r_[_pairs(peak.d), SCALE * np.log(peak.k)])[None]
+    r, j = path.equations(y, True)
+    if not r.abs().max() <= 1e-10:
+        raise ArithmeticError("The supplied maximum is not in equilibrium")
+    tangent = torch.from_numpy(np.r_[_pairs(peak.direction), peak.slope])
+    partials = path.parameter_columns("kx", "n0", "mu") * [case.kt, case.preload, case.mu]
+    slope = turn_gradient(j[0], tangent, torch.from_numpy(partials))
+    return dict(zip(("kt", "preload", "mu"), (slope / SCALE).tolist(), strict=True))
+
+
 def transfer_maximum(solver, case, peak, *, width=1.25e-5):
-    """Rebalance a previous turn in an enriched space, without fixing its stiffness.
+    """Rebalance a turn after enrichment or a small parameter change, with free stiffness.
 
     将旧峰与其位移切线补零。在三个横截面上同时解位移和刚度。
     width is a half-length in scaled coordinates. Requires a short regular chart.
     """
     n = case.order + 1 - len(peak.d)
-    if peak.turn != "max" or peak.direction is None or n < 1 or not 0 < width < np.inf:
-        raise ValueError("Need a directed maximum, higher order and finite positive half-width")
+    if peak.turn != "max" or peak.direction is None or n < 0 or not 0 < width < np.inf:
+        raise ValueError("Need a directed maximum, same or higher order and positive half-width")
     pad = ((0, n), (0, 0))
     center = torch.from_numpy(np.r_[_pairs(np.pad(peak.d, pad)), SCALE * np.log(peak.k)])[None]
     t = torch.from_numpy(np.r_[_pairs(np.pad(peak.direction, pad)), 0.0])[None]

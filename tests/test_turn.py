@@ -4,7 +4,7 @@ import unittest
 
 import torch
 
-from nhp.continuation import refine_turn, turn_sections
+from nhp.continuation import refine_turn, turn_gradient, turn_sections
 
 
 def point(x, p):
@@ -17,6 +17,34 @@ def parabola(z, jacobian):
 
 
 class TurnTests(unittest.TestCase):
+    def test_adjoint_gradient_at_a_moving_parabolic_turn(self):
+        # R = (b - p, k + (x - q)² + 2b - 3q). Thus k* = -2p + 3q.
+        # 固定 k 的位移雅可比奇异，但折返值对参数的导数仍然有限。
+        j = torch.tensor([[0, 1, 0], [0, 2, 1]], dtype=torch.float64)
+        partials = j.new_tensor([[-1, 0], [0, -3]])
+        t = j.new_tensor([1, 0, 0])
+        with self.assertRaises(torch.linalg.LinAlgError):
+            torch.linalg.solve(j[:, :-1], -partials)
+        for factor in (1.0, -4.0):
+            got = turn_gradient(j, factor * t, partials)
+            torch.testing.assert_close(got, j.new_tensor([-2, 3]))
+        rows = j.new_tensor([[1e-12], [1e9]])
+        torch.testing.assert_close(turn_gradient(j * rows, t, partials * rows), got)
+        # At one ulp of separation an exact adjoint residual can hide rank loss.
+        almost = j.new_tensor([[0, 1, 1], [0, 1, 1 + torch.finfo(j.dtype).eps]])
+        with self.assertRaisesRegex(ArithmeticError, "adjoint|Singular"):
+            turn_gradient(almost, t, partials)
+        for tangent in (j.new_tensor([1, 0, 0.01]), j.new_tensor([1, 0.01, 0])):
+            with self.assertRaisesRegex(ArithmeticError, "stationary"):
+                turn_gradient(j, tangent, partials)
+        with self.assertRaisesRegex(ArithmeticError, "Singular"):
+            turn_gradient(j * 0, t, partials)
+        for invalid in (partials[:, 0], partials.float(), partials * float("nan")):
+            with self.assertRaises(ValueError):
+                turn_gradient(j, t, invalid)
+        with self.assertRaises(ValueError):
+            turn_gradient(j, t * 0, partials)
+
     def test_enrichment_when_the_target_disappears_and_returns(self):
         # A new coefficient b moves the chart in its normal direction.
         z, t = point(0, 1), point(1, 0)

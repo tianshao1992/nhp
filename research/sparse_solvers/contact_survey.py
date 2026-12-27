@@ -15,6 +15,7 @@ from research.sparse_solvers.contact_branch import (
     correct,
     crossing,
     extend_flanks,
+    maximum_sensitivity,
     transfer_maximum,
 )
 from research.sparse_solvers.contact_harmonics import chain
@@ -192,6 +193,9 @@ def main():
     parser.add_argument("--limit", type=int, default=400)
     parser.add_argument("--orders", nargs="+", type=int, default=[95])
     parser.add_argument(
+        "--gradient", action="store_true", help="Compute local log gradients of the first maximum"
+    )
+    parser.add_argument(
         "--transfer", action="store_true", help="Predict from the last maximum and tangent"
     )
     parser.add_argument("--targets", nargs="*", type=float, default=[])
@@ -230,7 +234,7 @@ def main():
                 )
             )
             write_csv(folder / "counts.csv", roots)
-        if len(args.orders) > 1 or args.time_turn or args.local_targets:
+        if len(args.orders) > 1 or args.time_turn or args.local_targets or args.gradient:
             local = []
             follow = transfer_arcs if args.transfer else local_arcs
             for fine, path in follow(
@@ -238,6 +242,9 @@ def main():
             ):
                 pt = next(p for p in path if p.turn == "max")
                 turns.append(describe(fine, pt))
+                if args.gradient:
+                    slopes = maximum_sensitivity(solver, fine, pt)
+                    turns[-1].update({f"dlogk_dlog_{p}": g for p, g in slopes.items()})
                 print(turns[-1])
                 write_csv(folder / "turns.csv", turns)
                 for k in args.local_targets:

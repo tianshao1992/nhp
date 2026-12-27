@@ -2,7 +2,7 @@
 
 from .arclength import ArcLengthSolver
 from .branch import Sweep, SweepLimit
-from .fold import correct_fold, refine_turn, turn_sections
+from .fold import correct_fold, refine_turn, turn_gradient, turn_sections
 from .frequency import FrequencySweep
 from .parameter import ParameterGrid, ParameterSweep
 
@@ -15,5 +15,6 @@ __all__ = [
     "SweepLimit",
     "correct_fold",
     "refine_turn",
+    "turn_gradient",
     "turn_sections",
 ]

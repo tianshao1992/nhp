@@ -4,8 +4,60 @@ import numpy as np
 import torch
 from scipy.optimize import brentq, root
 
+from ..harmonic import solve_linear
 from ..local.newton import _newton
 from .arclength import _tangent
+
+
+def turn_gradient(jacobian, tangent, partials, *, tol=1e-7):
+    """Derivative of the stationary last coordinate at a smooth, simple turn.
+
+    For R(z,p)=0 pass R_z (n,n+1), a null tangent (n+1,) and R_p (n,m).
+    All tensors are real double, in the same coordinates as the corrected turn.
+    仅求折返值的导数，不求折返状态的导数。调用方须先确认光滑、孤立的极值。
+    """
+    if (
+        jacobian.ndim != 2
+        or jacobian.shape[0] < 1
+        or jacobian.shape[1] != jacobian.shape[0] + 1
+        or tangent.shape != (jacobian.shape[1],)
+        or partials.ndim != 2
+        or partials.shape[0] != jacobian.shape[0]
+        or not partials.shape[1]
+        or not 0 < tol < 1
+        or any(
+            a.dtype != torch.float64 or a.device != jacobian.device or not torch.isfinite(a).all()
+            for a in (jacobian, tangent, partials)
+        )
+    ):
+        raise ValueError("Expected finite double R_z, tangent, R_p and a positive tolerance")
+    length = torch.linalg.vector_norm(tangent)
+    if not 0 < length < float("inf"):
+        raise ValueError("Need a nonzero finite tangent")
+    t = tangent / length
+    scale = jacobian.abs().sum(dim=1)
+    if abs(t[-1]) > tol or not ((jacobian @ t).abs() <= tol * scale).all():
+        raise ArithmeticError("Expected a stationary null tangent")
+    # tᵀ fixes the free tangential component. One adjoint serves every parameter.
+    # 在折返处 t 的末分量为零，因此横截面的选择不改变极值的一阶导数。
+    border = torch.vstack((jacobian, t))
+    rhs = torch.zeros_like(t)
+    rhs[-1] = 1
+    try:
+        w = solve_linear(border.T, rhs[:, None])
+    except torch.linalg.LinAlgError as exc:
+        raise ArithmeticError("Singular turn system") from exc
+    gradient = -w[:-1] @ partials
+    # 行缩放不改变此量。Large cancelling terms can leave a tiny residual.
+    roundoff = torch.finfo(w.dtype).eps * (w[:-1].abs() @ scale)
+    if not (
+        torch.isfinite(gradient).all()
+        and roundoff <= tol
+        and abs(w[-1]) <= tol
+        and (border.T @ w - rhs).abs().max() <= tol
+    ):
+        raise ArithmeticError("Unresolved turn adjoint")
+    return gradient
 
 
 def refine_turn(equations, left, right, *, tol=1e-12, slope_tol=1e-7):

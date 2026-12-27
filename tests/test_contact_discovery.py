@@ -11,8 +11,18 @@ from unittest.mock import patch
 import numpy as np
 
 from nhp.analysis import AdaptiveContact, ContactStep
+from nhp.analysis.contact_cycle import _inspect
+from nhp.analysis.contact_order import _timing
 from nhp.fem import ContactHarmonics
-from research.sparse_solvers.contact_branch import CASES, Point, branch, crossing, extend_flanks
+from research.sparse_solvers.contact_branch import (
+    CASES,
+    Point,
+    branch,
+    crossing,
+    extend_flanks,
+    maximum_sensitivity,
+    transfer_maximum,
+)
 from research.sparse_solvers.contact_discovery import _coverage, discover, find_pair
 from research.sparse_solvers.contact_harmonics import chain
 from research.sparse_solvers.contact_replay import Reference, time_maximum
@@ -61,6 +71,7 @@ class ContactDiscoveryTests(unittest.TestCase):
         self.assertAlmostEqual(turn.k, 562.71305837, delta=2e-6)
         self.assertLess(abs(turn.slope), 1e-7)
         self.assertLess(turn.residual, 1e-11)
+        self.check_gradient(solver, case, turn)
         tip = crossing(solver, case, turn.k, (points[0].k, points[0].d), (turn.k, turn.d))
         np.testing.assert_array_equal(tip.displacement, turn.d)
         self.assertLess(tip.field_residual, 1e-8)
@@ -135,6 +146,30 @@ class ContactDiscoveryTests(unittest.TestCase):
             list(local_arcs(solver, case, points, [127], offset=1.5e-4, targets=[550]))
         with self.assertRaisesRegex(ArithmeticError, "budget"):
             list(branch(solver, case, 562.6, d, bounds=(562.6, 563), limit=1))
+
+    def check_gradient(self, solver, case, turn):
+        slopes = maximum_sensitivity(solver, case, turn)
+        self.assertEqual(set(slopes), {"kt", "preload", "mu"})
+        _, base = _inspect(case.law(turn.k), turn.d, matrix_free=True)
+        # Keep the identical section and solver at h=0. A tiny offset biases one-sided slopes.
+        center = transfer_maximum(solver, case, turn)[1]
+        for name, slope in slopes.items():
+            for step in (1e-5, 5e-6):
+                shifts = []
+                for sign in (-1, 1):
+                    value = getattr(case, name) * (1 + sign * step)
+                    changed = replace(case, **{name: value})
+                    peak = transfer_maximum(solver, changed, turn)[1]
+                    _, events = _inspect(changed.law(peak.k), peak.d, matrix_free=True)
+                    self.assertLess(_timing(base, events)[1], 0.02)
+                    shift = np.log(peak.k / center.k) / (sign * step)
+                    self.assertAlmostEqual(slope, shift, delta=1e-7 + abs(slope) * 1e-3)
+                    shifts.append(shift)
+                self.assertAlmostEqual(slope, np.mean(shifts), delta=1e-7 + abs(slope) * 1e-5)
+        with self.assertRaisesRegex(ValueError, "positive"):
+            maximum_sensitivity(solver, replace(case, preload=0), turn)
+        with self.assertRaisesRegex(ArithmeticError, "equilibrium"):
+            maximum_sensitivity(solver, case, replace(turn, k=turn.k * 1.1))
 
     def test_extend_only_uncovered_flanks_and_reverse_left_slopes(self):
         arc = [Point(9, None, 1, 0), Point(10, None, 0, 0, "max"), Point(8, None, -1, 0)]
