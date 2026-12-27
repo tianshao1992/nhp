@@ -6,6 +6,29 @@
 
 [公开工业模型](#公开工业模型)提供带载荷的结构、传热和复频响算例。可先从 NASA 小矩阵开始，再比较大型稀疏分解和多右端回代。
 
+## 固定版本之后的三组补测
+
+上面的双机基线继续使用交接的提交号。在另一份干净检出中固定同一个新提交，沿用单卡授权、相同依赖和单线程设置。每台机器指定独立的空结果目录 `NHP_RUN_PARENT`，记录提交号、设备、依赖、温度和可用内存。以下补测都使用合成数据。逐组执行，先核对 CPU，再运行 CUDA 两条命令。若显存、热状态或预约不允许，记录跳过原因。不要把跨版本、跨机器的计时混在一起计算加速比。
+
+~~~bash
+python -m unittest tests.test_campaign tests.test_contact_branch tests.test_contact_shooting
+python -m research.sparse_solvers.elasticity --device cpu --nx 16 --width 4 --block --foundation 1000 --rotate 45
+python -m research.sparse_solvers.compliance --device cpu --spring 1e-12 --balance --rtol 1e-6
+python -m research.sparse_solvers.schur --manufactured --loads 12 --idle 1 --layout first --cache-kib 0 512 --pilot --methods Schur --batch-size 1 4 12
+python -m research.sparse_solvers.schur --manufactured --loads 12 --idle 1 --layout first --cache-kib 0 512 --pilot --methods Schur --batch-size 1 4 12 --pack
+python -m research.sparse_solvers.contact_duration --target 562.6 --difference
+python -m research.sparse_solvers.elasticity --device cuda --nx 16 --width 4 --block --foundation 1000 --rotate 45
+python -m research.sparse_solvers.compliance --device cuda --spring 1e-12 --balance --rtol 1e-6
+~~~
+
+| 路线 | 同机对照 | 验收与解释 |
+|---|---|---|
+| 三维弹性与自柔度 | CPU 和 CUDA 采用同一载荷、坐标及候选空间 | 分开看原始及缩放残差、响应误差、迭代数、建层和整次耗时。另查弱支承下遗漏的柔度 |
+| 局部直接分解与 Schur | 同一 CPU 比较按输入顺序分批和 `--pack` | 按原载荷顺序复核端点和全场。计入首批校准费用，逐列步数与整批作用次数分列 |
+| 非线性接触 | CPU 端口延拓、多重射击及独立时间推进 | [回归测试](../../tests/test_contact_shooting.py)用 DOP853 重新检测事件，核对次序、相位和周期闭合。检查无效区间有无被拒绝、两侧乘子和差分能否相互印证 |
+
+每行先查各自的收敛标志，进程正常结束仅代表试验跑完。高精度参照、有限采样和小模型的适用范围见下文。工业原矩阵和千万级任务继续按原验证计划单独核算内存。
+
 ## 力残差很小，端点位移还会有误差吗？
 
 [伴随对照](adjoint.py)固定 H8 悬臂梁和末端三个测点 $C$。取随机制造解 $X_*$，从组装后的 $A$ 计算 $B=AX_*$。真值用 $CX_*$，避免拿同一个迭代器的严格解当作真值。下列命令不会下载数据。

@@ -1,12 +1,88 @@
 """Independent return map on a coupled 8-DOF chain with short slip intervals."""
 
 import unittest
+from math import tau
 
 import numpy as np
+from scipy.integrate import solve_ivp
 
 from research.sparse_solvers.contact_branch import CASES, OMEGA, trace
 from research.sparse_solvers.contact_duration import crossings, follow, grazing
+from research.sparse_solvers.contact_harmonics import chain
 from research.sparse_solvers.contact_shooting import SIZE, _Cycle, _seed, diagnose
+
+
+def integrate(initial, start, k):
+    """Independent DOP853 integration. Detect the next event without a prescribed phase."""
+    fe, ports, loads = chain(4)
+    vt, vn = ports.toarray().T
+    K, C, L = fe.K.toarray(), fe.C.toarray(), loads.toarray()
+    end, left, state = start + tau, start, initial
+    mode, offset = "open", 0.0
+    edges, modes = [], []
+    sign = {"positive": 1, "negative": -1}
+
+    def normal(s):
+        return 0.15 + k * (vn @ s[:8])
+
+    def shear(s):
+        if mode == "open":
+            return 0.0
+        if mode == "elastic":
+            return 2 * (vt @ s[:8]) + offset
+        return sign[mode] * 0.3 * normal(s)
+
+    def rhs(t, s):
+        b = L @ np.array([np.cos(t), np.sin(t)]) - C @ s[8:] - K @ s[:8]
+        b -= vt * shear(s) + vn * ((normal(s) if mode != "open" else 0) - 0.15)
+        return np.concatenate((s[8:], b)) / OMEGA
+
+    def switch(t, s):
+        if mode == "elastic":
+            # 入粘着时两个边界重合。The incoming zero is not a slip onset.
+            return 1e-16 if t == left else 0.3 * normal(s) - abs(shear(s))
+        return normal(s)
+
+    def release(t, s):
+        return sign[mode] * 2 * (vt @ s[8:]) - 0.3 * k * (vn @ s[8:])
+
+    switch.terminal = release.terminal = True
+    release.direction = -1
+    for _ in range(40):
+        modes.append(mode)
+        switch.direction = 1 if mode == "open" else -1
+        events = [switch, release] if mode in sign else [switch]
+        sol = solve_ivp(
+            rhs,
+            (left, end),
+            state,
+            events=events,
+            method="DOP853",
+            atol=3e-15,
+            rtol=3e-13,
+            max_step=0.0125 if mode == "open" else 0.002,
+        )
+        if not sol.success or sol.t[-1] <= left:
+            raise ArithmeticError("Time integration did not advance")
+        left, state = sol.t[-1], sol.y[:, -1]
+        if sol.status == 0:
+            return state, modes, edges
+        edges.append(left)
+        if mode == "open":
+            speed = 2 * (vt @ state[8:])
+            offset = -2 * (vt @ state[:8])
+            if abs(speed) < 0.3 * k * (vn @ state[8:]):
+                mode = "elastic"
+            else:
+                mode = "positive" if speed > 0 else "negative"
+        elif mode == "elastic":
+            mode = "positive" if shear(state) > 0 else "negative"
+        elif len(sol.t_events[1]):
+            offset = shear(state) - 2 * (vt @ state[:8])
+            mode = "elastic"
+        else:
+            mode = "open"
+    raise ArithmeticError("Unexpected number of events")
 
 
 class ShootingTests(unittest.TestCase):
@@ -64,8 +140,13 @@ class ShootingTests(unittest.TestCase):
         self.assertIsNone(rejected[0]["radius"])
         self.assertLess(limit["k"], 562.6)
         self.assertGreater(max(r["k"] for r, _, _ in path if r["passed"]), 562.6)
-        a, b = [r for r, _, _ in crossings(path, 562.6, samples=128, difference=True)]
-        for row in (a, b):
+        pair = list(crossings(path, 562.6, samples=128, difference=True))
+        a, b = [row for row, _, _ in pair]
+        for row, cycle, u in pair:
+            end, modes, edges = integrate(u[:SIZE], cycle.start, 562.6)
+            self.assertEqual(modes, cycle.modes)
+            np.testing.assert_allclose(edges, u[cycle.n :], atol=1e-9, rtol=0)
+            np.testing.assert_allclose(end, u[:SIZE], atol=1e-9, rtol=0)
             self.assertTrue(row["passed"], row)
             self.assertEqual(row["impacts"], 5)
             self.assertLess(row["fd_fine"], row["fd_coarse"])
