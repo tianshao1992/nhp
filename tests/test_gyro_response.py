@@ -74,6 +74,29 @@ class GyroTests(unittest.TestCase):
         narrow = list(sweep(weak_detector(), ["Batch-SuperLU"], hz, block=1))
         self.assertFalse(narrow[3]["passed"])
 
+    def test_batch_counts_backsolves_even_if_the_first_field_uses_a_prefix(self):
+        calls = []
+
+        @contextmanager
+        def factor(*args):
+            def inverse(q):
+                calls.append(1)
+                return q if len(calls) == 1 else 1.01 * q
+
+            yield inverse, False
+
+        p = weak_detector()
+        p["aux"]["M"] = sparse.diags([0.125, 1.0]) / (2 * np.pi) ** 2
+        hz = [np.sqrt(1 / 1.01 - 1e-9), np.sqrt(8), np.sqrt(8)]
+        with patch("research.sparse_solvers.gyro.backend", factor):
+            batch = list(sweep(p, ["Batch-SuperLU"], hz))[3:]
+        self.assertEqual(len(calls), 2)
+        self.assertEqual([r["steps"] for r in batch], [2, 0, 0])
+        self.assertEqual([r["basis_size"] for r in batch], [2, 2, 2])
+        self.assertEqual([r["field_dimension"] for r in batch], [1, 2, 2])
+        self.assertTrue(batch[0]["balance_passed"])
+        self.assertFalse(batch[0]["response_passed"])
+
     def test_batch_limits_and_device_routing(self):
         for bad in (0, -1, False, 1.5):
             with self.assertRaisesRegex(ValueError, "block"):

@@ -158,7 +158,9 @@ def sweep(
                 ready = perf_counter()
                 result = next(results) if batch else basis.solve(shift, rtol=rtol)
                 x = result.x / scale
-                steps, info = result.dimension - previous, int(not result.converged)
+                # Block reconstruction can use a checked short prefix even
+                # though later frequencies have already extended this basis.
+                steps, info = basis.dimension - previous, int(not result.converged)
                 done = perf_counter()
             elif factors is not None:
                 # 同一稀疏模式沿用排序，每频点都更新数值因子。
