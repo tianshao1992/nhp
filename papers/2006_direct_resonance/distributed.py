@@ -60,11 +60,14 @@ def evaluate(model, hz, seed=None):
     """Solve the branch and one adjoint for five independent derivatives."""
     eq = model.balance(hz)
     initial = None if seed is None else seed.case.orbit.displacement
-    orbit = eq.newton(initial, fallback=1e-7)
+    if model.law.method == "continuous":
+        orbit, lin = eq.newton(initial, with_tangent=True)
+    else:
+        orbit = eq.newton(initial, fallback=1e-7)
+        q = pairs(orbit.displacement.reshape(eq.free.shape))
+        # 用差分校正的试步也必须重算解析切线 / Never certify a peak using a fallback.
+        lin = eq.linearize(q)
     case = Case(model.surf, model.law, orbit, model.grid)
-    q = pairs(orbit.displacement.reshape(eq.free.shape))
-    # 用差分校正的试步也必须重算解析切线 / Never certify a peak using a fallback.
-    lin = eq.linearize(q)
     defect = float(np.max(abs(lin.residual)))
     if defect > 2e-9:
         raise ArithmeticError(f"Inconsistent harmonic residual {defect:g}")
@@ -217,6 +220,30 @@ def plot_locus(model, track, name):
     save(PAPER, name, fig)
 
 
+def prepare(s, h, n, solver="scipy", offset=0.0):
+    """Shared FE anchor and two local frequency guesses in Hz."""
+    if h < 1 or n < max(4, 2 * h + 1) or not np.isfinite(offset):
+        raise ValueError("Need H ≥ 1, N ≥ max(4, 2H+1) and a finite sampling offset")
+    ref, guess, trough = {
+        1: (2800, 2805.5, 2780),
+        2: (2699, 2707.7, 2682),
+        3: (2676, 2685.5, 2660),
+        5: (2662, 2672, 2646),
+    }[s]
+    frames, area, x = sectors(s)
+    modes = [a.modes(solver) for a in frames]
+    base = [frames[j % 2].direct(tau * ref * j, solver) for j in range(h + 1)]
+    model = Anchor(
+        surface(x, area, 0),
+        Law(0.22, 0.10, 3, 0.3, n),
+        base,
+        modes,
+        ref,
+        PhaseGrid(2, tau * offset / n),
+    )
+    return frames, model, guess, trough
+
+
 def main():
     from papers.output import table
 
@@ -230,25 +257,7 @@ def main():
     parser.add_argument("--minimum", action="store_true", help="search the 2.2–2.4 N trough")
     args = parser.parse_args()
     s, h, n = args.split, args.harmonics, args.samples
-    if h < 1 or n < max(4, 2 * h + 1) or not np.isfinite(args.offset):
-        parser.error("Need H ≥ 1, N ≥ max(4, 2H+1) and a finite sampling offset")
-    ref, guess, trough = {
-        1: (2800, 2805.5, 2780),
-        2: (2699, 2707.7, 2682),
-        3: (2676, 2685.5, 2660),
-        5: (2662, 2672, 2646),
-    }[s]
-    frames, area, x = sectors(s)
-    modes = [a.modes(args.solver) for a in frames]
-    base = [frames[j % 2].direct(tau * ref * j, args.solver) for j in range(h + 1)]
-    model = Anchor(
-        surface(x, area, 0),
-        Law(0.22, 0.10, 3, 0.3, n),
-        base,
-        modes,
-        ref,
-        PhaseGrid(2, tau * args.offset / n),
-    )
+    frames, model, guess, trough = prepare(s, h, n, args.solver, args.offset)
     name = f"axial_s{s}_h{h}_n{n}_shift{args.offset:g}"
     point = peak(model, guess)
     check = verify(frames, model, point, args.solver)

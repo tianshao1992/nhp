@@ -101,7 +101,75 @@ $$
 
 两组均逐项核对了力、分离时间占比、是否滑移和闭合误差，与原始连续参考完全相同。0.120 N 下无分离节点，需改用全周期贴合切线。本表检验局部接触导数，不能据此推断整机灵敏度、稳定性或谐波截断误差。
 
-## 4. 使用方式与边界
+## 4. 复用角度积分步，少解一次微分方程
+
+基线保留角度轨迹的稠密输出，再单独用 DOP853 或 Radau 求解切线。每个切线子步都需要插值角度、计算基函数和衰减系数。而切线方程对所有输入列的衰减率相同，粘滑状态也已由角度轨迹确定，因此可以在原来的积分步内批量求解。
+
+在 $z$ 坐标上写成 $\eta_z=-d\,\eta+r$，其中 $d=(d\theta/dz)\lambda/R$，$r$ 汇集所有输入列的非齐次项。取原步半宽 $h$、12 个 Gauss 节点 $\xi_i$ 及 Lagrange 基 $L_j$，令
+
+$$
+A_{ij}=\int_{-1}^{\xi_i} L_j(\xi)\,d\xi,\qquad
+(I+hA\,\operatorname{diag}(d))Y=\mathbf{1}\eta_{\mathrm{in}}+h A r .
+$$
+
+[配点实现](../nhp/forces/jenkins_quadrature.py)一次求出每个积分步的两个系数 $G,D$，使得 $Y=G\eta_{\mathrm{in}}+D$。各步的 $12\times12$ 系统可以成批求解。随后只需按顺序传递
+
+$$
+\eta_{\mathrm{out}}=\eta_{\mathrm{in}}
++h\sum_i w_i(r_i-d_iY_i).
+$$
+
+同一组 $Y_i$ 直接投影到 Fourier 系数。法向零点、粘滑分段、起始条件和分离补偿均保持不变。代价是需要同时保存步内矩阵，峰值内存随步数和输入列数增长。
+
+**原步能解好角度，并不保证能解好切线。** 以 $\eta_z=-37.5\eta$、$\eta(0)=1$ 为例，在 $[0,1]$ 只做一次 12 点配点，数值解仍然衰减，但末值绝对误差约 $3.18\times10^{-4}$。沿用相同的配点公式，按每步 $\Delta z\max|d|\le4$ 的目标细分到 10 步，全部 Gauss 节点误差低于 $10^{-10}$，末值误差低于 $10^{-15}$。实现先在原步估计最大值，需要细分时重新读取原角度的稠密输出。若加密后发现某步的该量仍大于 8，或要求的细分总数超过十万步，则显式报错。阈值是数值保护，不能替代实际加密检验。
+
+### 同一固定轨道的精度和代价
+
+将独立变分积分版本（提交 625f5f109bb883aafaa68634b9c865bd55c7e9a8，单独用 solve_ivp 求变分量）与配点版对照。每组先核对力、分离比例、滑移标记和闭合误差逐项完全相等，再计算所有局部块的最大元素差。计时仅含一次 open_tangent 调用，包含原力积分和切线，排除有限元装配、求平衡与后处理。两组 H8 取上节所有分离节点，强刚性取 $k=2,\ell=300$ 的一条合成轨道。
+
+| 工况 | 独立积分中位数 s | 配点中位数 s | 中位数比 | 切线最大差 |
+|---|---:|---:|---:|---:|
+| H8，0.080 N，16 点 | 23.061 | 5.121 | 4.50 | $8.83\times10^{-13}$ 以内 |
+| H8，0.105 N，4 点 | 5.860 | 1.311 | 4.47 | $5.14\times10^{-13}$ 以内 |
+| 强刚性，1 点 | 2.229 | 0.730 | 3.05 | $1.01\times10^{-13}$ 以内 |
+
+Windows，Core Ultra 9 290HX Plus，Python 3.11.18、NumPy 2.4.6、SciPy 1.17.1。OMP、MKL、OpenBLAS 线程环境变量均设为 1，低优先级进程，存在其他并发任务。先用 $\ell=0.01$ 的轨道预热两种实现，再交替先后顺序测三轮。速度比是这次测试中两组墙钟时间的中位数之比，不能直接套用到整条频响或其他处理器。
+
+下面的代码在两个版本中均可运行。为便于复算，这里给出同一进程只测当前版本的写法。需要[公开 H8 网格](../papers/README.md)。
+
+~~~python
+from math import tau
+from time import perf_counter
+import numpy as np
+from nhp.forces.jenkins import Law
+from nhp.forces.jenkins_open_tangent import open_tangent
+from nhp.harmonic.jenkins import pairs
+from papers.shroud import sectors, surface
+from tests.test_jenkins_open import manufactured
+
+def measure(q, law):
+    times = []
+    for _ in range(3):
+        start = perf_counter()
+        *outputs, blocks = open_tangent(q, law)
+        times.append(perf_counter() - start)
+    print(len(q), np.median(times), np.max(abs(blocks)))
+    return outputs, blocks
+
+law = Law(1, 1, 0, 1)
+open_tangent(manufactured(1, 2, 0.01)[0][None], law)
+measure(manufactured(1, 2, 300)[0][None], law)
+frames, area, face = sectors(1)
+maps = [frames[h % 2].direct(tau * 2800 * h) for h in range(4)]
+model = surface(face, area, 0)
+for P in (0.08, 0.105):
+    law = Law(0.22, 0.10, P, 0.30, 128)
+    orbit = model.solve(maps, law)
+    q = pairs(orbit.displacement.reshape(4, -1)) * np.array([law.kn, law.kt, law.kt])[:, None]
+    measure(q[orbit.opened > 0], law)
+~~~
+
+## 5. 使用方式与边界
 
 ~~~python
 import numpy as np

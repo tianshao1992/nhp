@@ -101,10 +101,15 @@ class _Arc:
         """z=log((θ−a)/(b−θ)). Evaluate R from its zero at the nearer endpoint."""
         frac = expit(-abs(z))
         offset = self.length * frac
-        anchor = self.ends[int(z >= 0)]
-        delta = anchor * np.expm1(self.order * (offset if z < 0 else -offset))
+        if isinstance(z, np.ndarray):  # Vectorized Gauss nodes for the variation.
+            anchor = self.ends[(z >= 0).astype(int)].T
+            angle = self.order[:, None] * np.where(z < 0, offset, -offset)
+        else:
+            anchor = self.ends[int(z >= 0)]
+            angle = self.order * (offset if z < 0 else -offset)
+        delta = anchor * np.expm1(angle)
         radius = (self.coeff[0] @ delta).real
-        if radius <= 0:
+        if (radius.min() if radius.ndim else radius) <= 0:
             raise ReferenceError("Nonpositive radius on a closed arc")
         rates = (self.rate @ (anchor + delta)).real
         return offset * (1 - frac) / radius, rates

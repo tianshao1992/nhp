@@ -359,5 +359,6 @@ def correct(frames, hz, responses, case, solver, *, limit=5):
             if step == limit:
                 break
             balance = JenkinsBalance(g, shifted, surf.area, law, grid=case.grid)
-            case = Case(surf, law, balance.solve(initial=case.orbit.displacement), case.grid)
+            solve = balance.newton if law.method == "continuous" else balance.solve
+            case = Case(surf, law, solve(initial=case.orbit.displacement), case.grid)
     raise ArithmeticError(f"Full-order correction did not converge: {history}")

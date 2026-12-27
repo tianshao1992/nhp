@@ -5,6 +5,7 @@ from dataclasses import replace
 from importlib import import_module
 from importlib.util import find_spec
 from math import tau
+from types import SimpleNamespace
 from unittest.mock import patch
 
 import numpy as np
@@ -28,6 +29,7 @@ from papers.shroud import (
 )
 
 study = import_module("papers.2006_direct_resonance.distributed")
+continuous = import_module("papers.2006_direct_resonance.continuous")
 
 
 class FieldTests(unittest.TestCase):
@@ -120,11 +122,59 @@ class FieldTests(unittest.TestCase):
         with self.assertRaises(ArithmeticError):
             list(recover(self.frames, self.hz, [wrong]))
 
+    def test_envelope_relocates_both_neighbor_peaks(self):
+        model = continuous.continuous(self.model)
+        self.assertIsNone(model.grid.axis)
+
+        def curve(m, f, seed=None):
+            # A(f,p) = 1 − (f−106−45p)² + p², with p relative to the minimum.
+            p = m.law.preload - 0.321
+            x = f - 106 - 45 * p
+            case = SimpleNamespace(law=m.law)
+            return SimpleNamespace(
+                hz=f,
+                case=case,
+                amplitude=1 - x * x + p * p,
+                slopes={"hz": -2 * x, "preload": 90 * x + 2 * p},
+            )
+
+        seed = curve(self.model, 106.01)
+        with patch.object(continuous, "evaluate", curve):
+            path = continuous.trough(model, seed)
+        np.testing.assert_allclose([p.hz for p in path], [105.55, 106, 106.45], atol=1e-9, rtol=0)
+        np.testing.assert_allclose([p.amplitude for p in path], [1.0001, 1, 1.0001], atol=1e-11)
+        with self.assertRaises(ValueError):
+            continuous.trough(model, seed, step=0)
+        with self.assertRaises(ValueError):
+            continuous.stationary(self.model, seed)
+
+    def test_continuous_stationarity_does_not_certify_a_minimum_in_frequency(self):
+        model = continuous.continuous(self.model)
+
+        def bowl(m, f, seed):
+            return SimpleNamespace(hz=f, amplitude=(f - 106) ** 2, slopes={"hz": 2 * (f - 106)})
+
+        with patch.object(continuous, "evaluate", bowl):
+            with self.assertRaisesRegex(ArithmeticError, "maximum"):
+                continuous.stationary(model, SimpleNamespace(hz=106.2))
+
 
 @unittest.skipUnless(
     MESH.is_file() and find_spec("skfem"), "requires cached H8 mesh and scikit-fem"
 )
 class BladeTests(unittest.TestCase):
+    def test_peak_rebalanced_on_continuous_history(self):
+        frames, model, guess, _ = study.prepare(1, 3, 128)
+        seed = study.peak(model, guess, width=0.85)
+        corrected = continuous.continuous(model)
+        point = continuous.stationary(corrected, seed)
+        self.assertAlmostEqual(point.hz, 2805.436555, delta=3e-5)
+        self.assertAlmostEqual(point.amplitude, 7.12239013, delta=2e-6)
+        self.assertGreater(abs(point.hz - seed.hz), 0.005)
+        check = study.verify(frames, corrected, point)
+        self.assertLess(abs(check["full_dA_dhz"]), 2e-8)
+        self.assertAlmostEqual(check["full_dA_dkn"], 1.3201e-5, delta=1e-7)
+
     def test_locked_peak_and_two_grid_origins(self):
         frames, w, x = sectors(1)
         modes = [a.modes() for a in frames]

@@ -163,6 +163,8 @@ def refine_jenkins(g, free, area, law, *, max_samples, rtol=1e-3, confirmations=
     either grid. Require two consecutive agreements by default. 仅检验切向
     积分自洽，不能证明谐波阶数足够或解支唯一。
     """
+    if law.method == "continuous":
+        raise ValueError("For continuous histories refine both ODE tolerance and panels")
     if not isinstance(max_samples, Integral) or max_samples < law.samples or not 0 < rtol < 1:
         raise ValueError("Need max_samples >= initial samples and 0 < rtol < 1")
     if (

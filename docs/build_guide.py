@@ -51,6 +51,8 @@ CHAPTERS.extend(
         ("jenkins-reference", "连续滑移与投影误差", DOCS / "jenkins_reference.md"),
         ("jenkins-open", "重接触与零摩擦半径", DOCS / "jenkins_open.md"),
         ("jenkins-open-tangent", "分离时的切线与尾项", DOCS / "jenkins_open_tangent.md"),
+        ("jenkins-variation", "连续黏滑的周期变分", DOCS / "jenkins_variation.md"),
+        ("shroud-continuous", "重新求峰与导数变号", DOCS / "shroud_continuous.md"),
         ("fe-plan", "叶盘有限元扩展计划", DOCS / "fem_plan.md"),
         ("map", "架构与扩展", DOCS / "architecture.md"),
         ("papers", "Petrov 系列导读", DOCS / "petrov.md"),

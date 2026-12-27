@@ -7,7 +7,8 @@ from scipy.sparse.linalg import LinearOperator, gmres
 
 from ..forces.jenkins import ClosureError
 from ..forces.jenkins import project as replay
-from ..forces.jenkins_tangent import preload_derivative, project, project_and_tangent
+from ..forces.jenkins_reference import ReferenceError
+from ..forces.jenkins_tangent import TangentError, preload_derivative, project, project_and_tangent
 from .jenkins import Orbit, _anderson, _seed, _stiffness, _system, pairs, phasors
 
 
@@ -68,9 +69,13 @@ class Linearization:
     residual: np.ndarray
     jacobian: LinearOperator
     partials: dict[str, np.ndarray]
-    reaction: np.ndarray
+    orbit: Orbit
     force_jacobian: LinearOperator
     force_partials: dict[str, np.ndarray]
+
+    @property
+    def reaction(self):
+        return self.orbit.reaction
 
     def solve(self, rhs, *, transpose=False, rtol=1e-10):
         """解 J v = rhs 或 Jᵀ v = rhs。No branch switching or regularization."""
@@ -125,32 +130,48 @@ class JenkinsBalance:
         q, it = _anderson(lambda z: -self.residual(z), q, mix)
         return self.orbit(q, it)
 
-    def newton(self, initial=None, *, tol=1e-10, limit=16, fallback=None):
+    def newton(self, initial=None, *, tol=1e-10, limit=16, fallback=None, with_tangent=False):
         """从给定相量或全粘预测校正 / Damped Newton, no automatic reseeding.
 
         Optional fallback (N) applies only to trial corrections. Re-linearize
         the accepted orbit independently before using its sensitivities.
+        With with_tangent=True, require regular histories at every iterate
+        and return (orbit, linearization), reusing the last integration.
         """
         if not 0 < tol < np.inf or type(limit) is not int or limit < 0:
             raise ValueError("Need positive tolerance and a nonnegative limit")
         q = _seed(self.g, self.free, self.area, self.k, initial)
-        r = self.residual(q)
+        if with_tangent and fallback is not None:
+            raise ValueError("An accepted tangent requires an analytic solve")
+        lin = self.linearize(q) if with_tangent else None
+        r = lin.residual if with_tangent else self.residual(q)
         for step in range(limit + 1):
             if np.max(abs(r)) <= tol:
+                if with_tangent:
+                    lin.orbit.iterations = step
+                    return lin.orbit, lin
                 return self.orbit(q, step)
             if step == limit:
                 break
-            change = self.linearize(q, fallback=fallback).solve(r)
+            if not with_tangent:
+                lin = self.linearize(q, fallback=fallback)
+            change = lin.solve(r)
             norm = np.linalg.norm(r)
             for j in range(9):
                 scale = 0.5**j
                 trial = q - scale * change
                 try:
-                    err = self.residual(trial)
-                except ClosureError:
+                    if with_tangent:
+                        candidate = self.linearize(trial)
+                        err = candidate.residual
+                    else:
+                        err = self.residual(trial)
+                except (ClosureError, ReferenceError, TangentError):
                     continue
                 if np.linalg.norm(err) < (1 - 1e-4 * scale) * norm:
                     q, r = trial, err
+                    if with_tangent:
+                        lin = candidate
                     break
             else:
                 raise ArithmeticError("No decreasing Newton step with closed slider histories")
@@ -166,9 +187,11 @@ class JenkinsBalance:
         angle, grad = self.grid.phase(q, self.area)
         aligned = rotate(x, angle)
         if blocks is None:
-            f, *_, blocks = project_and_tangent(aligned, self.law, fallback=fallback)
+            f, opened, slipped, defect, blocks = project_and_tangent(
+                aligned, self.law, fallback=fallback
+            )
         else:
-            f = project(aligned, self.law)[0]
+            f, opened, slipped, defect = project(aligned, self.law)
         p, _, width = self.shape
         if (
             np.shape(blocks) != (p, 3 * width, 3 * width)
@@ -232,4 +255,5 @@ class JenkinsBalance:
         op = LinearOperator((q.size, q.size), matvec=product, rmatvec=adjoint, dtype=float)
         residual = q + transfer(self.g, force) - pairs(self.free)
         derivative = LinearOperator(op.shape, matvec=forward, rmatvec=backward, dtype=float)
-        return Linearization(residual, op, partials, phasors(force), derivative, changes)
+        orbit = Orbit(phasors(q), phasors(force), opened, slipped, defect, 0)
+        return Linearization(residual, op, partials, orbit, derivative, changes)

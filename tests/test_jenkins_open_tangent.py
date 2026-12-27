@@ -15,7 +15,8 @@ from nhp.forces.friction import Friction
 from nhp.forces.jenkins import Law
 from nhp.forces.jenkins_open import reference
 from nhp.forces.jenkins_open_tangent import _Variation, open_tangent
-from nhp.forces.jenkins_reference import ReferenceError
+from nhp.forces.jenkins_quadrature import collocate, refine
+from nhp.forces.jenkins_reference import _NODES, ReferenceError
 from nhp.forces.jenkins_tangent import preload_derivative
 from nhp.harmonic.jenkins import pairs
 from papers.geometry import MESH
@@ -45,6 +46,37 @@ def shear_scale(k, load):
         return np.outer(rate, np.r_[1, 2 * row.ravel()]) / tau
 
     return quad_vec(derivative, 0, np.pi, epsabs=1e-12, epsrel=1e-12)[0]
+
+
+class JenkinsQuadratureTests(unittest.TestCase):
+    def test_nonuniform_steps_and_multiple_forcing_columns(self):
+        t = np.array([0.0, 0.02, 0.3, 0.4, 1.0])
+        half = np.diff(t) / 2
+        z = (t[:-1, None] + half[:, None] * (1 + _NODES)).ravel()
+        # η₁=cos z, η₂=z², d=2+z.
+        d = 2 + z
+        self.assertIs(refine(t, d), t)
+        exact = np.column_stack([np.cos(z), z**2])
+        rhs = np.column_stack([-np.sin(z), 2 * z]) + d[:, None] * exact
+        initial = np.array([1.0, 0.0])
+        values, end = collocate(half, d, rhs, initial)
+        np.testing.assert_array_equal(initial, [1.0, 0.0])
+        np.testing.assert_allclose(values, exact, atol=2e-12, rtol=0)
+        np.testing.assert_allclose(end, [np.cos(1), 1], atol=2e-13, rtol=0)
+
+    def test_underresolved_decay_is_subdivided_before_collocation(self):
+        # A single step can be stable and still fail to resolve η=exp(−37.5z).
+        d = np.full(len(_NODES), 37.5)
+        with self.assertRaisesRegex(ReferenceError, "Refine"):
+            collocate(np.array([0.5]), d, np.zeros((len(d), 1)), np.ones(1))
+        t = refine(np.array([0.0, 1.0]), d)
+        half = np.diff(t) / 2
+        z = (t[:-1, None] + half[:, None] * (1 + _NODES)).ravel()
+        values, end = collocate(half, np.full_like(z, 37.5), np.zeros((len(z), 1)), np.ones(1))
+        np.testing.assert_allclose(values[:, 0], np.exp(-37.5 * z), atol=1e-10, rtol=0)
+        np.testing.assert_allclose(end, np.exp(-37.5), atol=1e-15, rtol=0)
+        with self.assertRaisesRegex(ReferenceError, "Unresolved"):
+            refine(np.array([0.0, 1.0]), d * np.inf)
 
 
 class JenkinsOpenTangentTests(unittest.TestCase):

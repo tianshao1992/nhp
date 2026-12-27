@@ -7,11 +7,11 @@ merely sets the independent variable for the ODE on the nominal orbit.
 from math import cos, sin
 
 import numpy as np
-from scipy.integrate import solve_ivp
 from scipy.special import expit
 
 from .analytic.fourier import basis, interval_matrix, weights
 from .jenkins_open import _point, _validated
+from .jenkins_quadrature import collocate, refine
 from .jenkins_reference import _NODES, _WEIGHTS, ReferenceError
 
 
@@ -78,48 +78,40 @@ class _Variation:
     def evolution(self, frame, solution, initial):
         """dη/dz + (Jλ/R) η = J u⊥·δE′ − (dφ/dz)δR, J=dθ/dz."""
         arc = self.arc
-        w = self.w
-
-        def coefficients(z):
-            theta = arc.a + arc.length * expit(z)
-            jac = arc.length * expit(z) * expit(-z)
+        t = solution.t
+        for attempt in range(2):
+            half = np.diff(t) / 2
+            z = (t[:-1, None] + half[:, None] * (1 + _NODES)).ravel()
             ratio, (dr, x, y) = arc.transformed(z)
-            ux, uy = _unit(frame, solution.sol(z)[0])
+            angle = solution.sol(z)[0]
+            ux, uy = frame @ np.array([np.cos(angle), np.sin(angle)])
             damping = ratio * (ux * x + uy * y - dr)
-            angular = ratio * (ux * y - uy * x)
-            return theta, jac, damping, angular, ux, uy
+            if attempt:
+                break
+            # Reuse the accepted angle steps. Only resolve strong local damping more finely.
+            t = refine(t, damping)
+            if t is solution.t:
+                break
 
-        def rhs(z, eta):
-            theta, jac, damping, angular, ux, uy = coefficients(z)
-            # Evaluate B and B′ together in [1,cos,sin,...] order.
-            wave = np.exp(theta * arc.order)
-            derivative = wave * arc.order
-            out = -damping * eta
-            out[0] -= self.mu * angular
-            out[1:w:2] -= self.mu * angular * wave.real
-            out[2:w:2] -= self.mu * angular * wave.imag
-            slope = np.empty(w)
-            slope[0], slope[1::2], slope[2::2] = 0.0, derivative.real, derivative.imag
-            out[w : 2 * w] -= jac * uy * slope
-            out[2 * w :] += jac * ux * slope
-            return out
-
-        solver = {"method": "DOP853"}
-        if arc.stiff:
-            solver = {"method": "Radau", "jac": lambda z, y: -coefficients(z)[2] * np.eye(len(y))}
-        result = solve_ivp(
-            rhs,
-            (solution.t[0], solution.t[-1]),
-            initial,
-            **solver,
-            rtol=arc.rtol,
-            atol=0.05 * arc.rtol,
-            max_step=arc.step,
-            dense_output=True,
+        theta = arc.a + arc.length * expit(z)
+        jac = arc.length * expit(z) * expit(-z)
+        angular = ratio * (ux * y - uy * x)
+        grid = basis(theta, arc.h + 1)[:, arc.keep]
+        rate = basis(theta, arc.h + 1, 1)[:, arc.keep]
+        rhs = np.hstack(
+            [
+                -self.mu * angular[:, None] * grid,
+                (-jac * uy)[:, None] * rate,
+                (jac * ux)[:, None] * rate,
+            ]
         )
-        if not result.success or not np.isfinite(result.y).all():
-            raise ReferenceError("Unresolved sliding variation")
-        return result
+        eta, terminal = collocate(half, damping, rhs, initial)
+        # At fixed θ: δT = u δR + u⊥ η. Integrate on the same Gauss nodes.
+        dt = np.array([-uy, ux])[..., None] * eta
+        dt[:, :, : self.w] += np.array([ux, uy])[..., None] * self.mu * grid[None]
+        quadrature = (half[:, None] * _WEIGHTS).ravel() * jac
+        tangent = (self.weights[:, None] * grid.T * quadrature) @ dt
+        return tangent, terminal
 
     def edge(self, z, frame, solution, motion):
         """Moving cut. The change of cut width cancels against the adjacent tail."""
@@ -140,7 +132,7 @@ class _Variation:
             raise ReferenceError("Unresolved loading at separation")
         decay = loading / (-dr)
         velocity = arc.transformed(arc.bound)[1][1:]
-        moving = eta.y[:, -1] + (transverse @ velocity) * self.db
+        moving = eta + (transverse @ velocity) * self.db
         # ∫₀^ε H(s) ds ≈ ε H(ε)/(1+κ), κ=λ(b)/|R′(b)|.
         grid = basis(arc.b, arc.h + 1)[arc.keep]
         tail = arc.eps * moving / (1 + decay)
@@ -149,17 +141,7 @@ class _Variation:
     def slide(self, start, stop, frame, solution, dc):
         arc = self.arc
         eta0 = self.initial(start, frame, solution, dc)
-        eta = self.evolution(frame, solution, eta0)
-        half = np.diff(eta.t)[:, None] / 2
-        z = (eta.t[:-1, None] + half * (1 + _NODES)).ravel()
-        grid = basis(arc.a + arc.length * expit(z), arc.h + 1)[:, arc.keep]
-        angle = solution.sol(z)[0]
-        ux, uy = frame @ np.array([np.cos(angle), np.sin(angle)])
-        # At fixed θ: δT = u δR + u⊥ η.
-        dt = np.array([-uy, ux])[..., None] * eta.sol(z).T
-        dt[:, :, : self.w] += np.array([ux, uy])[..., None] * self.mu * grid[None]
-        quadrature = (half * _WEIGHTS).ravel() * arc.length * expit(z) * expit(-z)
-        tangent = (self.weights[:, None] * grid.T * quadrature) @ dt
+        tangent, eta = self.evolution(frame, solution, eta0)
         if start == arc.a:
             tangent -= self.edge(-arc.bound, frame, solution, self.da)
         if stop == arc.b:
@@ -178,7 +160,7 @@ class _Variation:
         if derivative >= -self.tol:
             raise ReferenceError("Nontransverse slip release")
         dr, de = self.rows(stop)
-        dc = np.outer(u, dr) + np.outer(transverse, eta.y[:, -1]) - de
+        dc = np.outer(u, dr) + np.outer(transverse, eta) - de
         return tangent, r * u - [x, y], dc
 
     def integrate(self):
