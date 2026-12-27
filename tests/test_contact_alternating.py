@@ -7,6 +7,7 @@ from types import SimpleNamespace
 import numpy as np
 
 from nhp.fem import ContactHarmonics
+from research.sparse_solvers.contact_adaptive import compare, wide_orders
 from research.sparse_solvers.contact_alternating import flip, pair
 from research.sparse_solvers.contact_branch import CASES
 from research.sparse_solvers.contact_harmonics import chain
@@ -15,6 +16,35 @@ from research.sparse_solvers.contact_survey import intersections, scan
 
 
 class AlternatingTests(unittest.TestCase):
+    def test_wide_grid_and_worst_of_two_time_checks(self):
+        orders = wide_orders(1631)
+        self.assertEqual(orders[0], 1631)
+        self.assertEqual(orders[3], 3263)
+        step = SimpleNamespace(modes=("open", "positive"), starts=(0, 0.5))
+        d = np.zeros((4, 2), complex)
+        d[1, 0] = 1e-5
+        out = SimpleNamespace(displacement=d)
+        ref = SimpleNamespace(
+            displacement=-d,
+            radius=0.95,
+            flow_radius=0.95,
+            fd_radius=0.95,
+            events=(("open", np.pi), ("positive", np.pi + 0.5)),
+        )
+        other = SimpleNamespace(**vars(ref))
+        refs = [ref, other]
+        self.assertEqual(compare(step, out, refs)["stability"], "stable")
+        other.fd_radius = 1.01
+        self.assertEqual(compare(step, out, refs)["stability"], "unresolved")
+        other.displacement = -d
+        other.displacement[2, 1] = 2e-7
+        self.assertFalse(compare(step, out, refs)["verified"])
+        with self.assertRaisesRegex(ArithmeticError, "incomplete"):
+            compare(step, out, [ref])
+        other.displacement[2, 1] = np.nan
+        with self.assertRaisesRegex(ArithmeticError, "Nonfinite"):
+            compare(step, out, refs)
+
     def test_scaled_jacobian_including_squared_amplitude(self):
         n = SIZE + 3
         rng = np.random.default_rng(714)
