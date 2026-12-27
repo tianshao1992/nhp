@@ -139,6 +139,25 @@ class ContactOrderTests(unittest.TestCase):
         self.assertLess(last.coefficients, 1e-4)
         self.assertEqual(last.modes.count("open"), 3)
         self.assertIn("sequence", last.reason)
+
+    def test_balance_rejection_stops_before_a_probe_or_a_new_seed(self):
+        steps = []
+        solver = Sequence(response(1), response(3), response(5))
+        result = AdaptiveContact((1, 3, 5, 7), probe=2).solve(
+            solver,
+            1,
+            [[0]],
+            law(0),
+            HBConfig(),
+            verify=lambda out, cycle: len(out.displacement) < 6,
+            on_step=steps.append,
+        )
+        self.assertFalse(result.converged)
+        self.assertEqual([s.order for s in steps], [1, 3, 5])
+        self.assertEqual(steps[-1].reason, "verification")
+        self.assertEqual(steps[-1].matches, 0)
+        self.assertIsNone(steps[-1].probe)
+        np.testing.assert_array_equal(result.solution.displacement, response(5))
         self.assertFalse(result.converged)
 
     def test_forced_phase_is_not_arbitrary_and_a_mismatch_resets_confirmations(self):

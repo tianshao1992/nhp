@@ -90,7 +90,7 @@ def step_row(step):
     )
 
 
-def solve_path(solver, model, case, k, seed, policy, **label):
+def solve_path(solver, model, case, k, seed, policy, *, check_each=True, **label):
     """Only frequency-domain quantities participate in the stopping decision."""
     fe, _, loads = model
     cfg = HBConfig(case.order, 4 * (policy.orders[-1] + policy.probe), "analytic")
@@ -109,6 +109,14 @@ def solve_path(solver, model, case, k, seed, policy, **label):
         seconds=None,
         error="",
     )
+
+    def verify(solution, cycle):
+        power = _work(fe, loads, case.omega, np.array([1, -1j]), solution, cycle)
+        row.update(
+            field=solution.field_residual, work=max(power["work_defect"], power["harmonic_defect"])
+        )
+        return row["field"] <= 1e-8 and row["work"] <= 1e-8
+
     try:
         result = policy.solve(
             solver,
@@ -118,16 +126,14 @@ def solve_path(solver, model, case, k, seed, policy, **label):
             cfg,
             initial=seed.displacement,
             on_step=steps.append,
+            verify=verify if check_each else None,
             reuse_state=True,
             polish=True,
             port_atol=2e-10,
         )
         out = result.solution
-        power = _work(fe, loads, case.omega, np.array([1, -1j]), out, steps[-1].cycle)
-        row.update(
-            field=out.field_residual, work=max(power["work_defect"], power["harmonic_defect"])
-        )
-        if not (row["field"] <= 1e-8 and row["work"] <= 1e-8):
+        valid = steps[-1].reason != "verification" if check_each else verify(out, steps[-1].cycle)
+        if not valid:
             row["error"] = "Field or work check failed"
         elif not result.converged:
             row["error"] = "Order budget exhausted"

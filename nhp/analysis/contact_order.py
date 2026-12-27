@@ -223,6 +223,7 @@ class AdaptiveContact:
         initial=None,
         expected_modes=None,
         on_step=None,
+        verify=None,
         **options,
     ):
         """Use ContactHarmonics.solve and reuse its response cache.
@@ -234,6 +235,8 @@ class AdaptiveContact:
         the first order. config sets the backend and a common sample count.
         expected_modes is an optional cyclic sequence from an independent orbit.
         on_step receives each immutable ContactStep, even if a later order fails.
+        verify(solution, cycle) may check physical balances at each order. False
+        stops the path before a probe or another solve, retaining the rejected step.
         """
         if not isinstance(law, Friction) or law.integration != "event" or law.a0 is not None:
             raise ValueError("Require a coupled event friction law")
@@ -286,7 +289,11 @@ class AdaptiveContact:
                 and next(_rotations(expected_modes, step.modes), None) is None
             ):
                 step = replace(step, reason="unexpected sequence", matches=0)
-            if self.probe and step.matches >= self.confirmations:
+            # 未通过独立平衡检查的解不再用作高阶初值。
+            valid = verify is None or verify(out, cycle)
+            if not valid:
+                step = replace(step, reason="verification", matches=0)
+            elif self.probe and step.matches >= self.confirmations:
                 try:
                     probe = self._probe(solver, omega, b, law, config, step, d, events, options)
                 except (np.linalg.LinAlgError, ArithmeticError) as exc:
@@ -297,7 +304,7 @@ class AdaptiveContact:
             history.append(step)
             if on_step is not None:
                 on_step(step)
-            if step.matches >= self.confirmations:
+            if not valid or step.matches >= self.confirmations:
                 break
             old, prior = d, events
         return ContactRefinement(out, tuple(history), step.matches >= self.confirmations)

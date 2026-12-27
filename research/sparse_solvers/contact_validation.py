@@ -142,6 +142,7 @@ def validate(
     probe=47,
     ceiling=511,
     difference=False,
+    check_each=True,
 ):
     """Validate every candidate from the final search order, including budget exhaustion."""
     if case.order != 95 or ceiling < 223 or (ceiling - 159) % 32:
@@ -164,7 +165,9 @@ def validate(
             counts.append(dict(k=k, order=level.order, maximum=tip.k, count=count, error=error))
         write_csv(folder / "counts.csv", counts)
         for index, seed in enumerate(seeds):
-            row, steps, out = solve_path(solver, model, fine, k, seed, policy, index=index)
+            row, steps, out = solve_path(
+                solver, model, fine, k, seed, policy, index=index, check_each=check_each
+            )
             paths.append(row)
             history.extend(dict(k=k, index=index, **step_row(s)) for s in steps)
             write_csv(folder / "steps.csv", history)
@@ -223,6 +226,9 @@ def main():
     parser.add_argument("--probe", type=int, default=47)
     parser.add_argument("--ceiling", type=int, default=511)
     parser.add_argument("--difference", action="store_true")
+    parser.add_argument(
+        "--end-only", action="store_true", help="Defer field and work checks to the final order"
+    )
     args = parser.parse_args()
     case = replace(CASES[31], order=95, omega=args.omega, preload=args.preload, step=args.step)
     with record("validation", vars(args)) as folder:
@@ -235,6 +241,7 @@ def main():
             probe=args.probe,
             ceiling=args.ceiling,
             difference=args.difference,
+            check_each=not args.end_only,
         )
 
 
