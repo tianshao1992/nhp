@@ -66,6 +66,34 @@ class SweepTests(unittest.TestCase):
                         self.assertGreater(curve.iterations[1, 0], 0)
                     np.testing.assert_allclose(curve.force, 2 * curve.displacement**3, atol=1e-10)
 
+    def test_frequency_scaling_does_not_hide_a_remote_secant_root(self):
+        p = oscillator()
+
+        def middle(w):
+            d, g = 40 - w**2, 0.4 * w
+            y = sorted(np.roots([2.25, 3 * d, d**2 + g**2, -100]))[1]
+            return np.array([0, 0, -g * y / 10, (d + 1.5 * y) * y / 10, 0, 0])
+
+        # All three roots have a small residual. A large frequency weight
+        # used to accept the high root even when starting on the middle one.
+        for a, b in ((7.1, 7.4), (7.525, 7.085)):
+            for weight in (0.001, 1, 1000):
+                with self.subTest(start=a, weight=weight):
+                    scan = FrequencySweep(a, b, probe=b, secant=True, weight_w=weight)
+                    points = list(scan.steps(p, initial=middle(a)))
+                    self.assertEqual(len(points), 2)
+                    w, x, info = points[-1]
+                    self.assertEqual(w.item(), b)
+                    self.assertLessEqual(info.attempts, 10)
+                    np.testing.assert_allclose(x.numpy().ravel(), middle(b), atol=1e-8, rtol=0)
+                    self.assertLess(p.equilibrium(x, w, False)[0].abs().max().item(), 2e-8)
+
+        # Even a sweep ending at the probe must validate its weights.
+        for weights in (dict(weight_w=-1), dict(weight_w=np.inf), dict(weight=0)):
+            scan = FrequencySweep(7.1, 7.4, probe=7.4, secant=True, **weights)
+            with self.assertRaisesRegex(ValueError, "weights"):
+                list(scan.steps(p, initial=middle(7.1)))
+
     def test_failed_secant_probe_restores_the_start_and_never_publishes_substeps(self):
         p = oscillator()
         a = 7.525

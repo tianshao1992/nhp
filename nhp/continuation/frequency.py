@@ -55,6 +55,12 @@ class FrequencySweep:
         origin = w, x
         trial = target
         frequency_weight = problem.scalar(self.weight_w)
+        if (
+            not is_finite(weight)
+            or bool((weight <= 0).any())
+            or not 0 < frequency_weight.item() < float("inf")
+        ):
+            raise ValueError("continuation weights must be positive and finite")
         slope = None
         for attempt in range(1, self.max_step + 1):
             if slope is None:
@@ -75,7 +81,15 @@ class FrequencySweep:
                     reason = error.info.message
                 else:
                     # A converged but remote root can reverse the initial secant.
-                    radius = torch.hypot(torch.norm(weight * delta), frequency_weight * dw)
+                    # Scaling the frequency axis must not make arbitrarily
+                    # distant states acceptable. Bound its contribution by
+                    # the current state norm times the relative frequency step.
+                    size = torch.norm(weight * x)
+                    # At zero displacement there is no relative state scale.
+                    drift = torch.where(size > 0, size / w, frequency_weight)
+                    radius = torch.hypot(
+                        torch.norm(weight * delta), torch.minimum(frequency_weight, drift) * dw
+                    )
                     correction = torch.norm(weight * (q - predicted))
                     if is_finite(radius) and correction <= radius:
                         if torch.equal(trial, target):
@@ -85,7 +99,9 @@ class FrequencySweep:
                             return (w, x), q, info
                         # Only the last local secant sets the first arclength step.
                         w, x, slope = trial, q, None
-                        trial = target if (target - w).abs() <= 2 * dw.abs() else w + 2 * dw
+                        # Avoid a final sliver shorter than half the accepted
+                        # step. The target still has to pass the same checks.
+                        trial = target if (target - w).abs() <= 2.5 * dw.abs() else w + 2 * dw
                         reason = "attempt limit before the requested frequency"
                         continue
                     reason = "correction exceeded the predicted step"
@@ -112,6 +128,8 @@ class FrequencySweep:
         默认只用探测点估计步长。With secant=True both seeds belong to the curve
         and the previous accepted point orients each step. Allow max_step attempts
         to reach the probe by local tangent prediction and fixed-frequency correction.
+        The frequency weight cannot relax the correction check beyond
+        the current nonzero state norm times the relative frequency step.
         Internal subdivisions are not emitted. endpoints=True retains
         the starting point and solves at the exact stopping frequency after a crossing.
         Both seeds and the endpoint inherit max_err unless overridden in newton_options.
