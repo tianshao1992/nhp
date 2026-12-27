@@ -34,6 +34,21 @@ python -m docs.build_pages
 
 </details>
 
+## 2026-12-28 · 稀疏复用、扫频终点和分阶段切线求解
+
+**影响** [稀疏求解与非线性校正](docs/reuse_and_checks.md)涵盖分层复用、分组复移位、全场与切线残差的尺度保护、解析间隙投影复用和终点重试。FrequencySweep 的种子与终点继承 max_err，显式 newton_options 优先。[Warp 叶冠](docs/warp_distributed.md)可选设备整周返回与投影、单窗判别、分块柔度乘法和分方向选择求解器。默认继续使用原 Warp 路径。
+
+**复核** 9a6b481 的 844 项整库标识在三端均通过，其中一端先跑 CPU，再单独补测 12 项设备测试。双机五组 H8 叶冠和三组构造解以 90ad0df 验证。后续对齐基准预处理与回代顺序，17 项相关测试及四轮配对通过。复算用 `python -m research.sparse_solvers.reuse_benchmark --repeat 4` 与 `python -m research.cuda_fem.warp_distributed --device cuda:0 --repeat 3 --compare`。六项教程与日志测试通过。计时仅适用于实测配置，区分首次校准、暖态和构造解。
+
+- [7d0ca33](https://github.com/tianshao1992/nhp/commit/7d0ca33776005426b7bfa8f269054dbf97dfd13a) Document sparse reuse, sweep recovery and measured Warp dispatch with runnable examples
+- [312b780](https://github.com/tianshao1992/nhp/commit/312b78073f6282860de433847dc6d894dbcc2216) Match preprocessing and report paired sparse timings without interleaved replay
+- [9a6b481](https://github.com/tianshao1992/nhp/commit/9a6b481695e686247fb00753bb4e901e22926f0a) Pair sparse factor reuse and shifted sweeps with independent field checks
+- [f238170](https://github.com/tianshao1992/nhp/commit/f238170479def4179bbd8771ddaad895bb67d7ed) Respect sweep tolerances and retry failed endpoint corrections from the bracketing chord
+- [9248ca0](https://github.com/tianshao1992/nhp/commit/9248ca0a130c82eab1b1a46390f0fc383672f680) Reuse identical analytic gap events and reconstruct sampled histories on demand
+- [d8dbdd4](https://github.com/tianshao1992/nhp/commit/d8dbdd4f2f6fe867c4790f1379c0bbe2dd39b250) Reuse one factor for uniform or uncoupled layers and batch verified shifted Krylov solves
+- [90ad0df](https://github.com/tianshao1992/nhp/commit/90ad0df5ac2119eabb919c486b44e9d05c39a7c0) Close sliding histories on device and benchmark verified CPU and Warp tangent dispatch
+- [4d5a62b](https://github.com/tianshao1992/nhp/commit/4d5a62bb4e47e0418f19993484255455eb49bfa1) Preserve relative harmonic force checks across load scales
+
 ## 2026-12-28 · Warp 双切向圆盘投影、Newton 与伴随
 
 **影响** [Warp 双切向叶冠](docs/warp_distributed.md)沿用分布接触的法向事件、周期闭合与锁相判据。显式选择 WarpJenkinsBalance.newton 后，设备执行双切向返回、导数推进与矩阵自由 GMRES，支持转置求解。默认 CPU 路径保留，solve 仍为 Anderson。
