@@ -97,6 +97,7 @@ for p in (points[0], points[-1]):
 25. **有限元回代可以少算几列吗？** [端口方向校正](shroud_port_folds.md)用三个同频解共享的载荷方向检查折点与峰值。[静力 Krylov 投影](shroud_projected_winding.md)检查降阶后是否还数得清增长根。
 26. **接头自身很快忘掉初值，整机就稳定吗？** [单周期记忆与结构反馈](jenkins_memory.md)给出一个七维反例。对于正压滑移，[周期传递与切线复用](jenkins_transfer.md)提供另一种计算同一周期响应的方法。
 27. **差分和伴随都算出零，结果就可信吗？** [同频三根与两个折点的时间加密](shroud_branch_resolution.md)展示离散摩擦律如何漏掉整片叶冠的滑移，以及为何功的误差很小也会严重影响灵敏度。
+28. **忽略入滑时间的变化会怎样？** [事件修正与射击法](jenkins_cycle.md)在同一叶冠周期运动上对比 Floquet 乘子，并用扰动重积分和 Newmark 法独立检查。
 
 [移动端点与二阶导数](methods/07_event_derivatives.ipynb) · [七组标准对照](derivatives.md) · [高刚度残差检查](gap_1d_solver.md)
 

@@ -63,6 +63,7 @@ CHAPTERS.extend(
         ("jenkins-half-angle", "用半角向量复核连续滑移力", DOCS / "jenkins_half_angle.md"),
         ("jenkins-transfer", "周期传递和连续切线", DOCS / "jenkins_transfer.md"),
         ("jenkins-memory", "接头记忆和结构失稳", DOCS / "jenkins_memory.md"),
+        ("jenkins-cycle", "入滑时刻与叶盘周期乘子", DOCS / "jenkins_cycle.md"),
         ("jenkins-open-tangent", "分离时的切线与尾项", DOCS / "jenkins_open_tangent.md"),
         ("jenkins-variation", "连续黏滑的周期变分", DOCS / "jenkins_variation.md"),
         ("shroud-continuous", "重新求峰与导数变号", DOCS / "shroud_continuous.md"),
