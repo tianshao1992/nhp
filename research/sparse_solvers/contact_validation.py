@@ -98,6 +98,7 @@ def _recheck(case, decisions, policy, difference):
                 radius=ref.radius,
                 fd_radius=ref.fd_radius,
                 fd_step=ref.fd_step,
+                fd_scheme=ref.fd_scheme,
                 fd_change=ref.fd_change,
                 fd_coarse=ref.fd_coarse,
                 fd_fine=ref.fd_fine,

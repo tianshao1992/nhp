@@ -134,7 +134,23 @@ class _Cycle:
                 sign = -1 if mode in SIGNS else 1
                 if sign * (self.guards[i] @ dr) <= 1e-8:
                     raise ArithmeticError("Grazing or reversed crossing")
+                if mode != "open":
+                    self.check_exit(i, end)
         return end, dx, dl, dr
+
+    def check_exit(self, i, end):
+        """The other guard must stay inactive at a contact-mode switch.
+
+        释放与分离同时发生时，即便所选事件横穿，也不能沿单一模式求导。
+        """
+        mode = self.modes[i]
+        if self.modes[i + 1] == "open":
+            speed = self.normal @ self.matrices[mode] @ end
+            margin = SIGNS[mode] * (self.rate @ end) - self.mu * speed
+        else:
+            margin = self.normal @ end
+        if not margin > 1e-8:
+            raise ArithmeticError("Competing separation and friction switch")
 
     def match(self, u):
         """First block = E − x₀. G contains the interior matches and event equations."""
@@ -246,6 +262,9 @@ class _Cycle:
 
     def advance(self, u, dx):
         """Fix x₀ + δx and solve only G. Never reimpose periodicity on perturbations."""
+        size = np.max(abs(dx))
+        if not 0 < size < np.inf:
+            raise ValueError("Use a finite nonzero initial perturbation")
         initial = u[:SIZE] + dx
 
         def events(v):
@@ -256,7 +275,7 @@ class _Cycle:
         trial = np.r_[initial, result.x]
         r, _ = self.match(trial)
         # The internal defect is divided by the initial perturbation in a difference.
-        if not np.max(abs(r[SIZE:])) < min(1e-11, 5e-5 * np.max(abs(dx))):
+        if not np.max(abs(r[SIZE:])) < min(1e-11, 5e-5 * size):
             raise ArithmeticError("Event correction failed at perturbed initial state")
         edges = np.r_[self.start, trial[self.n :], self.start + tau]
         if np.min(np.diff(edges)) <= 0:
@@ -276,29 +295,47 @@ def _radius(phi):
     return float(max(abs(np.linalg.eigvals(phi))))
 
 
-def _difference_pair(cycle, u, *, levels=12):
+def _difference_pair(cycle, u, *, levels=13):
     """Choose h from adjacent return maps alone, before looking at the analytic tangent.
 
     近掠碰时相同的初值扰动会引发更大的事件平移。要求相邻两档中心差分
     既保留事件次序，又在矩阵和谱半径上独立趋稳。步长预算耗尽就拒绝。
     """
-    coarse = None
+
+    def stable(a, b):
+        change = np.linalg.norm(b - a) / np.linalg.norm(b)
+        if change < 3e-5 and abs(_radius(b) - _radius(a)) < 3e-5:
+            return change
+        return None
+
+    previous = coarse = None
     reason = "no stable adjacent pair"
     for j in range(levels):
         h = 2e-7 / 2**j
         try:
             fine = cycle.difference(u, h)
         except ArithmeticError as exc:
-            coarse, reason = None, str(exc)
+            previous = coarse = None
+            reason = str(exc)
             continue
         if not np.isfinite(fine).all() or not np.linalg.norm(fine) > 0:
             raise ArithmeticError("Invalid perturbed return map")
         if coarse is not None:
-            change = np.linalg.norm(fine - coarse) / np.linalg.norm(fine)
-            if change < 3e-5 and abs(_radius(fine) - _radius(coarse)) < 3e-5:
-                return coarse, fine, h, change
+            change = stable(coarse, fine)
+            if change is not None:
+                return coarse, fine, h, change, "central"
             reason = "no stable adjacent pair"
-        coarse = fine
+            if j == levels - 1 and previous is not None:
+                # Use only three consecutive successful perturbations. A smooth h²
+                # error should shrink by about 4 without reversing direction.
+                earlier, later = coarse - previous, fine - coarse
+                ratio = np.linalg.norm(later) / np.linalg.norm(earlier)
+                if 0.125 <= ratio <= 0.5 and np.vdot(earlier, later) > 0:
+                    a, b = coarse + earlier / 3, fine + later / 3
+                    change = stable(a, b)
+                    if change is not None:
+                        return a, b, h, change, "richardson"
+        previous, coarse = coarse, fine
     raise ArithmeticError(f"Unresolved return-map difference: {reason}")
 
 
@@ -333,6 +370,7 @@ def _audit(case, cycle, seed, *, samples, difference=False, correct=False):
         fd_fine=None,
         fd_radius=None,
         fd_step=None,
+        fd_scheme=None,
         fd_change=None,
         flow_error=None,
         flow_radius=None,
@@ -372,7 +410,9 @@ def _audit(case, cycle, seed, *, samples, difference=False, correct=False):
         if not (row["flow_error"] < 1e-6 and abs(row["flow_radius"] - rho) < 1e-6):
             raise ArithmeticError("Segment flow differs from the eliminated shooting tangent")
         if difference:
-            coarse, fine, row["fd_step"], row["fd_change"] = _difference_pair(cycle, u)
+            coarse, fine, row["fd_step"], row["fd_change"], row["fd_scheme"] = _difference_pair(
+                cycle, u
+            )
             row["fd_coarse"] = np.linalg.norm(coarse - phi) / np.linalg.norm(phi)
             row["fd_fine"] = np.linalg.norm(fine - phi) / np.linalg.norm(phi)
             row["fd_radius"] = _radius(fine)

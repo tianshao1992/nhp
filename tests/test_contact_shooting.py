@@ -3,6 +3,7 @@
 import unittest
 from math import tau
 from types import SimpleNamespace
+from unittest.mock import patch
 
 import numpy as np
 from scipy.integrate import solve_ivp
@@ -24,6 +25,35 @@ from research.sparse_solvers.contact_shooting import SIZE, _Cycle, _difference_p
 
 
 class ShootingTests(unittest.TestCase):
+    def test_simultaneous_release_and_separation_has_no_regular_tangent(self):
+        law = self.case.law(10)
+        separating = _Cycle(law, OMEGA, 0, ["open", "positive", "open"])
+        releasing = _Cycle(law, OMEGA, 0, ["open", "positive", "elastic", "negative", "open"])
+        # N*=0, N*′<0, kₜ vₜ=μ kₙ vₙ. Either single guard would miss the tie.
+        vt, vn = chain(4)[1].toarray().T
+        d = -law.n0 / law.ky * vn / (vn @ vn)
+        v = -vn / (vn @ vn) - law.mu * law.ky / law.kx * vt / (vt @ vt)
+        z = separating.lift(1, np.r_[d, v], 0.5)
+        self.assertLess(separating.normal @ separating.matrices["positive"] @ z, 0)
+        for cycle in (separating, releasing):
+            self.assertAlmostEqual(cycle.guards[1] @ z, 0)
+            with self.assertRaisesRegex(ArithmeticError, "Competing"):
+                cycle.check_exit(1, z)
+        z[8:16] += vt
+        separating.check_exit(1, z)
+        with self.assertRaisesRegex(ValueError, "nonzero"):
+            separating.advance(None, np.zeros(SIZE))
+
+    def test_nonfinite_end_cannot_pass_a_finite_event_time_check(self):
+        def corrupt(*args, **kwargs):
+            end, modes, edges = integrate(*args, **kwargs)
+            end[-1] = np.nan
+            return end, modes, edges
+
+        with patch("research.sparse_solvers.contact_replay.integrate", side_effect=corrupt):
+            with self.assertRaisesRegex(ArithmeticError, "closure"):
+                replay(self.case, 560, self.roots[0])
+
     def test_first_step_after_separation_can_include_recontact(self):
         # N(t)=t(t−ε). A zero at t=0 can hide the actual incoming event.
         def first_entry(remove):
@@ -50,13 +80,30 @@ class ShootingTests(unittest.TestCase):
                 raise ArithmeticError("different event order")
             return np.diag([0.9, 0.4 + 6e9 * h**2])
 
-        a, b, h, change = _difference_pair(SimpleNamespace(difference=estimate), None)
+        a, b, h, change, scheme = _difference_pair(SimpleNamespace(difference=estimate), None)
+        self.assertEqual(scheme, "central")
         self.assertEqual(h, 2.5e-8)
         self.assertLess(change, 3e-5)
         self.assertGreater(a[1, 1], b[1, 1])
         bad = SimpleNamespace(difference=lambda u, h: np.eye(2) / h)
         with self.assertRaisesRegex(ArithmeticError, "stable adjacent"):
             _difference_pair(bad, None)
+
+    def test_extrapolation_needs_three_adjacent_maps_with_quadratic_decay(self):
+        def evaluate(values):
+            it = iter(values)
+            return _difference_pair(
+                SimpleNamespace(difference=lambda u, h: next(it) * np.eye(2)), None, levels=3
+            )
+
+        a, b, _, change, scheme = evaluate((1.016, 1.004, 1.001))
+        self.assertEqual(scheme, "richardson")
+        self.assertLess(change, 1e-14)
+        for m in (a, b):
+            np.testing.assert_allclose(m, np.eye(2), atol=1e-14)
+        for bad in ((1.016, 1.004, 1.007), (1.016, 1.004, 1.0039), (1.016, 1.004, 1.002)):
+            with self.assertRaisesRegex(ArithmeticError, "stable adjacent"):
+                evaluate(bad)
 
     def test_one_step_can_hide_both_normal_crossings(self):
         # N = ε² − (t−1/2)². Endpoints are negative for every test.
@@ -194,10 +241,13 @@ class ShootingTests(unittest.TestCase):
             direction = np.cos(np.arange(SIZE))
             direction /= np.linalg.norm(direction)
             step = 1e-7
-            plus, minus = [
-                integrate(u[:SIZE] + sign * step * direction, cycle.start, 562.6)[0]
-                for sign in (1, -1)
-            ]
+            perturbed = []
+            for sign in (1, -1):
+                end, signs, cuts = integrate(u[:SIZE] + sign * step * direction, cycle.start, 562.6)
+                self.assertEqual(signs, cycle.modes)
+                self.assertEqual(len(cuts), len(signs) - 1)
+                perturbed.append(end)
+            plus, minus = perturbed
             np.testing.assert_allclose(
                 (plus - minus) / (2 * step), phi @ direction, rtol=3e-5, atol=2e-6
             )

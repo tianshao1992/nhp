@@ -143,11 +143,18 @@ def integrate(
             else:
                 mode = "positive" if speed > 0 else "negative"
         elif mode == "elastic":
+            if not normal(state) > 1e-8:
+                raise ArithmeticError("Slip and separation unresolved in independent replay")
             mode = "positive" if shear(state) > 0 else "negative"
         elif len(sol.t_events[1]):
+            if not normal(state) > 1e-8:
+                raise ArithmeticError("Release and separation unresolved in independent replay")
             offset = shear(state) - law.kx * (vt @ state[:8])
             mode = "elastic"
         else:
+            # A terminal event can mask a second root at the same time.
+            if not release(left, state) / case.omega > 1e-8:
+                raise ArithmeticError("Release and separation unresolved in independent replay")
             mode = "open"
     raise ArithmeticError("Unexpected number of events")
 
@@ -168,6 +175,7 @@ class Reference:
     fd_fine: float | None
     flow_error: float
     flow_radius: float
+    fd_scheme: str | None
 
 
 def _fit(cycle, seed):
@@ -249,7 +257,7 @@ def _verify(case, cycle, state, difference, step_scale):
         raise ArithmeticError("Independent event replay changed the topology or missed samples")
     error = np.max(abs(state[cycle.n :] - edges))
     closure = np.max(abs(end - state[:SIZE]))
-    if not max(error, closure) <= 1e-8:
+    if not (error <= 1e-8 and closure <= 1e-8):
         raise ArithmeticError("Independent event replay failed timing or closure")
     # Remove the artificial phase shift caused by cutting the period in an open gap.
     d = np.fft.rfft(ports, axis=0)[:n] * (2 / count)
@@ -271,6 +279,7 @@ def _verify(case, cycle, state, difference, step_scale):
         check["fd_fine"],
         check["flow_error"],
         check["flow_radius"],
+        check["fd_scheme"],
     )
 
 
