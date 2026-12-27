@@ -1,7 +1,8 @@
 """正压双切向粘滑的时域射击 / Hybrid modal shooting with two-component friction memory.
 
-State (x, x', c) uses a phase derivative and force-valued offsets. The section
-must lie strictly inside stick at every contact. No lift-off or grazing.
+State (x, x', c) uses a phase derivative and force-valued offsets. Shooting
+requires a strictly sticking section. A nonlinear replay may start on a
+known sliding arc. No lift-off or grazing.
 """
 
 from dataclasses import dataclass
@@ -216,8 +217,43 @@ class Cycle(Variation):
                 raise SwitchError("Unresolved release")
         return pressure.min(), gap
 
-    def run(self, initial, *, tangent=True, rtol=1e-10, steps=64, samples=0):
-        """One period. steps limits ODE step size, samples records a uniform trace on [0,2π)."""
+    def _section(self, state, sliding, rtol):
+        """Check the section without projecting an invalid starting history."""
+        normal, shear = self.trial(state)
+        radius = self.law.mu * normal
+        length = np.linalg.norm(shear, axis=1)
+        if np.any((radius - length)[~sliding] <= 1e-9):
+            raise SwitchError("Sticking points must lie strictly inside the disk")
+        if sliding.any():
+            if (radius[sliding] <= 0).any() or (length[sliding] == 0).any():
+                raise SwitchError("Loss of contact on the sliding section")
+            if np.max(abs((length - radius)[sliding])) > 100 * rtol * max(1.0, self.law.preload):
+                raise SwitchError("Sliding traction must lie on the friction circle")
+            v = state[self.n : 2 * self.n]
+            u = shear[sliding] / length[sliding, None]
+            lam = (u * (self.elastic[sliding] @ v)).sum(axis=1) - self.limit[sliding] @ v
+            if np.min(lam) <= 1e-9:
+                raise SwitchError("Require outward loading on the sliding section")
+        return normal.min()
+
+    def run(
+        self,
+        initial,
+        *,
+        tangent=True,
+        rtol=1e-10,
+        steps=64,
+        samples=0,
+        initial_sliding=None,
+        trace_at=None,
+    ):
+        """One period. steps limits ODE step size, samples records a uniform trace on [0,2π).
+
+        Instead of uniform samples, trace_at accepts ordered phases in [0,2π).
+        This changes only dense-output evaluation, not the adaptive steps.
+        For tangent=False, initial_sliding may specify a boolean mask of active
+        contacts. Both ends must have this same mask, away from switches.
+        """
         if (
             not 1e-13 <= rtol <= 1e-5
             or type(steps) is not int
@@ -233,17 +269,35 @@ class Cycle(Variation):
         ):
             raise ValueError("Expected a real state (x, x', c)")
         state = np.array(initial, dtype=float)
-        normal, shear = self.trial(state)
-        if np.min(self.law.mu * normal - np.linalg.norm(shear, axis=1)) <= 1e-9:
-            raise SwitchError("Start all contacts strictly inside stick")
+        mask = np.zeros(self.m, bool) if initial_sliding is None else np.asarray(initial_sliding)
+        if mask.dtype != np.bool_ or mask.shape != (self.m,):
+            raise ValueError("Expected one boolean per contact point")
+        if tangent and mask.any():
+            raise ValueError("A sliding cut supports only nonlinear replay")
+        minimum = self._section(state, mask, rtol)
         y = np.r_[state, np.eye(self.size).ravel()] if tangent else state.copy()
+        if trace_at is None:
+            grid = tau * np.arange(samples) / samples if samples else None
+        else:
+            grid = np.asarray(trace_at)
+            if grid.dtype.kind not in "iuf":
+                raise ValueError("Expected real phases in trace_at")
+            # Compare to the float64 switch times at the same precision.
+            grid = grid.astype(float, copy=False)
+            if (
+                samples
+                or grid.ndim != 1
+                or not grid.size
+                or not np.all((grid >= 0) & (grid < tau))
+                or not np.all(grid[1:] > grid[:-1])
+            ):
+                raise ValueError("Use samples or strictly increasing trace_at phases in [0,2π)")
+            samples = len(grid)
         trace = np.empty((samples, self.size)) if samples else None
-        grid = tau * np.arange(samples) / samples if samples else None
-        sliding = np.zeros(self.m, bool)
-        guards = [self._guard(j, False) for j in range(self.m)]
+        sliding = mask.copy()
+        guards = [self._guard(j, active) for j, active in enumerate(sliding)]
         events = []
         start = drift = 0.0
-        minimum = normal.min()
         for _ in range(32 * self.m + 1):
             solution = solve_ivp(
                 self._rhs(np.flatnonzero(sliding), tangent),
@@ -279,8 +333,9 @@ class Cycle(Variation):
             start = end
         else:
             raise SwitchError("Too many slip events")
-        if sliding.any() or gap[:, -1].max() >= -1e-9:
-            raise SwitchError("Final state outside the sticking section")
+        if not np.array_equal(sliding, mask):
+            raise SwitchError("Contact states changed at the period cut")
+        self._section(y, sliding, rtol)
         flow = y[self.size :].reshape(self.size, self.size) if tangent else None
         return Passage(state, y[: self.size], flow, tuple(events), minimum, drift, trace)
 
