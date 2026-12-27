@@ -34,6 +34,15 @@ python -m docs.build_pages
 
 </details>
 
+## 2026-12-27 · Petrov 逐篇有限元类比、网格加密与多解核验
+
+**影响** [论文索引](papers/README.md)中 30 篇 Petrov 文献均有独立八叶盘类比，保留原模型输入与复算范围。新增旋转晶体、静力开离、行波失谐、合成标距信号、对称破缺、扫频和多种接头模型。`nhp.fem.refine_h8` 按拓扑细分 C3D8，`papers.disk.problem` 增加 `split` 和 `solver`。可选单线程 PARDISO，默认 SciPy。新[网格实验](docs/disk_refinement.md)按谐波分解动态刚度，回代核查峰值、预压灵敏度及三个共存解。
+
+**复核** 本机执行 `python -m papers.fem`、五档 `python -m papers.2010_reduced_frf.refinement --max-split 5 --solver pardiso`、`python -m papers.2018_instability_boundary.mesh_folds --split 1 3 5 --solver pardiso` 及两档 SciPy 对照。最大扇区 128,160 个自由度，整盘等效 1,025,280 个。折叠线为 H7 降阶结果，未计算全盘稳定谱。教学 Notebook 从头运行并显示 36 幅图，`python -m unittest discover -s tests -v` 本机 726 项通过，Ruff、文献阅读页、离线 HTML 和合集已核验。原文页及计算输出仅留本机。
+
+- [452b213](https://github.com/tianshao1992/nhp/commit/452b213695ae0e7e33c6be8fb4f115cef4b59853) Complete FE analogues for the 30 Petrov studies and document mesh and harmonic checks
+- [6dc6c04](https://github.com/tianshao1992/nhp/commit/6dc6c04e51e2f347f9a7ca1cace0b263dd9f4eb1) Refine conforming H8 shrouds and verify nonlinear peaks and coexisting branches by full FE recovery
+
 ## 2026-12-27 · 接触跳阶、两周期独立核验与幅值校正加速
 
 **影响** `AdaptiveContact` 新增可选的 `max_skips`、`odd_rtol`、`odd_atol` 和 `predict_order`。校正失败可有限次跳阶，重启后重新确认。两周期弱信号检查要求外力无奇次项。`correct_amplitude` 可接收 `AmplitudeTangent`，复用两次线性求解，固定参数切线奇异时仍需完整增广解法。`contact_adaptive` 先保存频域选择，再以独立两段射击核验，`--retry-seed` 可在首阶预测失败时尝试非零幅值夹区。默认的单周期路径和稠密幅值校正接口保持兼容。
