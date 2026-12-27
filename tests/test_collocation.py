@@ -11,6 +11,21 @@ from nhp.models.blade import BladeFriction
 
 
 class CollocationTests(unittest.TestCase):
+    def test_warm_start_at_new_frequency_uses_fixed_balance(self):
+        model = Model(M=1, C=0.4, K=40)
+        p = TimeCollocation(model, HarmonicLoad(0, sine=1), harmonics=2)
+        solver = NewtonSolver(p, max_err=1e-12)
+        seed = solver.solve_w_X(6.21)
+        before = seed.clone()
+        w = 6.32
+        result = solver.solve_w_X(w, X0=seed)
+        q = p.to_fourier(result)
+        expected = 1 / abs(40 - w**2 + 0.4j * w)
+        self.assertAlmostEqual(q[:, 2:4].norm().item(), expected, places=12)
+        self.assertTrue(torch.equal(seed, before))
+        self.assertTrue(solver.last_info.converged)
+        self.assertLess(solver.last_info.residual_norm, 1e-12)
+
     def test_two_dof_linear_response_and_phase_derivatives(self):
         model = Model(M=[[2, 0], [0, 1]], C=[[0.1, 0.03], [-0.03, 0.2]], K=[[7, -1], [-1, 3]])
         load = HarmonicLoad((0, 1), dc=(1, 2), cosine=(0.4, 0), sine=(0, -0.3))

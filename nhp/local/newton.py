@@ -237,10 +237,14 @@ class NewtonSolver(_Solver):
             self._linear_seed(matrix, forcing) if X0 is None else self.balance.coefficients(X0)
         )
 
+        # TimeCollocation implements fixed-frequency balance only. Parameter
+        # overrides belong exclusively to the harmonic peak bootstrap.
+        options = dict(matrix=matrix, forcing=forcing)
+        if parameter is not None:
+            options["parameter"] = parameter
+
         def equations(q, jacobian):
-            return self.balance.equilibrium(
-                q, w, jacobian, matrix=matrix, forcing=forcing, parameter=parameter
-            )
+            return self.balance.equilibrium(q, w, jacobian, **options)
 
         scale = (
             torch.full_like(initial, self._force_scale(forcing))
