@@ -23,6 +23,44 @@ def oscillators():
 
 
 class GyroTests(unittest.TestCase):
+    def test_small_load_at_resonance_requires_an_independent_detector_check(self):
+        # At resonance the second oscillator sees only stiffness damping.
+        # A tiny second force lets GMRES stop with almost no detector response.
+        w = 2 * np.pi * 1800
+        aux = dict(
+            M=sparse.diags([0.125, 1.0]) / w**2,
+            B=sparse.csr_matrix([[1.0], [1e-9]]),
+            C=sparse.csr_matrix([[0.0, 1.0]]),
+            cname=["weak"],
+        )
+        model = dict(A=sparse.eye(2, format="csr"), aux=aux)
+        reference, loose = sweep(model, hz=[1800])
+        expected = 0.055e-6 * 1e-9 / (w * 1e-6)
+        self.assertAlmostEqual(reference["amplitude"] / expected, 1.0, places=12)
+        self.assertEqual(loose["info"], 0)
+        self.assertTrue(loose["balance_passed"])
+        self.assertLess(loose["forward"], loose["response_rtol"])
+        self.assertGreater(loose["output_error"], 0.99)
+        self.assertFalse(loose["response_passed"])
+        self.assertFalse(loose["passed"])
+        _, tight = sweep(model, hz=[1800], rtol=1e-12, response_rtol=1e-10)
+        self.assertTrue(tight["passed"])
+        self.assertEqual(tight["response_rtol"], 1e-10)
+        self.assertAlmostEqual(tight["amplitude"] / expected, 1.0, places=10)
+
+    def test_unsuccessful_solver_status_can_never_pass(self):
+        def stopped(d, b, *_):
+            return np.linalg.solve(d.toarray(), b), 3, 3
+
+        with patch("research.sparse_solvers.gyro._gmres", stopped):
+            _, row = sweep(oscillators(), hz=[2384])
+        self.assertTrue(row["balance_passed"] and row["response_passed"])
+        self.assertEqual(row["info"], 3)
+        self.assertFalse(row["passed"])
+        for invalid in (0, -1, 1, np.nan, np.inf):
+            with self.assertRaisesRegex(ValueError, "response_rtol"):
+                list(sweep(oscillators(), response_rtol=invalid))
+
     def test_force_damping_phase_and_channel_order(self):
         direct, iterative = sweep(oscillators(), hz=[2384])
         for row in (direct, iterative):

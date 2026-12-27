@@ -21,6 +21,7 @@ from research.sparse_solvers.solvers import backend
 HZ = (1800, 2300, 2384, 2398.8, 2600)
 FORCE_N = 0.055e-6
 BETA_S = 1e-6
+RESPONSE_RTOL = 1e-7
 METHODS = ("SuperLU", "PARDISO-8", "cuDSS")
 SEQUENCE = ("Fresh-8", "Reuse-8", "Shifted-8")
 
@@ -74,14 +75,27 @@ def _outputs(aux, x, ref):
     return fields
 
 
-def sweep(problem, methods=("SuperLU",), hz=HZ, *, trial=0, rtol=1e-8, maxiter=60):
+def sweep(
+    problem,
+    methods=("SuperLU",),
+    hz=HZ,
+    *,
+    trial=0,
+    rtol=1e-8,
+    maxiter=60,
+    response_rtol=RESPONSE_RTOL,
+):
     """Sum total_ms by method and trial. 分解 K 计入首点，退出上下文计入末点。
 
     Direct solves factor each D. Shifted-8 factors only the first normalized D.
     Exclude assembly, loading and external verification. Include host/device transfers.
+    Require a successful solver status, physical balance and agreement with the
+    direct reference in both full-field and detector-vector relative 2-norm.
     """
     if not len(hz) or not methods or maxiter < 1 or not 0 < rtol < 1:
         raise ValueError("Choose frequencies, methods, positive steps and 0 < rtol < 1")
+    if not 0 < response_rtol < 1:
+        raise ValueError("Choose 0 < response_rtol < 1 for field and detector checks")
     if not set(methods) <= set(METHODS + SEQUENCE) or not np.all(np.isfinite(hz)) or min(hz) <= 0:
         raise ValueError("Expected a supported backend and positive finite frequencies")
     aux = problem["aux"]
@@ -140,22 +154,30 @@ def sweep(problem, methods=("SuperLU",), hz=HZ, *, trial=0, rtol=1e-8, maxiter=6
             residual = norm(d @ x - b) / norm(b)
             if method == "Complex-SuperLU" and not residual <= 1e-7:
                 raise ArithmeticError(f"Check gyro reference residual at {f} Hz")
+            outputs = _outputs(aux, x, refs[f])
+            balance_passed = bool(residual <= rtol)
+            response_passed = bool(
+                outputs["forward"] <= response_rtol and outputs["output_error"] <= response_rtol
+            )
             rows.append(
                 dict(
                     method=method,
                     trial=trial,
                     hz=f,
                     rtol=rtol,
+                    response_rtol=response_rtol,
                     maxiter=maxiter,
                     steps=steps,
                     basis_size=basis.dimension if basis is not None else None,
                     info=info,
                     residual=residual,
-                    passed=bool(residual <= rtol and (basis is None or info == 0)),
+                    balance_passed=balance_passed,
+                    response_passed=response_passed,
+                    passed=bool(info == 0 and balance_passed and response_passed),
                     setup_ms=(ready - start) * 1e3,
                     solve_ms=(done - ready) * 1e3,
                     total_ms=total * 1e3,
-                    **_outputs(aux, x, refs[f]),
+                    **outputs,
                 )
             )
         return rows
@@ -190,6 +212,12 @@ def main():
     parser.add_argument("--repeat", type=int, default=3)
     parser.add_argument("--maxiter", type=int, default=60)
     parser.add_argument("--rtol", type=float, default=1e-8)
+    parser.add_argument(
+        "--response-rtol",
+        type=float,
+        default=RESPONSE_RTOL,
+        help="Field and detector-vector tolerance",
+    )
     args = parser.parse_args()
     if args.repeat < 1:
         parser.error("Request at least one repeat after warmup")
@@ -200,14 +228,25 @@ def main():
         benchmark(suite("gyro"), output, **vars(args))
 
 
-def benchmark(problem, output, methods, hz=HZ, repeat=3, rtol=1e-8, maxiter=60):
+def benchmark(
+    problem, output, methods, hz=HZ, repeat=3, rtol=1e-8, maxiter=60, response_rtol=RESPONSE_RTOL
+):
     rows = []
     for trial in range(repeat + 1):
-        for row in sweep(problem, methods, hz, trial=trial, maxiter=maxiter, rtol=rtol):
+        for row in sweep(
+            problem,
+            methods,
+            hz,
+            trial=trial,
+            maxiter=maxiter,
+            rtol=rtol,
+            response_rtol=response_rtol,
+        ):
             rows.append(row)
             print(
                 f"{trial} {row['method']:<17} {row['hz']:7.1f} Hz {row['total_ms']:9.2f} ms "
-                f"{row['steps']:3} it  r={row['residual']:.2e}  Δy={row['output_error']:.2e}  "
+                f"{row['steps']:3} it  info={row['info']}  r={row['residual']:.2e}  "
+                f"Δx={row['forward']:.2e}  Δy={row['output_error']:.2e}  "
                 f"{'OK' if row['passed'] else 'MISS'}",
                 flush=True,
             )
