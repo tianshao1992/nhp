@@ -8,7 +8,7 @@ import torch
 from scipy.special import roots_legendre
 
 from nhp import HarmonicBalance, Model
-from nhp.forces.analytic.fourier import basis, interval_matrix, weights
+from nhp.forces.analytic.fourier import IntervalAction, basis, interval_matrix, weights
 from nhp.harmonic import HarmonicBalance as HB
 from nhp.harmonic.fourier import analyze, phase_history, synthesize
 from nhp.harmonic.model import Model as PhysicalModel
@@ -27,6 +27,16 @@ class FourierTests(unittest.TestCase):
     def test_public_imports(self):
         self.assertIs(HB, HarmonicBalance)
         self.assertIs(Model, PhysicalModel)
+
+    def test_interval_convolution_keeps_the_top_frequency_and_ignores_dummy_sine(self):
+        rng = np.random.default_rng(73)
+        for n, a, b in [(1, 0, tau), (2, 0.2, 0.3), (65, 6.2, 7.3), (256, 3, 3 + 1e-8)]:
+            apply = IntervalAction(n, a, b)
+            matrix = interval_matrix(n, a, b)
+            for vector in (rng.normal(size=2 * n), np.eye(1, 2 * n, 2 * n - 1).ravel()):
+                vector[1] = 1e8
+                np.testing.assert_allclose(apply @ vector, matrix @ vector, atol=2e-13 * (b - a))
+                self.assertEqual((apply @ vector)[1], 0)
 
     def test_phases_and_derivatives(self):
         pairs = torch.tensor(

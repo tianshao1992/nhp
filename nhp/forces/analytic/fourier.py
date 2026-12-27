@@ -5,6 +5,7 @@ from functools import lru_cache
 from math import cos, pi, sin, tau
 
 import numpy as np
+from scipy.fft import fft, ifft, next_fast_len
 from scipy.special import roots_legendre
 
 
@@ -64,6 +65,33 @@ def interval_matrix(nh, left, right):
     matrix *= weights(nh)[:, None]
     matrix[:, 1] = 0.0
     return matrix
+
+
+class IntervalAction:
+    """Apply W[a,b] to a vector using the exact interval spectrum.
+
+    P_j = Σ c_k m_{j−k},  |j|,|k|≤H,  m_l = ∫ₐᵇ exp(−ilθ)dθ/(2π).
+    只取中间的系数。至少 4H+1 点时，两端回卷不污染保留频带。
+    No time sampling or smoothing of the contact boundary is involved.
+    """
+
+    def __init__(self, nh, left, right):
+        self.order = h = nh - 1
+        indices = np.arange(-2 * h, 2 * h + 1)
+        fraction = (right - left) / tau
+        moments = fraction * np.sinc(fraction * indices) * np.exp(-0.5j * (left + right) * indices)
+        self.kernel = fft(moments, next_fast_len(4 * h + 1))
+
+    def __matmul__(self, vector):
+        h = self.order
+        a, b = np.asarray(vector).reshape(h + 1, 2).T
+        positive = 0.5 * (a[1:] - 1j * b[1:])
+        spectrum = np.r_[positive[::-1].conj(), a[0], positive]
+        product = ifft(fft(spectrum, len(self.kernel)) * self.kernel)
+        # c is indexed from −H, m from −2H, so DC is at index 3H.
+        retained = 2 * product[3 * h : 4 * h + 1]
+        retained[0] = retained[0].real / 2
+        return np.column_stack((retained.real, -retained.imag)).ravel()
 
 
 def _center_value(pairs, middle, stiffness, preload, gap):

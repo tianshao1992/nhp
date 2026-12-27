@@ -8,7 +8,7 @@ import numpy as np
 from scipy.optimize import brentq
 
 from ..events import closed_windows, find_crossings
-from .fourier import basis, interval_matrix, normal_moment, weights
+from .fourier import IntervalAction, basis, interval_matrix, normal_moment, weights
 
 
 @dataclass(frozen=True)
@@ -265,7 +265,7 @@ def _scalar(value):
 
 
 class _FrictionProjection:
-    def __init__(self, force, pairs):
+    def __init__(self, force, pairs, matrix_free):
         prescribed = force.a0 is not None
         self.shape = pairs.shape
         self.nh = max(len(pairs), 2) if prescribed else len(pairs)
@@ -278,7 +278,9 @@ class _FrictionProjection:
         kt, kn, preload, mu = self.parameter_values[:4]
         if not np.isfinite(self.parameter_values).all() or kt < 0 or mu < 0:
             raise ValueError("friction parameters must be finite, with nonnegative kx and mu")
-        size = pairs.size + len(self.parameters)
+        # Zero derivative columns for a matrix-free projection. All event logic is shared.
+        size = 0 if matrix_free else pairs.size + len(self.parameters)
+        self._moment = IntervalAction if matrix_free else interval_matrix
         self.zero = np.zeros(size)
         self.dc = np.zeros(2 * self.nh)
         self.dc[0] = 1.0
@@ -288,14 +290,17 @@ class _FrictionProjection:
         self._tangential = np.zeros((2 * self.nh, size))
         self._vertical = np.zeros_like(self._tangential)
         width = pairs.shape[-1]
-        rows = np.arange(2, 2 * len(pairs))
-        self._tangential[rows, width * rows] = 1.0
-        if not prescribed:
-            rows = np.r_[0, rows]
-            self._vertical[rows, width * rows + 1] = 1.0
-        inputs = np.r_[pairs.ravel(), self.parameter_values]
-        tangential = self._tangential @ inputs
-        vertical = self._vertical @ inputs
+        if matrix_free:
+            tangential, vertical = _motions(pairs)
+        else:
+            rows = np.arange(2, 2 * len(pairs))
+            self._tangential[rows, width * rows] = 1.0
+            if not prescribed:
+                rows = np.r_[0, rows]
+                self._vertical[rows, width * rows + 1] = 1.0
+            inputs = np.r_[pairs.ravel(), self.parameter_values]
+            tangential = self._tangential @ inputs
+            vertical = self._vertical @ inputs
         normal = preload * self.dc + kn * vertical
         normal_jac = np.outer(self.dc, preload_y) + kn * self._vertical + np.outer(vertical, kn_y)
         if prescribed:
@@ -334,7 +339,7 @@ class _FrictionProjection:
         )
         self._blocks = tuple(
             tuple(
-                (panel, interval_matrix(self.nh, panel.left.value, panel.right.value))
+                (panel, self._moment(self.nh, panel.left.value, panel.right.value))
                 for panel in group
             )
             for group in (shear, reaction)[:width]
@@ -350,7 +355,7 @@ class _FrictionProjection:
         """
         blocks = self._blocks[coordinate]
         if not blocks:
-            yield 0.0, tau, "open", np.zeros_like(self.dc), interval_matrix(self.nh, 0, tau)
+            yield 0.0, tau, "open", np.zeros_like(self.dc), self._moment(self.nh, 0, tau)
             return
         for i, (panel, moment) in enumerate(blocks):
             left, right = panel.left.value, panel.right.value
@@ -367,7 +372,7 @@ class _FrictionProjection:
                     stop,
                     "open",
                     np.zeros_like(self.dc),
-                    interval_matrix(self.nh, right, stop),
+                    self._moment(self.nh, right, stop),
                 )
 
     def matches(self, force, pairs):
@@ -460,6 +465,9 @@ class _FrictionProjection:
         for coordinate, blocks in enumerate(self._blocks):
             for panel, moment in blocks:
                 law = self.laws[panel.law]
+                if not self.zero.size:
+                    force[:, coordinate] += self._panel_force(panel, moment)
+                    continue
                 grad, change = derivatives.offset(panel.offset)
                 if direction is None:
                     # 相邻分段的力连续，一阶积分端点项抵消。
@@ -480,10 +488,47 @@ class _FrictionProjection:
         if direction is None and width == 2 and self.parameter_values[2] > 0.0:
             force[0, 1] -= self.parameter_values[2]
             jacobian[0, 1, :] -= self._parameter_jac[2]
-        return force.reshape(self.shape), jacobian.reshape(self.shape[0] * 2 * width, -1)
+        return force.reshape(self.shape), jacobian.reshape(self.pairs.size, self.zero.size)
+
+    def product(self, direction):
+        """Apply the coupled force tangent to a displacement direction, holding parameters fixed.
+
+        仅构造一个方向的系数变化。重用事件时刻、粘着偏置导数和区间投影。
+        """
+        v = np.asarray(direction, dtype=float)
+        if self.shape[-1] != 2 or v.shape != self.shape or not np.isfinite(v).all():
+            raise ValueError("Expected a finite coupled displacement direction (H+1, 2, 2)")
+        kt, kn, _, mu = self.parameter_values
+        dx, dy = _motions(v)
+        normal, elastic = kn * dy, kt * dx
+        limit = (mu if kt else 0.0) * normal
+        columns = dict(
+            normal=normal,
+            elastic=elastic,
+            positive=limit,
+            negative=-limit,
+            lower=-elastic - limit,
+            upper=-elastic + limit,
+        )
+        # A single column uses the same chain rule as the full tangent.
+        trial = copy(self)
+        trial.zero = np.zeros(1)
+        trial.laws = {
+            name: _Series(law.coefficients, columns[name][:, None])
+            for name, law in self.laws.items()
+        }
+        derivatives = _FrictionDerivatives(trial)
+        result = np.zeros((2 * self.nh, 2))
+        for axis, blocks in enumerate(self._blocks):
+            for panel, moment in blocks:
+                grad, _ = derivatives.offset(panel.offset)
+                result[:, axis] += moment @ (columns[panel.law] + grad[0] * self.dc)
+        return result.reshape(self.shape)
 
     def directional(self, direction):
         """Return the derivative of the force Jacobian along a coefficient/parameter direction."""
+        if not self.zero.size:
+            raise ValueError("Second derivatives require a full tangent")
         direction = np.asarray(direction, dtype=float)
         if direction.shape != self.zero.shape or not np.isfinite(direction).all():
             raise ValueError(
@@ -498,8 +543,15 @@ class _FrictionProjection:
         return self._project(direction)[1]
 
 
-def prepare(force, pairs, samples):
-    """Evaluate one continuous Jenkins contact and its analytic derivatives."""
+def _motions(pairs):
+    """Only relative tangential motion matters. Keep the normal mean."""
+    x, y = pairs.reshape(-1, 2).T.copy()
+    x[:2], y[1] = 0.0, 0.0
+    return x, y
+
+
+def prepare(force, pairs, samples, *, matrix_free=False):
+    """Project one Jenkins contact. matrix_free supplies product(v) instead of tangent columns."""
     if force.integration != "event":
         raise ValueError("analytic friction requires continuous event integration")
     pairs = np.asarray(pairs, dtype=float)
@@ -508,7 +560,9 @@ def prepare(force, pairs, samples):
         raise ValueError("friction coefficients must have shape (Nh, 2, active DOFs)")
     if not np.isfinite(pairs).all():
         raise ValueError("friction coefficients must be finite")
-    return _FrictionProjection(force, pairs)
+    if matrix_free and width != 2:
+        raise ValueError("Matrix-free projection requires coupled normal and tangential motion")
+    return _FrictionProjection(force, pairs, matrix_free)
 
 
 def state_durations(projection):
@@ -519,6 +573,8 @@ def state_durations(projection):
     projection. Its defining equation is the extremum of the slip bound.
     粘着跨越零相位时合并首尾两段，避免把相位零点误认为滑块复位。
     """
+    if not projection.zero.size:
+        raise ValueError("Duration derivatives require a full tangent")
     if len(projection._blocks) != 2:
         raise ValueError("requires coupled normal and tangential motion")
     shear, normal = projection._blocks

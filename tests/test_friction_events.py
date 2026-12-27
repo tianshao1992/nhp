@@ -35,6 +35,34 @@ def projection(harmonics, segments):
 
 
 class FrictionEventsTests(unittest.TestCase):
+    def test_matrix_free_force_and_tangent_on_open_stick_and_slip_intervals(self):
+        rng = np.random.default_rng(95)
+        for h, preload in [(3, -4), (5, 2.0), (11, -0.12), (69, 0.2)]:
+            force = Friction((0, 1), 2.0, 1.8, preload, 0.42, integration="event")
+            q = rng.normal(size=(h + 1, 2, 2)) / np.arange(1, h + 2)[:, None, None] ** 2
+            q[0] = 0
+            q[1, 0] = [0.67, 0.93]
+            q[1, 1, 0] = -0.88
+            full = prepare(force, q, None)
+            action = prepare(force, q, None, matrix_free=True)
+            np.testing.assert_allclose(action.force, full.force, rtol=0, atol=5e-14)
+            self.assertEqual(action.jacobian.size, 0)
+            v = rng.normal(size=q.shape)
+            expected = full.jacobian[:, : q.size] @ v.ravel()
+            np.testing.assert_allclose(action.product(v).ravel(), expected, rtol=1e-11, atol=1e-12)
+            if h == 11:
+                step = 1e-7
+                plus, minus = [
+                    prepare(force, q + s * step * v, None, matrix_free=True).force for s in [1, -1]
+                ]
+                np.testing.assert_allclose(
+                    (plus - minus) / (2 * step), action.product(v), atol=2e-8, rtol=2e-7
+                )
+        with self.assertRaisesRegex(ValueError, "coupled"):
+            action.product(np.ones(5))
+        with self.assertRaisesRegex(ValueError, "full tangent"):
+            action.directional(v)
+
     def test_variable_load_slip_releases_at_bound_extrema(self):
         displacement = pairs([[0.0, 0.0], [0.0, 2.0], [0.0, 0.0]])
         normal = pairs([[1.0, 0.0], [0.5, 0.0], [0.0, 0.0]])
