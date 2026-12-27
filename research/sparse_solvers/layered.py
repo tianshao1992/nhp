@@ -1,6 +1,7 @@
 """派生钢轨模型 / Coupled sections from the published FEniCS Rail matrices."""
 
 import argparse
+from math import frexp, fsum, inf
 from time import perf_counter
 
 import numpy as np
@@ -22,6 +23,30 @@ def coupled(a, d, count):
     return local + axial
 
 
+def _coupling(a, mass, strength):
+    """Distribute a positive multiple of the total section loss over lumped masses."""
+    if not 0 < strength < inf or mass.shape != (a.shape[0],):
+        raise ValueError("Expected positive finite strength and one mass per node")
+    if not np.all((mass > 0) & np.isfinite(mass)):
+        raise ValueError("Expected positive finite lumped masses")
+    # Diffusion nearly cancels in 1ᵀA1. Summing already rounded row sums can
+    # erase the boundary loss and spuriously switch the solve to isolated layers.
+    loss, total = fsum(memoryview(a.data)), fsum(memoryview(mass))
+    if not (0 < loss < inf and 0 < total < inf):
+        raise ValueError("Expected positive finite section loss and total mass")
+    # Carry powers of two separately. A very small unit of mass can overflow
+    # loss / total even though every final diagonal entry is representable.
+    ms, es = frexp(strength)
+    ml, el = frexp(loss)
+    mt, et = frexp(total)
+    mm, em = np.frexp(mass)
+    with np.errstate(over="ignore", under="ignore"):
+        d = np.ldexp((ms * (ml / mt)) * mm, em + es + el - et)
+    if not np.all((d > 0) & np.isfinite(d)):
+        raise ArithmeticError("Unrepresentable layer coupling")
+    return d
+
+
 def inputs(n, layers, strength):
     """One nonuniform forcing with seven distinct source patterns, repeated cyclically."""
     a, loads, sensors, mass = rail(n, lumped_mass=True)
@@ -29,8 +54,7 @@ def inputs(n, layers, strength):
     a.eliminate_zeros()
     a.sort_indices()
     # Dimensionless coupling parameter. Not a measured rail length or time scale.
-    gamma = strength * (a.sum() / mass.sum())
-    d = gamma * mass
+    d = _coupling(a, mass, strength)
     b = np.ascontiguousarray(loads.T[np.arange(layers) % loads.shape[1]])
     return a, d, b, sensors
 

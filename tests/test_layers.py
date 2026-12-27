@@ -12,7 +12,46 @@ from scipy import sparse
 from scipy.sparse.linalg import splu
 
 from nhp.fem import solve_layers
-from research.sparse_solvers.layered import compare, coupled
+from research.sparse_solvers.layered import compare, coupled, inputs
+
+
+class RailCouplingTests(unittest.TestCase):
+    @staticmethod
+    def section(t, mass, strength=1.0):
+        a = sparse.csr_matrix([[1.0, t, -1], [t, 1.0, -1], [-1, -1, 2.0]])
+        raw = a, np.arange(21.0).reshape(3, 7), sparse.eye(3), np.asarray(mass, dtype=float)
+        with patch("research.sparse_solvers.layered.rail", return_value=raw):
+            return inputs(3, 8, strength)
+
+    def test_cancellation_does_not_disable_positive_coupling(self):
+        # Leading minors 1, 1-t² and 2t(1-t) are positive. The exact sum 2t
+        # can be lost if each row is rounded before adding the rows.
+        t = 2.0**-54
+        _, d, b, _ = self.section(t, [1, 1, 2], strength=2.0)
+        assert_array_equal(d, [t, t, 2 * t])
+        assert_array_equal(b[0], b[7])
+        assert_array_equal(b[1], [1.0, 8.0, 15.0])
+
+    def test_invalid_or_unrepresentable_section_coupling_is_rejected(self):
+        for t in (0.0, -(2.0**-54), np.nan, np.inf):
+            with self.subTest(t=t), self.assertRaises(ValueError):
+                self.section(t, [1, 1, 1])
+        for mass in ([1, 1], [1, 1, 0], [-1, 1, 1], [1, np.nan, 1], [1, 1, np.inf]):
+            with self.subTest(mass=mass), self.assertRaises(ValueError):
+                self.section(0.25, mass)
+        for strength in (0.0, -1.0, np.inf, np.nan):
+            with self.subTest(strength=strength), self.assertRaises(ValueError):
+                self.section(0.25, [1, 1, 1], strength)
+        with self.assertRaises(ArithmeticError):
+            self.section(2.0**-54, [1, 1, 1], strength=1e-310)
+        with self.assertRaises(ArithmeticError):
+            self.section(0.9, [1, 1, 20], strength=1.7e308)
+
+    def test_mass_units_cancel_even_if_the_intermediate_ratio_would_overflow(self):
+        for unit in (1.0, 1e-310, 1e300):
+            with self.subTest(unit=unit):
+                _, d, _, _ = self.section(0.25, [unit] * 3)
+                assert_allclose(d, np.full(3, 1 / 6), rtol=2e-16, atol=0)
 
 
 class CoupledTests(unittest.TestCase):
