@@ -174,6 +174,7 @@ class ContactHarmonics:
         reuse_state=False,
         polish=False,
         krylov_order=None,
+        warp_device=None,
         timing_hook=None,
     ):
         """Solve one frequency. b = amplitudes has shape (H+1,m) with real DC.
@@ -192,6 +193,8 @@ class ContactHarmonics:
         krylov_order selects Newton–GMRES for an analytic coupled friction port.
         It sets the LU preconditioner order, 0 for none, and leaves H unchanged.
         Use a nearby initial state. A failed correction never launches dense LM.
+        warp_device selects Warp Newton–GMRES for a coupled sampled analytic slider.
+        Projection of the linear model and independent field verification stay on CPU.
         """
         if not all(0 < v < np.inf for v in (max_err, rtol)):
             raise ValueError("Tolerances must be finite and positive")
@@ -212,6 +215,7 @@ class ContactHarmonics:
                 reuse_state=reuse_state,
                 polish=polish,
                 krylov_order=krylov_order,
+                warp_device=warp_device,
                 timing_hook=timing_hook,
             )
         return self._recover(

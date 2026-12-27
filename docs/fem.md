@@ -2,6 +2,8 @@
 
 [主页](../README.md) · [设计](architecture.md) · [输入文件](../nhp/models/fem/) · [回归测试](../tests/test_fem.py)
 
+Warp 可选求解路径 · [常驻块稀疏静力](warp_static.md) · [无矩阵 T4](warp_t4.md) · [采样摩擦与 Newton–GMRES](warp_contact.md)
+
 [大型系统的三组验证](../research/benchmarks/gpu_validation/README.md)涵盖 `PCG(..., preconditioner="elastic", candidates=B)`、`SchurPCG` 与 `ContactHarmonics`。前两项限实正定问题，第三项对每个谐波的复动刚度做稀疏分解。
 
 ## 节点 AMG 的最细层
