@@ -22,6 +22,14 @@ def _split(x):
     return high, x - high
 
 
+def _product(u, v):
+    """TwoProduct: the two parts sum to the exact product in the normal range."""
+    p = u * v
+    uh, ul = _split(u)
+    vh, vl = _split(v)
+    return p, ul * vl - (((p - uh * vh) - ul * vh) - uh * vl)
+
+
 def _column(a, x, b):
     out = np.empty_like(b)
     ptr = a.indptr
@@ -32,16 +40,57 @@ def _column(a, x, b):
         stop = max(start + 1, int(np.searchsorted(ptr, first + 65536, side="right")) - 1)
         entries = slice(first, ptr[stop])
         u, v = a.data[entries], x[a.indices[entries]]
-        p = u * v
-        uh, ul = _split(u)
-        vh, vl = _split(v)
-        # TwoProduct: exact product = p + low in the normal exponent range.
-        low = ul * vl - (((p - uh * vh) - ul * vh) - uh * vl)
+        p, low = _product(u, v)
         for i in range(start, stop):
             row = slice(ptr[i] - first, ptr[i + 1] - first)
             # Include b before rounding the sum. 先将 Ax 舍入再减 b 会丢掉小残差。
             out[i] = -fsum(chain((-b[i],), p[row], low[row]))
         start = stop
+    return out
+
+
+def _complex_terms(a, x, rows, shift=None):
+    """Real and imaginary product expansions for -Ax or A(σx) on a CSR row batch."""
+    ptr = a.indptr[rows.start : rows.stop + 1]
+    entries = slice(ptr[0], ptr[-1])
+    data = a.data[entries]
+    v = x[a.indices[entries]]
+    if shift is None:
+        re, im = (-v.real,), (-v.imag,)
+    else:
+        # Do not round σx or assemble K - σM before summation.
+        re = (*_product(shift.real, v.real), *_product(-shift.imag, v.imag))
+        im = (*_product(shift.real, v.imag), *_product(shift.imag, v.real))
+    ar = data.real.astype(float, copy=False)
+    real = [_product(ar, part) for part in re]
+    imag = [_product(ar, part) for part in im]
+    if np.iscomplexobj(data):
+        ai = data.imag.astype(float, copy=False)
+        real.extend(_product(-ai, part) for part in im)
+        imag.extend(_product(ai, part) for part in re)
+    return ptr - ptr[0], tuple(chain(*real)), tuple(chain(*imag))
+
+
+def _pencil_residual(k, m, shift, x, b):
+    """Sum b - Kx + M(σx) once per component, including product tails."""
+    out = np.empty_like(b, dtype=complex)
+    start = 0
+    with np.errstate(over="raise", invalid="raise"):
+        while start < len(b):
+            # One exceptionally wide row can exceed the batch target.
+            stop = min(
+                int(np.searchsorted(p, int(p[start]) + 8192, side="right")) - 1
+                for p in (k.indptr, m.indptr)
+            )
+            rows = slice(start, max(start + 1, stop))
+            kp, kr, ki = _complex_terms(k, x, rows)
+            mp, mr, mi = _complex_terms(m, x, rows, shift)
+            for i in range(rows.stop - start):
+                a, z = slice(kp[i], kp[i + 1]), slice(mp[i], mp[i + 1])
+                j = start + i
+                out.real[j] = fsum(chain((b.real[j],), *(t[a] for t in kr), *(t[z] for t in mr)))
+                out.imag[j] = fsum(chain((b.imag[j],), *(t[a] for t in ki), *(t[z] for t in mi)))
+            start = rows.stop
     return out
 
 

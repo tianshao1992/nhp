@@ -7,6 +7,20 @@ import numpy as np
 from scipy.linalg import norm
 from scipy.sparse import issparse
 
+from .residual import _pencil_residual
+
+
+def _roundoff_scale(a):
+    """Estimate sparse product roundoff per unit 2-norm, without cancellation."""
+    if not a.nnz:
+        return 0.0
+    # || |A| ||₂ ≤ max |aᵢⱼ| sqrt(max row width × max column height).
+    # Stored duplicates count separately. Allow for complex products and sums.
+    rows = int(np.diff(a.indptr).max())
+    cols = int(np.bincount(a.indices).max())
+    largest = float(np.abs(a.data.astype(np.result_type(a.dtype, float), copy=False)).max())
+    return 8 * np.finfo(float).eps * (rows + 4) * np.sqrt(rows * cols) * largest
+
 
 @dataclass(frozen=True)
 class ShiftedResult:
@@ -36,6 +50,7 @@ class ShiftedKrylov:
         if isinstance(max_basis, bool) or not isinstance(max_basis, Integral) or max_basis < 1:
             raise ValueError("Expected a positive basis size")
         self.k, self.m = k.tocsr(), m.tocsr()
+        self._k_error, self._m_error = _roundoff_scale(self.k), _roundoff_scale(self.m)
         self.anchor, self.inverse = complex(anchor), inverse
         self.b, self.load = b.copy(), norm(b)
         if not np.isfinite(self.anchor) or not 0 < self.load < np.inf:
@@ -81,6 +96,15 @@ class ShiftedKrylov:
         rhs[0] = self.load
         return small, rhs, np.linalg.lstsq(small, rhs, rcond=None)[0]
 
+    def _check(self, shift, x, residual, rtol):
+        value = norm(residual) / self.load
+        # Near resonance, both a zero and a large computed residual can be
+        # misleading. Only replay columns close to the decision at this scale.
+        error = (self._k_error + abs(shift) * self._m_error) * (norm(x) / self.load)
+        if abs(value - rtol) <= error + 8 * np.finfo(float).eps:
+            value = norm(_pencil_residual(self.k, self.m, shift, x, self.b)) / self.load
+        return float(value)
+
     def solve(self, shift, *, rtol=1e-8):
         """Extend only when the true residual at this shift exceeds tolerance."""
         shift = complex(shift)
@@ -92,7 +116,8 @@ class ShiftedKrylov:
             j = self.dimension
             _, _, y = self._project(shift)
             x = self.u[:, :j] @ y
-            residual = norm(self.b - (self.k @ x - shift * (self.m @ x))) / self.load
+            r = self.b - (self.k @ x - shift * (self.m @ x))
+            residual = self._check(shift, x, r, rtol)
             if residual <= rtol or j == self._limit:
                 return ShiftedResult(x, j, float(residual), bool(residual <= rtol))
             self._extend()
@@ -137,7 +162,7 @@ class ShiftedKrylov:
         residual -= self.k @ x
         residual += self.b[:, None]
         for col, shift in enumerate(shifts):
-            value = norm(residual[:, col]) / self.load
+            value = self._check(shift, x[:, col], residual[:, col], rtol)
             if value > rtol and dimensions[col] < self._limit:
                 # Inexact inverse or accumulated Arnoldi error. Keep true checks.
                 yield self.solve(shift, rtol=rtol)

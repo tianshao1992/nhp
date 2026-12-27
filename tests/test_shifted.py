@@ -1,7 +1,8 @@
 """Right-preconditioned Arnoldi on a fixed shifted pencil."""
 
 import unittest
-from unittest.mock import Mock
+from fractions import Fraction
+from unittest.mock import Mock, patch
 
 import numpy as np
 from numpy.testing import assert_allclose
@@ -9,9 +10,71 @@ from scipy import sparse
 from scipy.sparse.linalg import splu
 
 from nhp.fem import ShiftedKrylov
+from nhp.fem.residual import _pencil_residual
 
 
 class ShiftedTests(unittest.TestCase):
+    def test_decision_uses_original_pencil_near_resonance(self):
+        # Kx - σMx can round to 1 even with an inaccurate displacement. Forming
+        # K - σM first also loses information when σM is not exactly represented.
+        for k, m, shift in (
+            (3.0, 1.0, 3.0 - 2.0**-40),
+            (1.0, 3.0, 0.3333333333),
+            (4.0, 1.0, 4.0 - 2.0**-40),
+        ):
+            a = sparse.csr_matrix([[k]])
+            basis = ShiftedKrylov(a, sparse.eye(1) * m, [1.0], 0, lambda r: r / k)
+            actual = Fraction(k) - Fraction(m) * Fraction(shift)
+            for width in (1, 3, 8):
+                results = list(basis.solve_many([shift, 0, shift], block=width))
+                self.assertTrue(results[1].converged)
+                for field in (results[0], results[2], basis.solve(shift)):
+                    expected = float(abs(1 - actual * Fraction(float(field.x[0].real))))
+                    self.assertEqual(field.converged, expected <= 1e-8)
+                    self.assertAlmostEqual(field.residual, expected, delta=1e-15)
+                    if k == 4:  # exactly representable 2^40, despite cancellation
+                        self.assertTrue(field.converged)
+                        self.assertEqual(field.x[0], 2.0**40)
+
+    def test_stiff_internal_spring_cancels_in_translation(self):
+        c = 2.0**40
+        k = sparse.csr_matrix([[1 + c, -c], [-c, 1 + c]])
+
+        def inverse(v):
+            mean = (v[0] + v[1]) / 2
+            return mean + (v - mean) / (1 + 2 * c)
+
+        basis = ShiftedKrylov(k, sparse.eye(2), np.ones(2), 0, inverse)
+        for field in (basis.solve(0.25), *basis.solve_many([0.25, 0.25])):
+            self.assertTrue(field.converged)
+            self.assertLess(field.residual, 1e-14)
+            assert_allclose(field.x, 4 / 3, rtol=1e-14)
+
+    def test_compensated_complex_rows_cross_a_batch_boundary(self):
+        n = 8200
+        k = sparse.eye(n, format="csr") * (3 + 2j)
+        m = sparse.eye(n, format="csr") * (1 + 0.5j)
+        x = np.full(n, 1.25 - 0.75j)
+        b = np.arange(n) + 0.5j
+        shift = 1.25 - 0.125j
+        ref = b - ((3 + 2j) - (1 + 0.5j) * shift) * x
+        np.testing.assert_array_equal(_pencil_residual(k, m, shift, x, b), ref)
+        # A missing mass row must not truncate the corresponding stiffness row.
+        empty = sparse.csr_matrix((n, n))
+        np.testing.assert_array_equal(_pencil_residual(k, empty, shift, x, b), b - (3 + 2j) * x)
+
+    def test_replay_is_limited_to_questionable_columns(self):
+        basis = ShiftedKrylov(sparse.eye(1) * 3, sparse.eye(1), [1.0], 0, lambda r: r / 3)
+        shift = 3.0 - (1 + 1j) * 2.0**-40
+        with patch("nhp.fem.shifted._pencil_residual", wraps=_pencil_residual) as replay:
+            first, near, last = basis.solve_many([0, shift, 0.1j])
+        self.assertTrue(first.converged and last.converged)
+        self.assertEqual(replay.call_count, 1)
+        self.assertEqual(replay.call_args.args[2], shift)
+        expected = abs(1 - (3 - shift) * near.x[0])
+        self.assertAlmostEqual(near.residual, expected, delta=1e-15)
+        self.assertEqual(near.converged, expected <= 1e-8)
+
     def test_one_anchor_for_complex_shifts_noncommuting_and_singular_mass(self):
         k = sparse.diags([0.3, 4.0, -1.0], [-1, 0, 1], shape=(12, 12), format="csr")
         m = sparse.diags(np.arange(12.0), format="csr")
