@@ -11,8 +11,10 @@ from numpy.testing import assert_allclose
 from scipy.integrate import quad
 
 from nhp.analysis import contact_cycle, harmonic_work
+from nhp.analysis.contact_cycle import _error_energy, _values
 from nhp.fem import ContactHarmonics
 from nhp.forces import Friction
+from nhp.forces.analytic.fourier import IntervalAction, basis
 from research.sparse_solvers.contact_harmonics import chain
 from research.sparse_solvers.contact_order import _work, study
 
@@ -22,6 +24,35 @@ def law(n0):
 
 
 class ContactCycleTests(unittest.TestCase):
+    def test_off_grid_evaluation_keeps_dc_top_mode_and_wrapped_phases(self):
+        rng = np.random.default_rng(41)
+        nh = 512
+        c = rng.normal(size=2 * nh) / nh
+        c[0], c[1], c[-1] = 0.17, 1e6, 1.0
+        # Half-grid ties exercise the largest Taylor offsets, including a wrap at 2π.
+        phase = (np.arange(-2, 4100, 7) + 0.5) * (2 * pi / (8 * nh))
+        expected = basis(phase, nh) @ c
+        with patch("nhp.analysis.contact_cycle.basis", side_effect=AssertionError):
+            actual = _values(phase, c)
+        assert_allclose(actual, expected, rtol=0, atol=1.1e-12)
+
+    def test_cancelled_panel_energy_against_a_closed_form_tail(self):
+        # A small high-frequency term competes with sin(θ/2)^24 on |θ|<0.4.
+        # The binomial envelope is tiny here. The odd cross term integrates to zero.
+        from math import comb
+
+        nh = 256
+        c = np.zeros(2 * nh)
+        c[0] = comb(24, 12) / 2**24
+        for h in range(1, 13):
+            c[2 * h] = 2 * (-1) ** h * comb(24, 12 + h) / 2**24
+        c[-1] = 1e-7
+        a, b = -0.4, 0.4
+        power = quad(lambda t: np.sin(t / 2) ** 48, a, b, epsabs=1e-40)[0]
+        power += 1e-14 * (b - np.sin(510 * b) / 510)
+        energy = _error_energy(c, IntervalAction(nh, a, b), a, b)
+        assert_allclose(energy, power / (2 * pi), rtol=1e-8, atol=0)
+
     def test_work_by_harmonic_sign_order_and_phase(self):
         d = np.array([1.0, 1.0, -2j])
         f = np.array([7.0, 1j, -0.25])

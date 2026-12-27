@@ -1,9 +1,10 @@
 """事件摩擦的周期量 / Peaks, work and unresolved force for a given HB orbit."""
 
 from dataclasses import dataclass
-from math import pi, tau
+from math import ceil, pi, tau
 
 import numpy as np
+from scipy.fft import irfft, next_fast_len
 from scipy.special import roots_legendre
 
 from ..forces import Friction
@@ -55,6 +56,37 @@ def _turns(pairs):
     return np.r_[roots, roots + tau]
 
 
+def _values(phase, coefficients):
+    """Evaluate a real series off grid without a large phase-by-harmonic array.
+
+    取最近 FFT 节点 θ₀，在 θ₀ 展开至 14 阶。对每个谐波 |k(θ−θ₀)| ≤ π/8。
+    The Taylor remainder per unit coefficient is below (π/8)^15 / 15!.
+    """
+    nh = len(coefficients) // 2
+    if nh == 1 or nh * len(phase) <= 65536:
+        return basis(phase, nh) @ coefficients
+    h = nh - 1
+    n = next_fast_len(8 * nh, real=True)
+    grid = phase * (n / tau)
+    nearest = np.rint(grid).astype(int)
+    offset = (grid - nearest) * (tau * h / n)
+    index = nearest % n
+    spectrum = 0.5 * (coefficients[::2] - 1j * coefficients[1::2])
+    spectrum[0] = coefficients[0]
+    # 分开缩放幂和导数，避免直接形成 k^14。DC is not doubled in irfft.
+    rate = 1j * np.arange(nh) / h
+    power = np.ones_like(offset)
+    values = irfft(spectrum, n, norm="forward")[index]
+    for j in range(1, 15):
+        spectrum *= rate
+        power *= offset / j
+        values += irfft(spectrum, n, norm="forward")[index] * power
+    return values
+
+
+_NODES, _WEIGHTS = roots_legendre(24)
+
+
 def _error_energy(delta, moment, left, right):
     # 区间矩已含 Fourier 权重，非零阶乘 1/2 即为周期均方贡献。
     product = moment @ delta
@@ -65,10 +97,18 @@ def _error_energy(delta, moment, left, right):
     # Thin grazing windows can cancel large terms in the quadratic form.
     # 在同一事件区间内直接积误差平方，保留微小的正值。
     nh = len(delta) // 2
-    z, w = roots_legendre(max(16, int(2 * nh * width) + 4))
-    phase = left + 0.5 * width * (z + 1)
-    error = basis(phase, nh) @ delta
-    return width / (2 * tau) * (w @ (error**2))
+    if nh * width < 32:
+        z, w = roots_legendre(max(16, int(2 * nh * width) + 4))
+        phase = left + 0.5 * width * (z + 1)
+        error = _values(phase, delta)
+        return width / (2 * tau) * (w @ (error**2))
+    # 误差平方最高频率 2H，令每半段的最大相位增量 ≤ 8。
+    # One 24-point rule per subinterval integrates polynomials through degree 47.
+    count = ceil(nh * width / 8)
+    step = width / count
+    phase = left + step * (np.arange(count)[:, None] + 0.5 * (_NODES + 1))
+    error = _values(phase.ravel(), delta).reshape(phase.shape)
+    return step / (2 * tau) * ((error**2).sum(axis=0) @ _WEIGHTS)
 
 
 def contact_cycle(law, displacement):
@@ -111,7 +151,7 @@ def _inspect(law, displacement, *, matrix_free=False):
     # 驻点已覆盖两周期，只算第一周期。常值时任取相位零。
     phases = stationary[1][stationary[1] < tau]
     trial = cycle.laws["normal"].coefficients
-    margin = np.min(abs(basis(phases, len(d)) @ trial)) if phases.size else abs(trial[0])
+    margin = np.min(abs(_values(phases, trial))) if phases.size else abs(trial[0])
     peak = np.zeros(2)
     tail2 = np.zeros(2)
     opened = sliding = 0.0
@@ -129,7 +169,7 @@ def _inspect(law, displacement, *, matrix_free=False):
                     sliding += right - left
                 roots = stationary[0 if mode == "elastic" else 1]
                 phases = np.r_[left, roots[(roots > left) & (roots < right)], right]
-                values = basis(phases, len(d)) @ c
+                values = _values(phases, c)
                 peak[axis] = max(peak[axis], np.max(abs(values)))
 
             # Integrate (F − F_H)² directly to avoid subtracting nearly equal energies.
