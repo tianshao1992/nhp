@@ -1,0 +1,325 @@
+"""双切向离散返回映射 / Local Jacobians for jenkins.project, including lift-off.
+
+Inputs and outputs are force coefficients *before* sharing out the contact area.
+Differentiate the converged history, not the iterations used to find it.
+"""
+
+import warnings
+from math import tau
+
+import numpy as np
+
+from .analytic.fourier import basis, interval_matrix, sampled_basis, weights
+from .events import find_crossings, windows_from_cuts
+from .jenkins import _coefficients, _periodic, _stick
+from .jenkins import project as reference
+
+
+class TangentError(ArithmeticError):
+    """Switch, grazing or an ill-conditioned periodic history."""
+
+
+def _windows(normal, keep, tol, derive):
+    """识别擦边。Use the same stationary cuts and wrap-around as closed_windows."""
+    nh = (len(keep) + 1) // 2
+    pairs = np.zeros(2 * nh)
+    pairs[keep] = normal
+    phase, _, closed = find_crossings(pairs.reshape(nh, 2))
+    arcs, whole = windows_from_cuts(phase, closed)
+    grazing = False
+    if derive:
+        near = np.abs(basis(phase, nh) @ pairs) <= tol
+        grazing = np.any(np.abs(basis(phase[near], nh, 1) @ pairs) <= tol)
+    return None if whole else arcs, grazing
+
+
+def _batches(count, samples, w):
+    """限制临时相位导数数组。Bound work arrays in (point, phase, harmonic)."""
+    size = max(1, 2**18 // (samples * w))
+    for start in range(0, count, size):
+        yield slice(start, start + size)
+
+
+def _path_jac(grid):
+    """At fixed phases, d(N,E₁,E₂)/dq = I₃ ⊗ B(θ)."""
+    n, m, w = grid.shape
+    dx = np.zeros((n, m, 3, 3 * w))
+    for k in range(3):
+        dx[:, :, k, k * w : (k + 1) * w] = grid
+    return dx
+
+
+def _offset_jac(e, r, c, grid, mu, tol):
+    """零向量到圆盘交集的投影。One active disk or two transverse boundaries."""
+    dist = np.linalg.norm(e + c, axis=1)
+    active = np.flatnonzero(np.abs(dist - r) <= tol)
+    w = grid.shape[1]
+    if w == 1:
+        active = active[:1]
+    if len(active) not in (1, 2) or np.min(dist[active]) <= tol:
+        return None
+    dx = _path_jac(grid[None, active])[0]
+    dr, de = mu * dx[:, 0], dx[:, 1:]
+    u = (e[active] + c) / dist[active, None]
+    if len(active) == 1:
+        j = active[0]
+        a = (r[j] / np.linalg.norm(e[j])) * (np.eye(2) - u.T @ u)
+        return (a - np.eye(2)) @ de[0] + u.T @ dr
+    if abs(np.linalg.det(u)) < 1e-8 or np.min(np.linalg.solve(u.T, -c)) <= tol:
+        return None
+    return np.linalg.solve(u, dr - np.einsum("bi,bij->bj", u, de))
+
+
+def _sweep(elastic, radius, shear, dx, mu, tol, periodic):
+    """dTⱼ = Aⱼ (dTⱼ₋₁ + dEⱼ − dEⱼ₋₁) + uⱼ dRⱼ. Open ends have T=dT=0."""
+    e, t = elastic.swapaxes(1, 2), shear.swapaxes(1, 2)
+    trial = e + np.roll(t - e, 1, axis=1)
+    length = np.linalg.norm(trial, axis=2)
+    ambiguous = abs(length - radius) <= tol[:, None]
+    slide = length > radius
+    if not periodic:
+        ambiguous[:, [0, -1]] = False
+        slide[:, [0, -1]] = False
+    u = np.zeros_like(trial)
+    u[slide] = trial[slide] / length[slide, None]
+    a = np.eye(2) - u[..., None] * u[..., None, :]
+    a[slide] *= (radius[slide] / length[slide])[:, None, None]
+    de = dx[:, :, 1:]
+    b = a @ (de - np.roll(de, 1, axis=1)) + mu * u[..., None] * dx[:, :, :1]
+    if not periodic:
+        a[:, [0, -1]], b[:, [0, -1]] = 0, 0
+
+    # 两个附加列传播初始切力。The final 2×2 block gives the homogeneous map Q.
+    n, m, _, p = b.shape
+    bad = ambiguous.any(axis=1)
+    result = np.empty((n, m, 2, p + (2 if periodic else 0)))
+    prev = np.zeros_like(result[:, 0])
+    if periodic:
+        prev[:, :, p:] = np.eye(2)
+    for j in range(m):
+        current = result[:, j]
+        np.matmul(a[:, j], prev, out=current)
+        current[:, :, :p] += b[:, j]
+        prev = current
+    if periodic:
+        system = np.eye(2) - prev[:, :, p:]
+        bad |= np.linalg.svd(system, compute_uv=False)[:, -1] < 1e-8
+        system[bad] = np.eye(2)
+        initial = np.linalg.solve(system, prev[:, :, :p])
+        result[..., :p] += result[..., p:] @ initial[:, None]
+    return result[..., :p], bad
+
+
+def _full(trial, law, keep, tol, result, jac, bad):
+    """Full-period stick, shifted stick and sliding histories."""
+    force, opened, slipped, defect = result
+    full = opened == 0
+    nh = (len(keep) + 1) // 2
+    grid, transform = sampled_basis(nh, law.samples)
+    grid = grid[:, keep]
+    history = trial @ grid.T
+    limit = law.mu * np.maximum(history[:, 0], 0)
+    excess = (np.linalg.norm(history[:, 1:], axis=1) - limit).max(axis=1)
+    bad |= full & (np.abs(excess) <= tol)
+    points = np.flatnonzero(full & (excess > 0))
+    if not len(points):
+        return
+    stuck, offset = _stick(history[points, 1:], limit[points])
+    force[points[stuck], 1:, 0] += offset[stuck]
+    w = len(keep)
+    if jac is not None:
+        for i, c in zip(points[stuck], offset[stuck]):
+            dc = _offset_jac(history[i, 1:].T, limit[i], c, grid, law.mu, tol[i])
+            if dc is None:
+                bad[i] = True
+            else:
+                jac[i, [w, 2 * w]] += dc
+    idx = points[~stuck]
+    if len(idx):
+        e, r = history[idx, 1:], limit[idx]
+        shear, defect[idx], slipped[idx] = _periodic(e, r, law.cycle)
+        force[idx, 1:] = shear @ transform[keep].T
+        if jac is not None:
+            dx = _path_jac(grid[None])
+            for batch in _batches(len(idx), law.samples, w):
+                sites = idx[batch]
+                dt, switch = _sweep(e[batch], r[batch], shear[batch], dx, law.mu, tol[sites], True)
+                bad[sites] |= switch
+                jac[sites, w:] = (transform[keep] @ dt.swapaxes(1, 2)).reshape(
+                    len(sites), 2 * w, -1
+                )
+
+
+def _arc(trial, law, keep, tol, left, right, derive):
+    """Batch closed windows. 法向区间矩精确，切向保留原积分规则。"""
+    n, _, w = trial.shape
+    nh = (w + 1) // 2
+    moment = np.array([interval_matrix(nh, a, b)[np.ix_(keep, keep)] for a, b in zip(left, right)])
+    force = np.zeros_like(trial)
+    force[:, 0] = (moment @ trial[:, 0, :, None])[..., 0]
+    jac = None
+    if derive:
+        jac = np.zeros((n, 3 * w, 3 * w))
+        jac[:, :w, :w] = moment
+    if law.mu == 0:
+        return force, np.zeros(n, bool), jac, np.zeros(n, bool)
+    phase = np.linspace(left, right, law.samples + 1, axis=1)
+    grid = basis(phase, nh)[..., keep]
+    path = trial @ grid.swapaxes(1, 2)
+    elastic = path[:, 1:]
+    radius = law.mu * np.maximum(path[:, 0], 0)
+    radius[:, [0, -1]] = 0
+    shear, _, slip = law.cycle(elastic, radius, -elastic[:, :, 0])
+
+    # H>1: project E(θ)−E(a) exactly and sample only the remainder.
+    stick = trial[:, 1:].copy()
+    stick[:, :, 0] -= elastic[:, :, 0]
+    remainder = shear - stick @ grid.swapaxes(1, 2)
+    if nh == 2:
+        error = abs(shear - (elastic - elastic[:, :, :1])).max(axis=(1, 2))
+        exact = (~slip) & (error < 1e-11)
+        stick[~exact] = 0
+        remainder[~exact] = shear[~exact]
+    weight = ((right - left) / law.samples)[:, None, None] * weights(nh)[keep]
+    h = grid * weight
+    h[:, [0, -1]] *= 0.5
+    force[:, 1:] = stick @ moment.swapaxes(1, 2) + remainder @ h
+    if not derive:
+        return force, slip, None, None
+
+    # dθ = −B(θ)/N′(θ) at the two normal events. Interpolate inside the window.
+    dg = basis(phase, nh, 1)[..., keep]
+    slope = dg @ trial.swapaxes(1, 2)
+    divisor = slope[:, [0, -1], 0]
+    bad = np.min(np.abs(divisor), axis=1) <= tol
+    divisor[bad] = 1
+    ends = -grid[:, [0, -1]] / divisor[..., None]
+    angle = np.linspace(ends[:, 0], ends[:, 1], law.samples + 1, axis=1)
+    dx = _path_jac(grid)
+    dx[..., :w] += slope[..., None] * angle[:, :, None]
+    dt, switch = _sweep(elastic, radius, shear, dx, law.mu, tol, False)
+    bad |= switch
+    if nh == 2:
+        # At exact stick the original H=1 rule switches quadrature.
+        bad |= exact
+    else:
+        ds = np.broadcast_to(np.eye(3 * w)[w:], (n, 2 * w, 3 * w)).copy()
+        ds[:, [0, w]] -= dx[:, 0, 1:]
+        jac[:, w:] = (moment[:, None] @ ds.reshape(n, 2, w, -1)).reshape(n, 2 * w, -1)
+        # Leibniz: S(a)=0, upper limit contributes S(b) W B(b) db.
+        end = (stick @ grid[:, -1, :, None]) * (weights(nh)[keep] * grid[:, -1])[:, None]
+        jac[:, w:, :w] += end.reshape(n, 2 * w, 1) * ends[:, 1, None]
+        dt -= dx[:, :, 1:] - dx[:, :1, 1:]
+
+    # 梯形求积同时微分被积函数、基函数和弧长。
+    jac[:, w:] += (h.swapaxes(1, 2)[:, None] @ dt.swapaxes(1, 2)).reshape(n, 2 * w, -1)
+    dh = dg * weight
+    dh[:, [0, -1]] *= 0.5
+    change = (ends[:, 1] - ends[:, 0]) / (right - left)[:, None]
+    jac[:, w:, :w] += (remainder @ h).reshape(n, 2 * w, 1) * change[:, None]
+    jac[:, w:, :w] += (
+        dh.swapaxes(1, 2)[:, None] @ (remainder[..., None] * angle[:, None])
+    ).reshape(n, 2 * w, w)
+    return force, slip, jac, bad
+
+
+def _evaluate(q, law, derive):
+    n, _, w = q.shape
+    keep = np.r_[0, 2 : w + 1]
+    trial = q.copy()
+    trial[:, 0, 0] += law.preload
+    force = trial.copy()
+    opened, slipped, defect = np.zeros(n), np.zeros(n, bool), np.zeros(n)
+    jac = np.tile(np.eye(3 * w), (n, 1, 1)) if derive else None
+    tol = 2e-10 * np.maximum(1, np.max(abs(trial), axis=(1, 2)))
+    mean = trial[:, 0, 0]
+    radius = np.linalg.norm(trial[:, 0, 1:].reshape(n, w // 2, 2), axis=2).sum(axis=1)
+    bad = np.zeros(n, bool)
+    opened[mean < -radius - tol] = 1
+    windows = []
+    for i in np.flatnonzero(abs(mean) <= radius + tol):
+        if w == 3:
+            bad[i] = abs(abs(mean[i]) - radius[i]) <= tol[i]
+            if abs(mean[i]) < radius[i]:
+                center = np.arctan2(trial[i, 0, 2], trial[i, 0, 1])
+                half = np.arccos(-mean[i] / radius[i])
+                arcs = [(center - half, center + half)]
+            else:
+                arcs = None if mean[i] > 0 else []
+        else:
+            arcs, bad[i] = _windows(trial[i, 0], keep, tol[i], derive)
+        if arcs is not None:
+            opened[i] = 1 - sum(b - a for a, b in arcs) / tau
+            windows.extend((i, a, b) for a, b in arcs)
+    full = opened == 0
+    force[~full] = 0
+    if derive:
+        jac[~full] = 0
+    for batch in _batches(len(windows), law.samples + 1, w):
+        idx, left, right = map(np.array, zip(*windows[batch]))
+        f, slip, j, switch = _arc(trial[idx], law, keep, tol[idx], left, right, derive)
+        np.add.at(force, idx, f)
+        np.logical_or.at(slipped, idx, slip)
+        if derive:
+            np.add.at(jac, idx, j)
+            np.logical_or.at(bad, idx, switch)
+    result = (force, opened, slipped, defect)
+    if law.mu == 0:
+        force[:, 1:] = 0
+        slipped[:] = False
+        if derive:
+            jac[:, w:] = 0
+    elif np.any(full):
+        _full(trial, law, keep, tol, result, jac, bad)
+    force[:, 0, 0] -= law.preload
+    return result, jac, bad
+
+
+def project(q, law):
+    """Same output as jenkins.project, batching simultaneous recontact windows."""
+    q = _coefficients(q, law)
+    if q.shape[-1] == 3 or law.method != "return":
+        return reference(q, law)
+    return _evaluate(q, law, False)[0]
+
+
+def project_and_tangent(q, law, *, fallback=None):
+    """Return (*project(q, law), blocks). Optional fallback is an absolute FD step (N)."""
+    q = _coefficients(q, law)
+    if fallback is not None and (not np.isfinite(fallback) or fallback <= 0):
+        raise ValueError("Expected a positive finite fallback step")
+    analytic = law.method == "return"
+    result, jac, bad = _evaluate(q, law, analytic)
+    if not analytic:
+        bad[:] = True
+        jac = np.empty((len(q), 3 * q.shape[2], 3 * q.shape[2]))
+    if bad.any():
+        message = (
+            f"Ambiguous or unsupported Jenkins tangent at points {np.flatnonzero(bad).tolist()}"
+        )
+        if fallback is None:
+            raise TangentError(message)
+        warnings.warn(
+            f"{message}. Central differences with step {fallback:g} N", RuntimeWarning, stacklevel=2
+        )
+        subset = q[bad]
+        for k, direction in enumerate(np.eye(jac.shape[1])):
+            delta = fallback * direction.reshape(q.shape[1:])
+            diff = reference(subset + delta, law)[0] - reference(subset - delta, law)[0]
+            jac[bad, :, k] = diff.reshape(len(subset), -1) / (2 * fallback)
+    return *result, jac
+
+
+def tangent(q, law, *, fallback=None):
+    """Independent blocks dF/dq in C order (point, 3w, 3w), w=1+2H."""
+    return project_and_tangent(q, law, fallback=fallback)[-1]
+
+
+def preload_derivative(blocks):
+    """偏导 ∂F/∂P at fixed q. Subtract the reference preload in the normal DC."""
+    blocks = np.asarray(blocks, dtype=float)
+    if blocks.ndim != 3 or blocks.shape[1] != blocks.shape[2] or blocks.shape[1] % 6 != 3:
+        raise ValueError("Expected (points, 3w, 3w) with w odd")
+    derivative = blocks[:, :, 0].reshape(len(blocks), 3, blocks.shape[1] // 3).copy()
+    derivative[:, 0, 0] -= 1
+    return derivative
