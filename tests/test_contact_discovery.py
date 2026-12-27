@@ -10,13 +10,14 @@ from unittest.mock import patch
 
 import numpy as np
 
-from nhp.analysis import ContactStep
+from nhp.analysis import AdaptiveContact, ContactStep
 from nhp.fem import ContactHarmonics
 from research.sparse_solvers.contact_branch import CASES, Point, branch, crossing
 from research.sparse_solvers.contact_discovery import _coverage, discover, find_pair
 from research.sparse_solvers.contact_harmonics import chain
 from research.sparse_solvers.contact_replay import time_maximum
-from research.sparse_solvers.contact_survey import follow_maximum, intersections, scan
+from research.sparse_solvers.contact_survey import follow_maximum, intersections, local_arcs, scan
+from research.sparse_solvers.contact_validation import assess, matching
 
 
 class ContactDiscoveryTests(unittest.TestCase):
@@ -60,9 +61,16 @@ class ContactDiscoveryTests(unittest.TestCase):
         self.assertEqual(len(roots), 2)
         self.assertGreater(np.max(abs(roots[0].displacement - roots[1].displacement)), 1e-6)
         self.assertTrue(all(root.field_residual < 1e-8 for root in roots))
-        track = list(follow_maximum(solver, case, points, [127], offset=1.5e-4, step=2.5e-5))
-        self.assertEqual([h for h, _ in track], [95, 127])
-        self.assertAlmostEqual(track[1][1].k, 562.664336, delta=2e-5)
+        track = list(
+            local_arcs(solver, case, points, [127], offset=1.5e-4, step=2.5e-5, targets=[target])
+        )
+        self.assertEqual([c.order for c, _ in track], [95, 127])
+        fine, path = track[-1]
+        self.assertAlmostEqual(max(p.k for p in path), 562.664336, delta=2e-5)
+        self.assertEqual(intersections(solver, fine, path, target), [])
+
+        with self.assertRaisesRegex(ValueError, "Local targets"):
+            list(local_arcs(solver, case, points, [127], offset=1.5e-4, targets=[550]))
         with self.assertRaisesRegex(ArithmeticError, "budget"):
             list(branch(solver, case, 562.6, d, bounds=(562.6, 563), limit=1))
 
@@ -89,6 +97,30 @@ class ContactDiscoveryTests(unittest.TestCase):
             self.assertEqual([r.displacement[0, 0] for r in roots], [1, 3, 5])
             with self.assertRaisesRegex(ArithmeticError, "repeated"):
                 intersections(None, CASES[31], points[:2] + points[:1], 2)
+
+    def test_replay_does_not_confuse_probe_vetoes_with_the_original_policy(self):
+        policy = AdaptiveContact((1, 3, 5, 7, 9), probe=2)
+        events = (("open", 1.0), ("positive", 1.02))
+        steps = []
+        for h, reason in zip(
+            policy.orders, ("initial", "match", "probe", "match", "match"), strict=True
+        ):
+            steps.append(
+                ContactStep(
+                    h,
+                    None,
+                    ("open", "positive"),
+                    starts=(1.0, 1.021 if h < 7 else 1.02),
+                    coefficients=1e-6 if h > 1 else None,
+                    reason=reason,
+                )
+            )
+        row = assess(steps, SimpleNamespace(events=events), policy)
+        self.assertEqual((row["once_order"], row["twice_order"], row["last_order"]), (3, 5, 9))
+        self.assertFalse(row["twice_match"])
+        self.assertTrue(row["last_match"])
+        self.assertEqual(matching(events, [(0, events), (1, events)], policy), [0, 1])
+        self.assertEqual(matching(events, [], policy), [])
 
     def test_intersection_at_shared_endpoint_counted_only_once(self):
         case = CASES[31]

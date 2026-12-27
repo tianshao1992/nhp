@@ -59,7 +59,7 @@ def scan(solver, case, bounds, limit=400):
     yield from branch(solver, case, lo, d, bounds=bounds, limit=limit)
 
 
-def follow_maximum(solver, case, points, orders, *, offset=5e-4, step=5e-5, limit=50):
+def local_arcs(solver, case, points, orders, *, offset=5e-4, step=5e-5, limit=50, targets=()):
     """Rebalance below the first maximum and locate the nearby turn at each order.
 
     取首个极大值前的锚点。每阶都重解锚点并跟踪到切线变号。
@@ -70,24 +70,38 @@ def follow_maximum(solver, case, points, orders, *, offset=5e-4, step=5e-5, limi
         raise ValueError("Need a first maximum and a relative offset in (0, 1)")
     base = points[peak]
     k = base.k * (1 - offset)
+    bounds = k, base.k * (1 + 2 * offset)
     if k <= points[0].k:
         raise ValueError("Anchor falls outside the traced interval")
+    if any(not k < target < bounds[1] for target in targets):
+        raise ValueError("Local targets must lie inside the new stiffness window")
     (out,) = intersections(solver, case, points[: peak + 1], k)
     d = out.displacement
-    yield case.order, base
+    yield case, points
     for h in orders:
         if h <= len(d) - 1:
             raise ValueError("Orders must be strictly increasing")
         fine = replace(case, order=h)
         seed = np.pad(d, ((0, h + 1 - len(d)), (0, 0)))
         d = correct(solver, case.law(k), h, seed, omega=case.omega).displacement
-        bounds = k, base.k * (1 + 2 * offset)
+        local = []
+        turned = False
         for pt in branch(solver, fine, k, d, bounds=bounds, limit=limit, step=step):
-            if pt.turn == "max":
-                yield h, pt
+            local.append(pt)
+            if pt.turn == "min":
+                raise ArithmeticError(f"Additional turn inside the local window at H{h}")
+            turned |= pt.turn == "max"
+            if turned and (not targets or pt.k < min(targets)):
+                yield fine, local
                 break
         else:
             raise ArithmeticError(f"No maximum bracketed near the anchor at H{h}")
+
+
+def follow_maximum(solver, case, points, orders, **options):
+    """Keep only the first maximum at each order."""
+    for fine, path in local_arcs(solver, case, points, orders, **options):
+        yield fine.order, next(p for p in path if p.turn == "max")
 
 
 def describe(case, pt):
@@ -113,6 +127,13 @@ def main():
     parser.add_argument("--limit", type=int, default=400)
     parser.add_argument("--orders", nargs="+", type=int, default=[95])
     parser.add_argument("--targets", nargs="*", type=float, default=[])
+    parser.add_argument(
+        "--local-targets",
+        nargs="+",
+        type=float,
+        default=[],
+        help="Recheck roots near the first maximum at every order",
+    )
     parser.add_argument(
         "--time-turn", action="store_true", help="Verify a first maximum by shooting"
     )
@@ -141,11 +162,27 @@ def main():
                 )
             )
             write_csv(folder / "counts.csv", roots)
-        if len(args.orders) > 1 or args.time_turn:
-            for _, pt in follow_maximum(solver, case, points, args.orders[1:]):
-                turns.append(describe(case, pt))
+        if len(args.orders) > 1 or args.time_turn or args.local_targets:
+            local = []
+            for fine, path in local_arcs(
+                solver, case, points, args.orders[1:], targets=args.local_targets
+            ):
+                pt = next(p for p in path if p.turn == "max")
+                turns.append(describe(fine, pt))
                 print(turns[-1])
                 write_csv(folder / "turns.csv", turns)
+                for k in args.local_targets:
+                    found = intersections(solver, fine, path, k)
+                    local.append(
+                        dict(
+                            order=fine.order,
+                            k=k,
+                            count=len(found),
+                            largest_field=max((x.field_residual for x in found), default=None),
+                        )
+                    )
+                    write_csv(folder / "local.csv", local)
+                    print(local[-1])
         if args.time_turn:
             from research.sparse_solvers.contact_replay import time_maximum
 

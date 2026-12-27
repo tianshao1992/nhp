@@ -11,7 +11,7 @@ from nhp.analysis import AdaptiveContact
 from nhp.fem import ContactHarmonics
 from nhp.local import SolverError
 from nhp.tools.Results import write_csv
-from research.sparse_solvers.contact_branch import CASES, OMEGA, correct, crossing, walk
+from research.sparse_solvers.contact_branch import CASES, correct, crossing, walk
 from research.sparse_solvers.contact_harmonics import chain
 from research.sparse_solvers.contact_order import _work
 from research.sparse_solvers.run import record
@@ -63,12 +63,86 @@ def find_pair(solver, targets, order, *, step=1.25e-5, limit=50):
     raise ArithmeticError("Did not return within the arclength budget")
 
 
+def step_row(step):
+    probe = step.probe
+    return dict(
+        order=step.order,
+        modes=" ".join(step.modes),
+        starts=" ".join(map(str, step.starts)),
+        slip=step.cycle.sliding_fraction,
+        loss=step.cycle.loss,
+        dynamic=step.dynamic,
+        peak_change=step.peak,
+        loss_change=step.loss,
+        coefficients=step.coefficients,
+        phase=step.phase,
+        duration=step.duration,
+        reason=step.reason,
+        matches=step.matches,
+        probe_order=probe.order if probe else None,
+        probe_reason=probe.reason if probe else "",
+        probe_phase=probe.phase if probe else None,
+        probe_duration=probe.duration if probe else None,
+    )
+
+
+def solve_path(solver, model, case, k, seed, policy, **label):
+    """Only frequency-domain quantities participate in the stopping decision."""
+    fe, _, loads = model
+    cfg = HBConfig(case.order, 4 * (policy.orders[-1] + policy.probe), "analytic")
+    law = case.law(k)
+    start = perf_counter()
+    steps = []
+    out = None
+    row = dict(
+        k=k,
+        **label,
+        order=None,
+        failed_order=None,
+        accepted=False,
+        field=None,
+        work=None,
+        seconds=None,
+        error="",
+    )
+    try:
+        result = policy.solve(
+            solver,
+            case.omega,
+            [[0, 0], [1, -1j]],
+            law,
+            cfg,
+            initial=seed.displacement,
+            on_step=steps.append,
+            reuse_state=True,
+            polish=True,
+            port_atol=2e-10,
+        )
+        out = result.solution
+        power = _work(fe, loads, case.omega, np.array([1, -1j]), out, steps[-1].cycle)
+        row.update(
+            field=out.field_residual, work=max(power["work_defect"], power["harmonic_defect"])
+        )
+        if not (row["field"] <= 1e-8 and row["work"] <= 1e-8):
+            row["error"] = "Field or work check failed"
+        elif not result.converged:
+            row["error"] = "Order budget exhausted"
+        else:
+            row["accepted"] = True
+    except (SolverError, ArithmeticError, np.linalg.LinAlgError) as e:
+        row["error"] = str(e)
+        if len(steps) < len(policy.orders):
+            row["failed_order"] = policy.orders[len(steps)]
+    row.update(order=steps[-1].order if steps else None, seconds=perf_counter() - start)
+    return row, steps, out
+
+
 def discover(folder, targets, orders, *, step=1.25e-5):
     """Write all frequency-domain decisions before computing any shooting reference."""
     policy = AdaptiveContact(orders)
-    config = HBConfig(orders[0], 4 * orders[-1], "analytic")
-    fe, v, loads = chain(4)
-    solver = ContactHarmonics(fe, v, loads)
+    case = replace(CASES[31], order=orders[0])
+    model = chain(4)
+    solver = ContactHarmonics(*model)
     start = perf_counter()
     arc, seeds = find_pair(solver, targets, orders[0], step=step)
     write_csv(folder / "arc.csv", arc)
@@ -76,72 +150,11 @@ def discover(folder, targets, orders, *, step=1.25e-5):
     rows, paths = [], []
     for k, pair in seeds.items():
         for side, root in pair.items():
-            start = perf_counter()
-            summary = dict(
-                k=k,
-                side=side,
-                order=None,
-                failed_order=None,
-                accepted=False,
-                field=None,
-                work=None,
-                seconds=None,
-                error="",
+            summary, steps, _ = solve_path(solver, model, case, k, root, policy, side=side)
+            rows.extend(
+                dict(k=k, side=side, **step_row(s), accepted=summary["accepted"] and s is steps[-1])
+                for s in steps
             )
-            steps = []
-            try:
-                run = policy.solve(
-                    solver,
-                    OMEGA,
-                    [[0, 0], [1, -1j]],
-                    CASES[31].law(k),
-                    config,
-                    initial=root.displacement,
-                    on_step=steps.append,
-                    reuse_state=True,
-                    polish=True,
-                    port_atol=2e-10,
-                )
-                out, last = run.solution, run.history[-1]
-                work = _work(fe, loads, OMEGA, np.array([1, -1j]), out, last.cycle)
-                summary.update(
-                    order=last.order,
-                    field=out.field_residual,
-                    work=max(work["work_defect"], work["harmonic_defect"]),
-                )
-                if not (summary["field"] <= 1e-8 and summary["work"] <= 1e-8):
-                    summary["error"] = "Field or work check failed"
-                elif not run.converged:
-                    summary["error"] = "Order budget exhausted"
-                else:
-                    summary["accepted"] = True
-            except (SolverError, ArithmeticError, np.linalg.LinAlgError) as exc:
-                summary["error"] = str(exc)
-                summary["order"] = steps[-1].order if steps else None
-                if len(steps) < len(policy.orders):
-                    summary["failed_order"] = policy.orders[len(steps)]
-            for item in steps:
-                rows.append(
-                    dict(
-                        k=k,
-                        side=side,
-                        order=item.order,
-                        modes=" ".join(item.modes),
-                        starts=" ".join(map(str, item.starts)),
-                        slip=item.cycle.sliding_fraction,
-                        loss=item.cycle.loss,
-                        coefficients=item.coefficients,
-                        dynamic=item.dynamic,
-                        phase=item.phase,
-                        duration=item.duration,
-                        peak_change=item.peak,
-                        loss_change=item.loss,
-                        reason=item.reason,
-                        matches=item.matches,
-                        accepted=summary["accepted"] and item is steps[-1],
-                    )
-                )
-            summary["seconds"] = perf_counter() - start
             paths.append(summary)
             write_csv(folder / "paths.csv", paths)
             write_csv(folder / "orders.csv", rows)
