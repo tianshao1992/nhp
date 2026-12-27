@@ -410,6 +410,45 @@ if not out.converged:
 
 单列时可用 `solver.solve(b, callback=lambda step, rel: history.append((step, rel)))` 记录递推残差。最终验收用返回值的 `residual` 和 `scaled_residual`。
 
+### 量纲变化会改变验收结果吗
+
+若整体改变载荷或刚度单位，解应随单位变换。对实正定系统，验收关注原方程和对角加权方程的**逐列**相对残差。令 $w=D^{-1/2}$，$r_j=b_j-Ax_j$，两项分别为 $\|r_j\|_2/\|b_j\|_2$ 和 $\|w r_j\|_2/\|w b_j\|_2$。批处理中的大载荷不能替小载荷通过验收。直接平方再求和可能把有限的分母算成无穷大，或把非零分子算成零。
+
+以下构造专门放大双精度的指数边界。它们可用来检查程序，出现频率不能代表真实工程模型。
+
+| 问题与预算 | 原算法 | 逐列保护后 |
+|---|---|---|
+| 下例 Schur 迭代 1 步，容差 $10^{-8}$ | 单列未通过，批量与重排均报告 0 并通过 | 三种布局的原始相对残差均约为 $10^{-7}$，全部未通过 |
+| 两行块 PCG，刚度整体乘 $10^{300}$，容差 $10^{-14}$ | 1 步后加权残差显示 0 | 1 步约 $10^{-13}$，2 步通过，与原单位一致 |
+| 非对称刚度 $A=10^{200}[[1.5,0.25],[0.65,1.3]]$ | 对称性检查可能放行，实数 PARDISO 仅取上三角 | 相对偏斜约 0.269，分解前拒绝 |
+| 六行 Craig–Bampton，第二端口耦合 $10^{-180}$ | 质量内积下溢，丢失独立方向，降阶基为 4 列 | 保留 5 列，可重构两端口对频率平方的静态导数 |
+
+~~~python
+import numpy as np
+from scipy.sparse import csr_matrix
+from nhp.fem import SchurPCG
+
+a = csr_matrix([[1e40, 1, 0], [1, 1, 0], [0, 0, 1e40]])
+b = np.array([0., 1e153, 1e160])
+solver = SchurPCG(a, [-1, -1, 0])
+for width, pack in ((1, False), (2, False), (1, True)):
+    out = solver.solve(np.column_stack((b, b * 0)), rtol=1e-8, maxiter=1,
+                       batch_size=width, pack=pack)
+    assert not out.converged
+    np.testing.assert_allclose(out.residual, [1e-7, 0.], rtol=1e-12)
+~~~
+
+首步后界面第一行还有 $10^{153}$ 量级的不平衡力。该行刚度很大，加权相对残差只有 $10^{-20}$，所以两项都要查。主机逐列用 BLAS 的缩放二范数。Schur 仅对有风险的列在当前批内乘二的整数次幂，求解后恢复位移。若舍入改变返回值，会把该位移换回工作单位再验算。若缩放会抹掉一个输入分量或位移超出可表示范围，则报错。块 PCG 在列峰值归一化后，若加权范数过大或停止阈值过小，再除以 $\sqrt{\|w b_j\|_2/\|b_j\|_2}$，让两种范数分担指数。单列 PCG 仍要求用户先调整极端载荷单位。
+
+实对称性以 $\|A-A^T\|_F \le 10^{-12}\|A\|_F$ 判断。PARDISO 先在独立 CSR 对象中归并重复坐标，检查时将两侧同除以最大绝对系数。原有复数一般矩阵仍保留上下三角及显式零。正对角和足够小的偏斜只能排除部分错误，不能保证正定。Craig–Bampton 先对每个非零修正方向按峰值缩放，再进行质量归一化和投影。零右端对应的残差必须为零。
+
+额外代价包括主机逐列范数、极端批的临时副本以及修正向量的峰值扫描。即使残差小，也须核验目标位移、反力及降阶空间。极度病态的刚度、矩阵乘积本身溢出和组装时被舍入的弱项仍可能导致失败。可在仓库根目录复算。
+
+~~~bash
+python -m unittest tests.test_block_pcg tests.test_pcg tests.test_schur tests.test_residual
+python -m unittest tests.test_pardiso_inputs tests.test_pardiso tests.test_fem_reduction
+~~~
+
 ### 分解前估算内存 / Symbolic analysis
 
 输入 CSR 的下标可以放入 32 位，填充后的因子仍可能超限。[独立的 64 位入口](../nhp/fem/_pardiso.py)保留 LP64 运行库，调用 `pardiso_64`，仅接受原始规模和非零数在 int32 范围内的双精度实正定 CSR。
