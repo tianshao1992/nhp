@@ -34,6 +34,18 @@ python -m docs.build_pages
 
 </details>
 
+## 2026-12-28 · 稀疏求解的尺度保护与逐列验收
+
+**影响** [有限元接口](docs/fem.md)补充了 Schur 单列、分批、重排和块 PCG 的量纲反例。高风险列缩放后求解，分别核验原始和对角加权残差。不能无损缩放的 Schur 载荷将明确报错。实数 PARDISO 输入先归并重复坐标，保护调用方的 CSR 数组，与 PCG、Schur 和固定界面降阶共用相对对称性检查。Craig–Bampton 在质量内积前缩放非零修正方向。复数一般矩阵和单列 PCG 的接口不变。
+
+**复核** 已运行 `python -m unittest tests.test_pardiso_inputs tests.test_pardiso tests.test_fem_reduction tests.test_block_pcg tests.test_pcg tests.test_schur tests.test_residual` 涉及的模块，另测有限元装配、降阶算例、说明页和日志。此批专项仅用 CPU，设备项单独复测。Schur 的限步失败与充足预算均按独立回代复核。对称性错误在原生求解前拦截，实矩阵复用与逐次分解用已有 NASA 4704 输入和合成扰动核对，不能据此推断其他稀疏模式的加速比。
+
+- [6e99fd1](https://github.com/tianshao1992/nhp/commit/6e99fd12a745949dacc2522887d5e331f29e8ff5) Explain unit-sensitive sparse acceptance and reproduce the false Schur convergence
+- [724e360](https://github.com/tianshao1992/nhp/commit/724e3604be0405918fd7eea99c537358dd8a7d88) Preserve weak Craig-Bampton correction directions before mass normalization
+- [ba667ca](https://github.com/tianshao1992/nhp/commit/ba667ca55a73ca2f9df092f50753e40d1b32ba56) Validate assembled CSR symmetry across scales before PARDISO and SPD solves
+- [0b5f1e7](https://github.com/tianshao1992/nhp/commit/0b5f1e7c65c553a247a29f83925ea1135864b6ef) Rescale extreme Schur loads per panel and verify restored displacements
+- [aae8d1e](https://github.com/tianshao1992/nhp/commit/aae8d1ea850c9cf221431b8ed5c3adf7c84a3fb6) Guard block PCG energy and per-column residual checks under stiffness rescaling
+
 ## 2026-12-28 · 稀疏复用、扫频终点和分阶段切线求解
 
 **影响** [稀疏求解与非线性校正](docs/reuse_and_checks.md)涵盖分层复用、分组复移位、全场与切线残差的尺度保护、解析间隙投影复用和终点重试。FrequencySweep 的种子与终点继承 max_err，显式 newton_options 优先。[Warp 叶冠](docs/warp_distributed.md)可选设备整周返回与投影、单窗判别、分块柔度乘法和分方向选择求解器。默认继续使用原 Warp 路径。
