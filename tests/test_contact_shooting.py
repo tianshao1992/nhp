@@ -5,6 +5,7 @@ import unittest
 import numpy as np
 
 from research.sparse_solvers.contact_branch import CASES, OMEGA, trace
+from research.sparse_solvers.contact_duration import crossings, follow, grazing
 from research.sparse_solvers.contact_shooting import SIZE, _Cycle, _seed, diagnose
 
 
@@ -48,3 +49,33 @@ class ShootingTests(unittest.TestCase):
         self.assertAlmostEqual(row["gap_phase"], 4.35, delta=0.01)
         self.assertIsNone(row["growth"])
         self.assertIsNone(row["radius"])
+
+    def test_grazing_is_distinct_from_the_five_contact_turn(self):
+        before, limit, after = grazing(self.roots[1], 128)
+        self.assertTrue(before["passed"])
+        self.assertFalse(after["passed"])
+        self.assertIsNone(limit["radius"])
+        self.assertLess(abs(limit["gap_peak"]), 1e-8)
+        widths = np.array([43, 38, 33, 28, 24, 22, 20, 18, 16, 14, 13, 12, 11, 10, 9, 8]) / 1000
+        path = list(follow(self.roots[0], widths, samples=128))
+        rejected = [r for r, _, _ in path if not r["passed"]]
+        self.assertEqual(len(rejected), 1)
+        self.assertLess(rejected[0]["stick"], 0)
+        self.assertIsNone(rejected[0]["radius"])
+        self.assertLess(limit["k"], 562.6)
+        self.assertGreater(max(r["k"] for r, _, _ in path if r["passed"]), 562.6)
+        a, b = [r for r, _, _ in crossings(path, 562.6, samples=128, difference=True)]
+        for row in (a, b):
+            self.assertTrue(row["passed"], row)
+            self.assertEqual(row["impacts"], 5)
+            self.assertLess(row["fd_fine"], row["fd_coarse"])
+        self.assertGreater(a["stick"], 0)
+        self.assertEqual(b["stick"], 0)
+        self.assertGreater(a["radius"], 1)
+        self.assertLess(b["radius"], 1)
+
+    def test_duration_requires_descending_grid_and_the_five_contact_seed(self):
+        with self.assertRaisesRegex(ValueError, "decreasing"):
+            list(follow(self.roots[0], [0.03, 0.04]))
+        with self.assertRaisesRegex(ValueError, "five contacts"):
+            list(follow(self.roots[1], [0.03]))

@@ -96,6 +96,9 @@ class _Cycle:
                     raise ArithmeticError("Cut must be inside a gap")
                 if i == len(self.guards) and not self.normal @ end < 0:
                     raise ArithmeticError("End of cycle outside the gap")
+            if mode in SIGNS and self.modes[i - 1] == "open":
+                if SIGNS[mode] * (self.rate @ z) <= self.mu * (self.normal @ a @ z):
+                    raise ArithmeticError("Immediate slip inadmissible at recontact")
             self.check(mode, a, z, left, width, samples, report)
             if i < len(self.guards):
                 sign = -1 if mode in SIGNS else 1
@@ -215,11 +218,17 @@ def diagnose(case, x, d, k, *, samples=512, difference=False):
         raise ValueError("Use positive finite stiffness and at least 32 samples per segment")
     start, modes, seed = _seed(case.law(case.target), OMEGA, x, d)
     cycle = _Cycle(case.law(k), OMEGA, start, modes)
+    return _audit(case, cycle, seed, samples=samples, difference=difference, correct=True)
+
+
+def _audit(case, cycle, seed, *, samples, difference=False, correct=False):
+    """Only report multipliers after a full replay and event consistency checks."""
+    modes, start = cycle.modes, cycle.start
     row = dict(
         order=case.order,
         seed_k=case.target,
-        k=k,
-        impacts=len(modes) // 3,
+        k=cycle.kn,
+        impacts=modes.count("open") - 1,
         defect=None,
         min_width=None,
         closure=None,
@@ -228,6 +237,7 @@ def diagnose(case, x, d, k, *, samples=512, difference=False):
         gap_phase=None,
         slip=None,
         radius=None,
+        plus_one_distance=None,
         growth=None,
         fd_coarse=None,
         fd_fine=None,
@@ -236,7 +246,11 @@ def diagnose(case, x, d, k, *, samples=512, difference=False):
         error="",
     )
     try:
-        u = root(cycle.match, seed, method="lm", jac=True, tol=1e-12, options={"maxiter": 120}).x
+        u = seed
+        if correct:
+            u = root(
+                cycle.match, seed, method="lm", jac=True, tol=1e-12, options={"maxiter": 120}
+            ).x
         r, jac = cycle.match(u)
         row["defect"] = np.max(abs(r))
         widths = np.diff(np.r_[start, u[cycle.n :], start + tau])
@@ -270,6 +284,7 @@ def diagnose(case, x, d, k, *, samples=512, difference=False):
         row.update(
             slip=sum(w for w, m in zip(widths, modes) if m in SIGNS) / tau,
             radius=rho,
+            plus_one_distance=min(abs(np.linalg.eigvals(phi) - 1)),
             growth=np.log(rho) * OMEGA / tau,
             passed=True,
         )
