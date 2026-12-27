@@ -598,13 +598,7 @@ class SchurPCG:
             x, steps, raw, scaled, restarts, bool(max(raw.max(), scaled.max()) <= rtol)
         )
 
-    def solve(self, b, *, rtol=1e-8, maxiter=1500, batch_size=1, pack=False):
-        """Share interface work across up to batch_size independent loads.
-
-        pack=True regroups columns by their actual need for interface iterations.
-        It stores an additional interface by load array. 零界面载荷仍恢复内点。
-        内点恢复与原方程复核共享多列乘法，必要的缺陷校正仍按列处理。
-        """
+    def _loads(self, b, rtol, maxiter, batch_size):
         b = np.asarray(b)
         if (
             b.ndim not in (1, 2)
@@ -624,10 +618,20 @@ class SchurPCG:
         width = _nonnegative(batch_size, "batch_size")
         if not width:
             raise ValueError("Expected a positive batch_size")
-        rhs = np.asarray(b, dtype=float).reshape(len(b), -1)
+        return np.asarray(b, dtype=float), width
+
+    def solve(self, b, *, rtol=1e-8, maxiter=1500, batch_size=1, pack=False):
+        """Share interface work across up to batch_size independent loads.
+
+        pack=True regroups columns by their actual need for interface iterations.
+        It stores an additional interface by load array. 零界面载荷仍恢复内点。
+        内点恢复与原方程复核共享多列乘法，必要的缺陷校正仍按列处理。
+        """
+        b, width = self._loads(b, rtol, maxiter, batch_size)
+        rhs = b.reshape(len(b), -1)
         if not isinstance(pack, bool):
             raise ValueError("Expected a boolean pack flag")
-        if pack and rhs.shape[1] > 1:
+        if pack and rhs.shape[1] > width:
             return self._packed(rhs, rtol, maxiter, width)
         x = np.zeros_like(rhs)
         steps, restarts = np.zeros((2, rhs.shape[1]), dtype=int)

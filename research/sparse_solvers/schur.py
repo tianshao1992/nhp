@@ -200,7 +200,7 @@ def measure(
                 solver = solver.with_cache(cache_kib * 1024, actions=forecast)
                 tune = perf_counter() - before
                 calibration = solver.calibration_seconds
-        if pilot and pack:
+        if pilot and pack and b.shape[1] > batch_size:
 
             def select(counts, remaining):
                 nonlocal solver, forecast, forecast_width, pilot_steps, tune, calibration
@@ -216,7 +216,8 @@ def measure(
                 calibration = solver.calibration_seconds
                 return solver
 
-            out = solver._packed(b, rtol, maxiter, batch_size, select)
+            rhs, width = solver._loads(b, rtol, maxiter, batch_size)
+            out = solver._packed(rhs, rtol, maxiter, width, select)
         else:
             out = solver.solve(
                 b[:, 1:] if split else b,

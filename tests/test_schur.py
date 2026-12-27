@@ -30,6 +30,34 @@ def chain(n=8):
 
 
 class SchurTests(unittest.TestCase):
+    def test_packed_pilot_validates_integer_loads_and_skips_single_panel(self):
+        a = chain(17)
+        labels = layer_partition(a, 4)
+        b = np.arange(85).reshape(17, 5)
+        x = np.linalg.solve(a.toarray(), b)
+
+        def run(n, width):
+            system = System("chain", a, b[:, :n], x[:, :n])
+            return measure(
+                system,
+                labels,
+                None,
+                4,
+                "Schur",
+                1,
+                1e-9,
+                100,
+                cache_kib=16,
+                pilot=True,
+                batch_size=width,
+                pack=True,
+            )
+
+        self.assertTrue(run(5, 2)["passed"])
+        with patch.object(SchurPCG, "_packed", side_effect=AssertionError("No second panel")):
+            self.assertTrue(run(1, 1)["passed"])
+            self.assertTrue(run(5, 5)["passed"])
+
     def test_active_pilot_discards_interior_only_loads_but_keeps_all_solutions(self):
         a = chain(41)
         labels = layer_partition(a, 6)
