@@ -34,6 +34,15 @@ python -m docs.build_pages
 
 </details>
 
+## 2026-12-28 · 复移位原方程核验的高低位乘积复用
+
+**影响** 同一批 CSR 行内复用重复因子的高低位。低于半个网格间距时直接把该项累加到尾和，保留原累加顺序与临界回退。没有跨批缓存，未更改求解容差或公开接口。见[五频复核的三机计时](docs/reuse_and_checks.md)。
+
+**复核** 在提交 `c2f63a9` 上三台主机各通过 91 项，覆盖复移位、稀疏残差、cuDSS、扫频、配点和限位等。单线程 PARDISO 复锚的陀螺仪五频实测，每台主机与 `354d87c` 逐次核对位移与补偿残差向量摘要，预热一轮后交替六轮。该 CPU 算例的全程中位耗时分别降低约 8.5%、10.9% 和 13.4%。本机另以有理数验收 100 条小型算例，判定均一致。
+
+- [c280dea](https://github.com/tianshao1992/nhp/commit/c280dea8c9de3f3b99fd1bffdbdc2800ab7477d8) Report three-host costs of the compensated frequency checks
+- [c2f63a9](https://github.com/tianshao1992/nhp/commit/c2f63a95bca5442bba9f24aface161125d9c6060) Share local product splits and skip zero heads during compensated CSR checks
+
 ## 2026-12-28 · 割线扫频的局部预测与探点细分
 
 **影响** `FrequencySweep(..., secant=True)` 从校正后的起点沿频率切线预测第二个解。Newton 失败或加权校正距离超过预测步长时减半重试。内部细分点只参与定向，曲线仍保存指定的探点。探点阶段也受 max_step 约束。失败时保留起点与对应的时域缓存。见[探点与折点复核](docs/algorithms.md)。
