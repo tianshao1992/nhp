@@ -34,6 +34,16 @@ python -m docs.build_pages
 
 </details>
 
+## 2026-12-28 · 实矩阵复移位的 CUDA 补偿复核与分块扫频
+
+**影响** `ShiftedKrylov(..., cuda_replay=True)` 可将有相消风险的实矩阵复移位筛查交给 CUDA，默认关闭。临界值和异常量级转回主机完整求和，校正仍在主机。`gyro` 的 `Batch-*` 方法采用静刚度实基和块内重新投影。`--block` 选择块宽，`--cuda-replay` 启用设备筛查，CSV 增加实际位移维数、复核和回退次数。组首计入共享工作，按整段比较。见[误差余量和三机对照](docs/reuse_and_checks.md)。
+
+**复核** `0a4f944` 的三个主机各通过 64 个专项。两后端、三次序、两种投影与两种筛查共 2,880 个正式点，96 个未重新投影的首遍 1800 Hz 检测向量超差。开启重新投影时 1,440 个正式点全通过。切换筛查未改变验收状态。独立 cuDSS 分解位移有微小差异，另在本机固定回代结果复查 30 对均相同。`113360a` 的分块命令在本机运行，专项增至 66 项。运行 `python -m unittest tests.test_cuda_replay tests.test_gyro_response` 检查消去、边界回退和弱测点。
+
+- [ce8766d](https://github.com/tianshao1992/nhp/commit/ce8766df0827f49af428098a23c6cf665622140c) Document CUDA replay safeguards and three-host gyro block comparisons
+- [113360a](https://github.com/tianshao1992/nhp/commit/113360ae7132af2faf1d7d69fc1c20e8a2e5cc13) Benchmark block reprojection and report actual CUDA checks per gyro frequency
+- [0a4f944](https://github.com/tianshao1992/nhp/commit/0a4f9448ed7e1fa7592e6117a1b6d4504d4b4785) Screen shifted equilibrium on CUDA with compensated products and host fallback
+
 ## 2026-12-28 · 同一批次内共用后续频点的投影空间
 
 **影响** `ShiftedKrylov.solve_many(..., enrich=True)` 在重建全场前用同一块内已增长的基重算较早移位的小型投影。原方程超差时再检查原短基，默认关闭。额外投影不需要锚点回代，仍须独立核验检测输出。见[两自由度反例与频率顺序对照](docs/reuse_and_checks.md)。
