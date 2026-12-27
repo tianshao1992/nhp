@@ -73,6 +73,7 @@ Harmonic Balance                          nhp/harmonic/
 | --- | --- | --- |
 | 一般频响、事件积分、峰值和灵敏度 | [HarmonicBalance](../nhp/harmonic/balance.py) | 单独检查谐波阶次和采样数。二阶收缩在 [derivatives](../nhp/harmonic/derivatives.py) 中 |
 | 在一个频点判断截断是否足够 | [AdaptiveHB](../nhp/harmonic/adaptive.py) | 逐级补零并校正，检查返回值的 `converged` 和 `history` |
+| 摩擦分离时升阶，检查短滑移 | [AdaptiveContact](../nhp/analysis/contact_order.py) | 单个二维端口，逐段比较事件、时长和响应，见[选阶方法](harmonic.md) |
 | 用相位位移求定频周期解 | [TimeCollocation](../nhp/harmonic/collocation.py) | 只支持常矩阵、定幅谐波载荷和无记忆采样力。用 `to_fourier` 后比较 |
 
 两种离散方法共用 [Fourier 变换](../nhp/harmonic/fourier.py) 和定频 Newton 求解器。[数值实验](harmonic.md)展示了为什么相同采样网格上的解一致仍可能受混叠影响。

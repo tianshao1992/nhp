@@ -67,3 +67,44 @@ $$
 本例 $H=5$ 的缩放残差仅 $2.22\times10^{-16}$，但跨阶变化 $9.75\times10^{-5}$ 仍超过阈值 $3.17\times10^{-5}$。升至 $H=7$ 后变化降为 $2.67\times10^{-5}$，才通过。
 
 `TimeCollocation` 目前适合定频、无记忆的采样力。事件积分、带历史的摩擦和延拓使用 `HarmonicBalance`。擦边接触时 $\partial_\theta x_H$ 可能为零，事件相位导数可能奇异。通过跨阶检查仅说明这一频点的两组截断解相近，无法保证更高阶、其他频点或其他解支的精度。
+
+## 5　极短滑移如何选阶 / Resolving a short slip
+
+在耦合摩擦问题中，接触刚开始时法向压力从零增加。切向弹性力若增长更快，闭合后会直接滑移。两条相近的轨道可能只差一小段粘着。这个差别很难从整周期的位移范数看出来。事件积分确定**给定截断轨道**上的切换，升阶则会改变轨道本身。
+
+[AdaptiveContact](../nhp/analysis/contact_order.py) 用于 `ContactHarmonics` 的单个二维摩擦端口。固定频率和载荷，从一组递增阶次中选阶。以下例子可在仓库根目录运行。将 `analytic` 改为 `ad` 即可改用自动微分校正。
+
+~~~python
+from nhp import HBConfig
+from nhp.analysis import AdaptiveContact
+from nhp.fem import ContactHarmonics
+from nhp.forces import Friction
+from research.sparse_solvers.contact_harmonics import chain
+
+solver = ContactHarmonics(*chain(4))
+law = Friction((0, 1), 2.0, 1.0, 0.15, 0.3, integration="event")
+orders = (1, 3, 5, 9, 13, 17, 21, 25, 31, 39)
+run = AdaptiveContact(orders).solve(
+    solver, 1.4, [[0, 0], [1, -1j]], law,
+    HBConfig(1, 256, "analytic"), reuse_state=True, polish=True,
+)
+for s in run.history:
+    print(s.order, s.reason, s.matches, s.duration, s.cycle.sliding_fraction)
+print(run.converged, run.solution.residual)
+~~~
+
+每次保留原系数，新增谐波补零，再求解端口平衡并恢复全场。`orders` 控制阶次，相邻至少差两阶。所有非零激励必须从首阶起就保留，共用的采样数须大于最高阶的两倍。`solver` 复用已分解的频率块。`initial` 可传第一阶的端口初值。
+
+1. 比较完整位移系数，再分别比较切、法向去掉直流后的系数。沿用第 3 节的绝对加相对容差，默认相对容差 $10^{-4}$。这样能防止静态预变形掩盖微小振动。
+2. 将 `open`、`elastic`、`positive`、`negative` 按切换顺序排列。零相位截断的同一段只计一次。允许循环改变起始编号，保留相对于激励的实际相位和滑移方向。若序列有多个配对，先最小化最大相位差，再比较区间时长。
+3. 令 $\theta_j$ 是进入该段的角度，$\ell_j=(\theta_{j+1}-\theta_j)\bmod 2\pi$，上标 $+$ 表示升阶重解。两阶模式相同且全程不切换时两项记零。否则默认要求
+
+$$
+\max_j\left|\arg e^{i(\theta_j^+-\theta_j)}\right|\le 10^{-3},\qquad
+\max_j\frac{|\ell_j^+-\ell_j|}{\max(\ell_j^+,\ell_j)}\le 0.02 .
+$$
+
+4. 法向峰值、切向绝对峰值及切向周期功的相对变化各不超过 0.5%。两阶均无滑移时略过周期功。几乎为零的位移或功可按物理尺度设 `displacement_atol` 或 `loss_atol`。默认均为零。
+5. 默认连续两次通过才停止。阶次耗尽时 `converged=False`，`solution` 仍是末阶平衡解。单阶求解失败会抛出异常。`history` 中的 `modes` 和 `starts` 成对记录进入各状态的相位，恒定状态的起点只是截面。
+
+两次升阶也可能漏掉同一事件。若另有时域轨道，可传 `expected_modes` 排除顺序不符的结果。相同顺序可能对应不同的解，仍应使用独立时程比较各段时长和相位。[折返点附近两条解的核验](../research/sparse_solvers/README.md)将这两类检查分开。

@@ -218,6 +218,33 @@ python -m research.sparse_solvers.contact_duration --target 562.6 --samples 512 
 
 这个局部坐标要求选定的接触时长在待研究区间内能区分相邻解。给定网格上的最高刚度不能代替精确折点。有限阶 HB 的两根、掠碰和时域周期解的折返必须分别检验。
 
+### 滑移很短时选到哪一阶？
+
+[逐段核验](contact_refinement.py)把频域升阶与时域多重射击对照。示例专用于上述八自由度链，两个法向刚度都需能从延拓路径中校正出两条合格的射击解。
+
+~~~bash
+python -m unittest tests.test_event_brackets tests.test_adaptive_contact tests.test_contact_shooting
+python -m research.sparse_solvers.contact_refinement --targets 562.645 562.6
+python -m research.sparse_solvers.contact_refinement --targets 562.645 562.6 --orders 95 127 159 191 223 255 287 319 351 383 415 447 479 511
+~~~
+
+1. 沿第五次接触时长跟踪，固定刚度后对两次穿越分别校正。按每个时域事件区间做 Gauss 积分，获得首阶端口位移初值。后续阶次只用上阶的平衡解补零。射击轨道提供预期的模式顺序，切换时刻仅在求解结束后参与核验。这里检验已知分支的逼近精度，未测试无初值的搜根能力。
+2. [AdaptiveContact 的停止规则](../../docs/harmonic.md)默认要求连续两次通过。`orders.csv` 的 `coefficients` 与 `dynamic` 分别记录完整系数及分方向去直流系数的相对变化。`phase` 为最大相位差，`duration` 为各段时长的最大相对变化。`reason` 列出未达标项。不同序列没有可比的相位或时长，差值记为无穷。`accepted` 只表示本次升阶满足停止规则。
+3. `ref_phase`、`ref_duration` 将当前 HB 解与预期的射击轨道逐段比较，`other_phase`、`other_duration` 使用另一条射击轨道。两项均满足相同阈值才算匹配。`branch_match` 取 `expected`、`alternate`、`ambiguous`、`neither`，分别表示只匹配目标、只匹配另一支、两者都匹配、都不匹配。只有第一种标为 `verified`。应同时核对 `accepted` 和 `verified`。`slip_error` 为整周期滑移占比相对目标的有符号误差。
+4. `modes` 和 `starts` 记录逐段模式及其起始相位。`ref_modes` 和 `ref_starts` 对应射击轨道，零相位所在区间的编号可能不同。`ref_radius` 是时域返回映射的谱半径。`solve_seconds` 是整条升阶路径的时间，仅记在末行，包含共用响应缓存的影响，不含射击、首阶投影和事后分支比较。
+
+### 高阶时如何避免每次求全部复根？
+
+对于双精度且 $H\ge64$ 的实 Fourier 级数 $g$，[事件定位](../../nhp/forces/events.py)先用逆 FFT 计算试探网格端点。取 $M=\sum_{h=1}^H h^2\sqrt{a_h^2+b_h^2}$，有 $|g''|\le M$。设相邻相位距离为 $d$，两端连线为 $L$，则
+
+$
+|g-L|\le Md^2/8,\qquad |g'-L'|\le Md/2 .
+$
+
+第一式来自线性插值余项，第二式来自把割线斜率写成区间上导数的均值。若两端同号且到零的距离均大于第一个界，该段无根。若割线斜率绝对值大于第二个界，该段单调，异号才有根。代码还留出浮点舍入余量。任何区间未能判断就加密，最多试七层。出现接近零的网格值或仍不确定时，整次定位回退到原先的驻点法。两条路径都用原始 Fourier 级数和 Brent 法精化异号根。FFT 网格仅用于划分区间，最终力仍按连续事件积分投影。
+
+[回归试验](../../tests/test_event_brackets.py)包括初始采样全在开离区的窄脉冲、跨零相位、擦边回退及随机谱与驻点法的对照。浮点余量是数值保护，无法对机器分辨率以下的重根给出严格保证。
+
 ## 方程已经平衡，峰力和耗散也收敛了吗？
 
 [接触阶次对照](contact_order.py)在同一个两端接触的二维链上逐阶重解。保持频率、预压和力律固定，每次用上次通过验收的端口位移补零作为初值。`--compare-starts` 再从无接触线性响应单独校正，`start_difference` 比较两条解的相对均方根差。不同初值收敛到同一解不能证明唯一性。
