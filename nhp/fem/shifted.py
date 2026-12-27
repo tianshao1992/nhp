@@ -217,13 +217,17 @@ class ShiftedKrylov:
                 return result
             self._extend()
 
-    def solve_many(self, shifts, *, rtol=1e-8, block=8):
+    def solve_many(self, shifts, *, rtol=1e-8, block=8, enrich=False):
         """Yield checked solutions in shift order with blocked field reconstruction.
 
         One load, one fixed anchor. A reduced residual only schedules checks.
         The original sparse equations decide convergence, also after basis
         exhaustion. A group can extend the basis before its first result is
         yielded. Each result reports the dimension used for that field.
+        With enrich=True, reproject early columns in the larger space built
+        for the rest of this block before reconstructing fields. No extra
+        anchor solves are needed for reprojection. If the larger space fails
+        the physical check, retry the original prefix. Check outputs separately.
         Additional large arrays use about 3 × n × block complex entries plus
         small projected workspaces. Retained output vectors are independent.
         """
@@ -232,10 +236,12 @@ class ShiftedKrylov:
             raise ValueError("Expected finite shifts and 0 < rtol < 1")
         if isinstance(block, bool) or not isinstance(block, Integral) or block < 1:
             raise ValueError("Expected a positive integer block size")
+        if not isinstance(enrich, bool):
+            raise ValueError("Expected a boolean enrich option")
         for i in range(0, len(shifts), block):
-            yield from self._group(shifts[i : i + block], rtol)
+            yield from self._group(shifts[i : i + block], rtol, enrich)
 
-    def _group(self, shifts, rtol):
+    def _group(self, shifts, rtol, enrich):
         if not self.dimension:
             self._extend()
         coeff = np.zeros((self.u.shape[1], len(shifts)), dtype=complex)
@@ -250,7 +256,22 @@ class ShiftedKrylov:
                     break
                 self._extend()
 
-        # Later extensions leave the first j columns intact. Pad shorter y with zero.
+        # Later extensions leave the first j columns intact. Retain their
+        # original coefficients in case an inexact inverse spoils a larger fit.
+        prefixes = {}
+        if enrich:
+            for col, j in enumerate(dimensions):
+                if j == self.dimension:
+                    continue
+                try:
+                    _, _, y = self._project(shifts[col])
+                except np.linalg.LinAlgError:
+                    continue
+                if np.isfinite(y).all():
+                    prefixes[col] = coeff[:j, col].copy()
+                    coeff[: self.dimension, col] = y
+                    dimensions[col] = self.dimension
+
         x = _apply(self.u[:, : self.dimension], coeff[: self.dimension])
         residual = self.m @ x
         residual *= shifts
@@ -258,6 +279,11 @@ class ShiftedKrylov:
         residual += self.b[:, None]
         for col, shift in enumerate(shifts):
             result = self._check(shift, x[:, col].copy(), residual[:, col], rtol, dimensions[col])
+            if not result.converged and col in prefixes:
+                y = prefixes[col]
+                original = _apply(self.u[:, : len(y)], y)
+                r = self.b - (self.k @ original - shift * (self.m @ original))
+                result = self._check(shift, original, r, rtol, len(y))
             if not result.converged and result.dimension < self._limit:
                 # Inexact inverse or accumulated Arnoldi error. Keep true checks.
                 yield self.solve(shift, rtol=rtol)

@@ -278,6 +278,52 @@ class ShiftedTests(unittest.TestCase):
                 assert_allclose(field.x, np.linalg.solve(z.toarray(), b), rtol=1e-9, atol=1e-10)
             self.assertFalse(np.shares_memory(fields[0].x, fields[-1].x))
 
+    def test_enrichment_resolves_a_weak_detector_without_an_extra_anchor_solve(self):
+        k = sparse.eye(2)
+        m = sparse.diags([0.125, 1.0])
+        b = np.array([1.0, 1e-9])
+        near = 1 / (1 + 0.0113j)
+        far = 8 - 0.5j
+        shifts = [near, far, near]
+        exact = b / (1 - near * m.diagonal())
+        for real in (True, False):
+            for enrich, block in ((False, 3), (True, 1), (True, 3)):
+                inverse = Mock(wraps=np.copy)
+                solver = ShiftedKrylov(k, m, b, 0, inverse, real_basis=real)
+                first, second, last = solver.solve_many(shifts, block=block, enrich=enrich)
+                self.assertEqual(inverse.call_count, 2)
+                self.assertTrue(first.converged and second.converged and last.converged)
+                self.assertFalse(np.shares_memory(first.x, last.x))
+                assert_allclose(last.x, exact, rtol=1e-10)
+                if enrich and block == 3:
+                    self.assertEqual(first.dimension, 2)
+                    assert_allclose(first.x, exact, rtol=1e-10)
+                else:
+                    self.assertEqual(first.dimension, 1)
+                    self.assertGreater(abs(first.x[1] / exact[1] - 1), 0.99)
+        with self.assertRaisesRegex(ValueError, "enrich"):
+            list(solver.solve_many(shifts, enrich=1))
+
+    def test_enrichment_keeps_a_valid_prefix_if_the_full_space_fails(self):
+        # Only the second application of the inverse is inaccurate. A small
+        # projected residual in two dimensions then hides a large true defect.
+        calls = []
+
+        def inverse(q):
+            calls.append(1)
+            return q if len(calls) == 1 else q * 1.01
+
+        k, m = sparse.eye(2), sparse.diags([0.125, 1.0])
+        b = np.array([1.0, 1e-9])
+        solver = ShiftedKrylov(k, m, b, 0, inverse, real_basis=True)
+        near = 1 / 1.01 - 1e-9
+        first, second = solver.solve_many([near, 8 - 0.5j], enrich=True)
+        self.assertTrue(first.converged and second.converged)
+        self.assertEqual(first.dimension, 1)
+        self.assertLess(np.linalg.norm((k - near * m) @ first.x - b), 1e-8)
+        self.assertFalse(solver.solve(near).converged)
+        self.assertEqual(len(calls), 2)
+
     def test_blocked_shift_limits_and_rejected_prediction(self):
         a = sparse.eye(5)
         mass = sparse.diags(np.arange(5.0))
