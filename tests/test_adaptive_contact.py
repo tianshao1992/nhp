@@ -13,7 +13,7 @@ from nhp.analysis.contact_order import _timing
 from nhp.fem import ContactHarmonics
 from nhp.forces import Friction
 from research.sparse_solvers.contact_harmonics import chain
-from research.sparse_solvers.contact_resonance import compare, problem
+from research.sparse_solvers.contact_resonance import compare, problem, reference
 
 
 def law(preload):
@@ -38,6 +38,17 @@ class Sequence:
 
 
 class ContactOrderTests(unittest.TestCase):
+    def test_detuned_affine_reference_near_the_seventeenth_harmonic(self):
+        events = reference(16.9999, 1e-5, panels=4096)
+        self.assertEqual([m for m, _ in events], ["elastic", "positive", "open"])
+        np.testing.assert_allclose(
+            [t for _, t in events], [5.2140923, 6.76554981, 7.28494153], rtol=0, atol=5e-7
+        )
+        coarse, fine = compare(16.9999, 1e-5, [0, 16])
+        self.assertGreater(coarse["duration"], 0.15)
+        self.assertLess(fine["duration"], 1e-5)
+        self.assertTrue(fine["passed"])
+
     def test_omitted_resonant_harmonic_vetoes_an_apparent_stop(self):
         base, probed = compare(7, 1e-4, [0, 2])
         self.assertTrue(base["converged"])

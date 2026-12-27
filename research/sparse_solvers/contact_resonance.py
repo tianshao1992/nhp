@@ -27,12 +27,14 @@ def problem(frequency=7.0, damping=1e-4):
     return ContactHarmonics(fe, eye, eye), load, force
 
 
-def reference(frequency=7.0, damping=1e-4):
+def reference(frequency=7.0, damping=1e-4, *, panels=2048):
     """Independent affine time solution. One positive slip between entry and exit.
 
     z=(x,y,vx,vy,sin θ,cos θ,1,T). Start inside the gap at π and finish at 3π.
     一次重接、粘着、正滑、再分离。事件次序和可行性另行验算。
     """
+    if not 1 < frequency < np.inf or not 0 < damping < np.inf or panels < 32:
+        raise ValueError("Require a frequency above the drive, positive damping and >=32 panels")
     a = np.zeros((8, 8))
     a[:2, 2:4] = np.eye(2)
     a[2, [0, 2, 4]] = [-2.0, -0.1, 5.0]
@@ -56,8 +58,8 @@ def reference(frequency=7.0, damping=1e-4):
                 if width <= 0:
                     raise ArithmeticError("Nonpositive segment in affine reference")
                 z = state
-                transfer = expm(matrix * (width / 2048))
-                for _ in range(2047):
+                transfer = expm(matrix * (width / panels))
+                for _ in range(panels - 1):
                     z = transfer @ z
                     n = normal @ z
                     if i in (0, 3):
@@ -79,6 +81,9 @@ def reference(frequency=7.0, damping=1e-4):
     d = -np.array([-5j, frequency**2 - 1]) / np.array([1 + 0.1j, frequency**2 - 1 + 1j * damping])
     guess = np.r_[d.real, -d.imag, 5 * pi / 3, tau + 0.4, 7 * pi / 3]
     y = root(match, guess, tol=1e-12).x
+    # 近共振时允许一次信赖域重启。Keep the same equations and acceptance tests.
+    if np.isfinite(y).all() and np.max(abs(match(y))) >= 1e-10:
+        y = root(match, y, tol=1e-12).x
     if not np.max(abs(match(y, check=True))) < 1e-10:
         raise ArithmeticError("Affine reference did not close")
     return tuple(zip(("elastic", "positive", "open"), y[4:], strict=True))
