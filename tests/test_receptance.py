@@ -5,14 +5,75 @@ from math import pi
 from unittest.mock import patch
 
 import numpy as np
+import torch
 
 from nhp import HarmonicBalance, HarmonicLoad, HBConfig, Model, NewtonSolver
 from nhp.forces import Cubic, Friction
+from nhp.forces.analytic.friction import prepare
 from nhp.harmonic import solve_receptance
 from nhp.timing import Timings
 
 
 class ReceptanceTests(unittest.TestCase):
+    def test_full_period_uses_only_the_normal_increment_at_large_preload(self):
+        law = Friction((0, 1), 2, 1, 1e6, 0.3, integration="event")
+        x = np.zeros((20, 2, 2))
+        x[0, 0, 1] = 1e-14  # Below one ULP of the preload.
+        for free in (False, True):
+            state = prepare(law, x, None, matrix_free=free)
+            np.testing.assert_array_equal(state.force, x)
+        np.testing.assert_array_equal(law.project_fourier(torch.tensor(x)), x)
+        g = np.zeros((20, 2))
+        for q in (None, 0, 3):
+            d, f = solve_receptance(
+                np.tile(np.eye(2), (20, 1, 1)),
+                g,
+                law,
+                HBConfig(19, 128, "analytic"),
+                max_err=5e-14,
+                krylov_order=q,
+            )
+            np.testing.assert_array_equal(d, g)
+            np.testing.assert_array_equal(f, g)
+
+    def test_zero_friction_has_no_shear_tangent_but_a_sliding_mu_derivative(self):
+        law = Friction((0, 1), 2, 1, 1, 0, integration="event")
+        x = np.zeros((4, 2, 2))
+        v = x.copy()
+        v[1, 0, 0] = 1
+        for free in (False, True):
+            state = prepare(law, x, None, matrix_free=free)
+            np.testing.assert_array_equal(state.product(v), x)
+            if not free:
+                np.testing.assert_array_equal(state.jacobian[:, : x.size] @ v.ravel(), x.ravel())
+        _, jv = torch.autograd.functional.jvp(law.project_fourier, torch.tensor(x), torch.tensor(v))
+        np.testing.assert_array_equal(jv, x)
+        # x = cos θ. For μ→0+, T/μ tends to −sign(sin θ) at unit normal force.
+        sliding = prepare(law, v, None)
+        self.assertAlmostEqual(sliding.jacobian[6, -1], -4 / pi)
+        G, g = np.zeros((4, 2, 2)), np.zeros((4, 2))
+        G[1, 0, 0], g[1, 0] = -0.5, 1.0
+        for q in (None, 0, 1):
+            d, _ = solve_receptance(
+                G, g, law, HBConfig(3, 64, "analytic"), initial=0 * g, krylov_order=q
+            )
+            np.testing.assert_allclose(d, g, atol=1e-14)
+
+    def test_gmres_absolute_floor_must_not_swallow_a_required_update(self):
+        law = Friction((0, 1), 2, 1, -1, 0.3, integration="event")
+        g = np.zeros((2, 2))
+        g[1, 0] = 5e-17
+        d, _ = solve_receptance(
+            np.zeros((2, 2, 2)),
+            g,
+            law,
+            HBConfig(1, 32, "analytic"),
+            initial=0 * g,
+            max_err=1e-18,
+            krylov_order=0,
+        )
+        np.testing.assert_allclose(d, g, atol=1e-18, rtol=0)
+
     def test_low_order_seed_retains_high_order_driving_and_validates_options(self):
         g = np.array([[0.0], [0.8], [0.1j], [0.02]])
         G = np.full((4, 1, 1), 0.2)

@@ -107,7 +107,7 @@ def solve_receptance(
     Inputs have shapes (H+1, n, n) and (H+1, n), using a − i b and a real DC row.
     直接用柔度，不求逆。A blocked harmonic may have G[h] = 0.
     The dense CPU LM tolerance is absolute in displacement units.
-    seed_order solves a smaller port problem first, then zero-pads its displacement.
+    seed_order solves a smaller port problem by dense LM first, then zero-pads its displacement.
     仅初值截断高阶激励。最终求解仍使用全部阶次，不能同时指定 initial。
     reuse_state requires a fixed deterministic force law during this call.
     仅在连续两次请求的系数完全一致时复用本轮的力投影和微分图。

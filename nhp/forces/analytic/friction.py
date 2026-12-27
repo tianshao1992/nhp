@@ -324,6 +324,7 @@ class _FrictionProjection:
             ),
         }
         windows, whole = closed_windows(normal.reshape(-1, 2))
+        self._whole = whole
         shear = list(_contact_panels(self.laws, windows, whole)) if windows else []
         reaction = (
             []
@@ -485,8 +486,16 @@ class _FrictionProjection:
                     tangent += right * self._edge(panel.right, coefficients)
                     tangent -= left * self._edge(panel.left, coefficients)
                     jacobian[:, coordinate, :] += tangent[:rows]
+        if direction is None and self.parameter_values[3] == 0:
+            # 固定 μ=0 时切向力恒为零。Keep the one-sided μ column for sliding.
+            force[:, 0] = 0.0
+            jacobian[:, 0, : self.pairs.size] = 0.0
         if direction is None and width == 2 and self.parameter_values[2] > 0.0:
-            force[0, 1] -= self.parameter_values[2]
+            if self._whole:
+                # Do not lose the small DC increment in (P + k y₀) − P.
+                force[0, 1] = self.parameter_values[1] * self.pairs[0, 0, 1]
+            else:
+                force[0, 1] -= self.parameter_values[2]
             jacobian[0, 1, :] -= self._parameter_jac[2]
         return force.reshape(self.shape), jacobian.reshape(self.pairs.size, self.zero.size)
 
@@ -520,6 +529,8 @@ class _FrictionProjection:
         derivatives = _FrictionDerivatives(trial)
         result = np.zeros((2 * self.nh, 2))
         for axis, blocks in enumerate(self._blocks):
+            if axis == 0 and mu == 0:
+                continue
             for panel, moment in blocks:
                 grad, _ = derivatives.offset(panel.offset)
                 result[:, axis] += moment @ (columns[panel.law] + grad[0] * self.dc)

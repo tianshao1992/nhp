@@ -46,6 +46,11 @@ def interval_matrix(nh, left, right):
     权重依次为 1/(2π)、0、1/π。The weights are 1/(2π), 0, and 1/π.
     """
     width, middle = right - left, (left + right) / 2
+    if width == tau:
+        # 全周期的常值载荷不应泄漏到高阶。sin(0θ) is a dummy coefficient.
+        matrix = np.eye(2 * nh)
+        matrix[1, 1] = 0.0
+        return matrix
     # 每个频率只积分一次。Products involve only i+j and i−j, even for a tiny panel.
     h = np.arange(1 - nh, 2 * nh - 1)
     scale = (width / 2) * np.sinc(width * h / tau)
@@ -77,6 +82,9 @@ class IntervalAction:
 
     def __init__(self, nh, left, right):
         self.order = h = nh - 1
+        if right - left == tau:
+            self.kernel = None
+            return
         indices = np.arange(-2 * h, 2 * h + 1)
         fraction = (right - left) / tau
         moments = fraction * np.sinc(fraction * indices) * np.exp(-0.5j * (left + right) * indices)
@@ -85,6 +93,10 @@ class IntervalAction:
     def __matmul__(self, vector):
         h = self.order
         a, b = np.asarray(vector).reshape(h + 1, 2).T
+        if self.kernel is None:
+            result = np.asarray(vector, dtype=float).ravel().copy()
+            result[1] = 0.0
+            return result
         positive = 0.5 * (a[1:] - 1j * b[1:])
         spectrum = np.r_[positive[::-1].conj(), a[0], positive]
         product = ifft(fft(spectrum, len(self.kernel)) * self.kernel)

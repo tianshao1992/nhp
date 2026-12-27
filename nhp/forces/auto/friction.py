@@ -215,11 +215,21 @@ def project_friction(
     of its admissible interval, measured from the lower force-offset bound.
     At regular switches the projection supports PyTorch differentiation.
     """
+    shear, reaction, _ = _project(
+        tangential_pairs, normal_pairs, tangential_stiffness, friction_coefficient, stick_fraction
+    )
+    return shear, reaction
+
+
+def _project(
+    tangential_pairs, normal_pairs, tangential_stiffness, friction_coefficient, stick_fraction
+):
+    """Also report continuous contact for the preload-relative equilibrium equation."""
     elastic, normal, limit, windows, whole = _prepare(
         tangential_pairs, normal_pairs, tangential_stiffness, friction_coefficient, stick_fraction
     )
     if not windows:
-        return (elastic + limit) * 0.0, normal * 0.0
+        return (elastic + limit) * 0.0, normal * 0.0, False
 
     panels = list(_contact_panels(elastic, limit, windows, whole, stick_fraction))
     left = torch.stack([panel[2] for panel in panels])
@@ -234,7 +244,11 @@ def project_friction(
         first = torch.stack([window[2] for window in windows])
         last = torch.stack([window[3] for window in windows])
         normal_force = project_over_intervals(normal, first, last)
-    return project_over_intervals(local_force, left, right), normal_force
+    shear = project_over_intervals(local_force, left, right)
+    if float(torch.as_tensor(friction_coefficient).detach()) == 0 and not elastic.detach().any():
+        # At rest a collapsed friction cone cannot support an elastic tangent.
+        shear = (elastic + limit) * 0.0
+    return shear, normal_force, whole
 
 
 @torch.no_grad()

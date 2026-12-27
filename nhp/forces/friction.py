@@ -73,7 +73,7 @@ class Friction(Force):
         """Project the Jenkins force on continuous normal and slip intervals."""
         if self.integration != "event":
             return None
-        from .auto.friction import project_friction
+        from .auto.friction import _project
 
         prescribed = self.a0 is not None
         if pairs.shape[-1] != (1 if prescribed else 2):
@@ -100,11 +100,18 @@ class Friction(Force):
             normal_dc = torch.stack((vertical[0, 0] + preload, zero))
             normal = torch.cat((normal_dc.unsqueeze(0), vertical[1:]), dim=0)
 
-        shear, reaction = project_friction(tangential, normal, tangential_stiffness, coefficient)
+        shear, reaction, whole = _project(
+            tangential, normal, tangential_stiffness, coefficient, 0.5
+        )
         if prescribed:
             return shear[: len(pairs)].unsqueeze(-1)
         # 法向平衡使用相对预载 N - max(N₀, 0)。Only the DC coefficient is shifted.
-        reaction_dc = torch.stack((reaction[0, 0] - torch.relu(preload), zero))
+        dc = (
+            vertical[0, 0]
+            if whole and preload.detach() > 0
+            else reaction[0, 0] - torch.relu(preload)
+        )
+        reaction_dc = torch.stack((dc, zero))
         reaction = torch.cat((reaction_dc.unsqueeze(0), reaction[1:]), dim=0)
         return torch.stack((shear, reaction), dim=-1)
 

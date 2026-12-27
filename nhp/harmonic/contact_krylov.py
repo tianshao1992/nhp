@@ -80,9 +80,11 @@ class KrylovContact(_PortEquation):
         matrix = LinearOperator(shape, matvec=product, dtype=float)
 
         def correct(r):
+            # Tiny residuals still need a nonzero correction below a tight outer tolerance.
+            atol = min(1e-16, 0.1 * np.linalg.norm(r))
             with measure(self.timing_hook, "port.gmres"):
                 update, status = gmres(
-                    matrix, r, M=preconditioner, rtol=1e-10, atol=1e-16, restart=32, maxiter=4
+                    matrix, r, M=preconditioner, rtol=1e-10, atol=atol, restart=32, maxiter=4
                 )
             if status or not np.isfinite(update).all():
                 raise ArithmeticError("Unresolved GMRES correction")
