@@ -24,6 +24,7 @@ CHAPTERS = [
     ("harmonic", "配点与自适应增阶", DOCS / "harmonic.md"),
     ("contact-discovery", "摩擦多解与对照实验", DOCS / "contact_discovery.md"),
     ("contact-survey", "折返追踪与独立复核", DOCS / "contact_survey.md"),
+    ("contact-krylov", "近掠碰与高阶端口求解", DOCS / "contact_krylov.md"),
 ]
 for book in sorted((DOCS / "methods").glob("*.ipynb")):
     first = json.loads(book.read_text(encoding="utf8"))["cells"][0]

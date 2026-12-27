@@ -94,6 +94,8 @@ The [paper catalog](papers/README.md) covers 30 Petrov entries and the Wang isol
 
 **Auditing a contact orbit.** [Three runnable labs](docs/contact_survey.md) examine a neglected seventh harmonic, a pair of intersections hidden inside one continuation step, and a contact missed by a time integrator. Each lab includes an independent check and a counterexample.
 
+**Grazing contact at high order.** In [Lab 13](docs/methods/13_contact_krylov.ipynb) a converged H223 orbit misses a contact that lasts 0.000318 radians. Checking the stationary values of the trial normal force prompts refinement to H1055. The [method note](docs/contact_krylov.md) compares dense and matrix-free corrections and checks event timing against shooting.
+
 ```bash
 git clone https://github.com/tianshao1992/nhp.git
 cd nhp

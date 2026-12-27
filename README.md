@@ -2,7 +2,7 @@
 
 # nhp · 非线性振动的谐波平衡求解器
 
-**Nonlinear Harmonic Balance in PyTorch**　[English](README.en.md) · [更新日志](CHANGELOG.md) · [四本入门教程](demo/tutorials/README.md) · [14 本基础算例](demo/basics/README.md) · [叶冠摩擦与 CPU/GPU 实测](research/benchmarks/README.md) · [工业算例下载与测试](research/benchmarks/industrial/README.md) · [算例解析](docs/showcase.md) · [图解入门](docs/README.md) · [十二个数值实验](docs/methods/README.md) · [论文逐图对照](papers/README.md) · [探索中的算例](research/README.md)
+**Nonlinear Harmonic Balance in PyTorch**　[English](README.en.md) · [更新日志](CHANGELOG.md) · [四本入门教程](demo/tutorials/README.md) · [14 本基础算例](demo/basics/README.md) · [叶冠摩擦与 CPU/GPU 实测](research/benchmarks/README.md) · [工业算例下载与测试](research/benchmarks/industrial/README.md) · [算例解析](docs/showcase.md) · [图解入门](docs/README.md) · [十三个数值实验](docs/methods/README.md) · [论文逐图对照](papers/README.md) · [探索中的算例](research/README.md)
 
 **大型系统求解**　[RTX 3090 与 A40 单卡复测](research/benchmarks/gpu_validation/README.md)从三维弹性多重网格、分区 Schur 迭代和摩擦接触扫参出发，给出固定版本的复算命令、千万自由度测试和内存预算。
 
@@ -172,6 +172,7 @@ $$
 |---|---|---|
 | 大刚度下为什么残差很小，接触力却算错？ | `Gap`、`Friction`、`FrequencySweep` | [刚度 $10^8$ 的间隙](docs/methods/01_gap_integration.ipynb)中，1024 点漏掉整段接触，事件法给出平均力 0.295282 |
 | 接触解残差很小，为什么仍会漏解？ | `AdaptiveContact`、`turn_sections`、`ContactHarmonics.recover` | [三个进阶实验](docs/contact_survey.md)分别展示 H5 漏掉七倍频共振、两根随升阶消失、时域积分跨过短接触 |
+| 短到一个周期万分之一的碰撞，能否检出？ | 解析区间卷积、Newton–GMRES、驻点余量 | [实验 13](docs/methods/13_contact_krylov.ipynb)从 H223 的四次接触追到 H1055 的五次接触，附[时域核验与计时](docs/contact_krylov.md) |
 | 粘滑与分离怎样改变响应？ | [事件积分](nhp/forces/events.py)、伪弧长延拓 | [接触论文图 2–8](papers/2003_friction_interface/README.md)共 44 条轨迹、16,307 个点，按列明的相位与预载假设，37 个选定读数落在估读容差内 |
 | 改变刚度、间隙或预载时峰值如何变化？ | `ParameterSweep`、`ParameterGrid`、`PeakTrack` | [恒预载摩擦寻优](docs/methods/04_resonance.ipynb)得到该模型基频峰的局部最优预载约 410.17 |
 | 导数不连续时怎样追峰？ | `PeakSearch` 双侧复解、局部重扫、参数二分 | [周期分离](papers/2006_direct_resonance/results/fig4_tracking.csv)的 637 个工况中，574 个光滑峰、41 个尖峰候选，22 个窗内未确认 |
