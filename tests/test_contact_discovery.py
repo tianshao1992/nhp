@@ -251,6 +251,36 @@ class ContactDiscoveryTests(unittest.TestCase):
             with self.assertRaisesRegex(ArithmeticError, "bracket"):
                 crossing(None, case, 2, (1, d), (3, d))
 
+    def test_restart_uses_new_seeds_but_preserves_target_and_audit_tolerance(self):
+        case = replace(CASES[31], order=95)
+        tip = Point(10.0, None, 0, 0, "max")
+        end = Point(9.9, None, 0, 0)
+        arcs = [(replace(case, order=h), [end, tip, end]) for h in (159, 191, 223)]
+        module = "research.sparse_solvers.contact_validation."
+        ref = SimpleNamespace(plus_one_distance=0, phase=0, closure=0)
+        with (
+            TemporaryDirectory() as tmp,
+            patch(module + "locate", return_value=(arcs[:1], arcs[0][0], tip, [])),
+            patch(module + "transfer_arcs", return_value=iter(arcs)),
+            patch(module + "intersections", side_effect=[["a", "b"], [], ["c", "d"]]),
+            patch(
+                module + "solve_path", return_value=(dict(k=9.999, accepted=False), [], None)
+            ) as solve,
+            patch(module + "_recheck", return_value=[]) as audit,
+            patch(module + "correct"),
+            patch(module + "time_maximum", return_value=(10, 1, 0, ref)) as time_check,
+        ):
+            validate(Path(tmp), case, targets=[9.999], restart_order=223, stop_duration=0.01)
+            with (Path(tmp) / "counts.csv").open() as f:
+                rows = list(csv.DictReader(f))
+            self.assertEqual([r["count"] for r in rows], ["2", "0", "2"])
+            self.assertEqual([c.args[4] for c in solve.call_args_list], ["c", "d"])
+            self.assertEqual(solve.call_args.args[2].order, 223)
+            self.assertEqual(solve.call_args.args[3], 9.999)
+            self.assertEqual(solve.call_args.args[5].duration_rtol, 0.01)
+            self.assertEqual(audit.call_args.args[2].duration_rtol, 0.02)
+            self.assertEqual(time_check.call_args.args[0].order, 159)
+
     def test_repeated_or_unverified_roots_do_not_increase_coverage(self):
         first = dict(accepted=True, reference=0)
         failed = dict(accepted=False, reference=1)

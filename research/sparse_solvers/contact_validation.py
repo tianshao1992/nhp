@@ -14,7 +14,7 @@ from research.sparse_solvers.contact_branch import CASES, correct
 from research.sparse_solvers.contact_discovery import solve_path, step_row
 from research.sparse_solvers.contact_harmonics import chain
 from research.sparse_solvers.contact_replay import replay, time_maximum
-from research.sparse_solvers.contact_survey import intersections, local_arcs, scan
+from research.sparse_solvers.contact_survey import intersections, local_arcs, scan, transfer_arcs
 from research.sparse_solvers.run import record
 
 FAILURES = (ArithmeticError, ValueError, SolverError, np.linalg.LinAlgError)
@@ -148,19 +148,69 @@ def validate(
     check_each=True,
     margin_factor=0.0,
     krylov_order=None,
+    restart_order=159,
+    targets=None,
+    stop_duration=0.02,
 ):
-    """Validate every candidate from the final search order, including budget exhaustion."""
-    if case.order != 95 or ceiling < 223 or (ceiling - 159) % 32:
-        raise ValueError("Use H95 for discovery and a ceiling of 159+32j with j>=2")
-    if not offsets or len(set(offsets)) != len(offsets) or not all(0 < x < 0.001 for x in offsets):
-        raise ValueError("Choose distinct relative offsets in (0,0.001)")
+    """Fix targets at H159, optionally follow the turn, then restart at the requested order.
+
+    中间某阶无交点时保留零计数。只用重启阶的交点作初值，时域峰仍由 H159 初始化。
+    Explicit stiffness targets take precedence over offsets and never move with the peak.
+    """
+    if (
+        case.order != 95
+        or restart_order < 159
+        or (restart_order - 159) % 32
+        or ceiling < restart_order + 64
+        or (ceiling - 159) % 32
+    ):
+        raise ValueError("Use H95, restart at 159+32j and allow at least two more orders")
+    if targets is None:
+        if (
+            not offsets
+            or len(set(offsets)) != len(offsets)
+            or not all(0 < x < 0.001 for x in offsets)
+        ):
+            raise ValueError("Choose distinct relative offsets in (0,0.001)")
+        requests = [(x, None) for x in offsets]
+    else:
+        targets = tuple(targets)
+        if (
+            not targets
+            or len(set(targets)) != len(targets)
+            or not all(0 < k < np.inf for k in targets)
+        ):
+            raise ValueError("Choose distinct positive finite targets")
+        requests = [(None, k) for k in targets]
+    if not 0 < stop_duration <= 0.02:
+        raise ValueError("Stopping duration tolerance must be in (0, 0.02]")
     policy = AdaptiveContact(
-        tuple(range(159, ceiling + 1, 32)), probe=probe, margin_factor=margin_factor
+        tuple(range(restart_order, ceiling + 1, 32)),
+        probe=probe,
+        margin_factor=margin_factor,
+        duration_rtol=stop_duration,
     )
     model = chain(4)
     solver = ContactHarmonics(*model)
     try:
-        arcs, fine, peak, targets = locate(solver, case, bounds, limit, offsets)
+        arcs, anchor, peak, generated = locate(
+            solver, case, bounds, limit, offsets if targets is None else ()
+        )
+        if targets is None:
+            targets = generated
+        else:
+            offsets = [1 - k / peak.k for k in targets]
+            if min(targets) <= max(max(p[-1].k, p[0].k) for _, p in arcs):
+                raise ArithmeticError("Target below the return range")
+        requests = list(zip(offsets, targets, strict=True))
+        if restart_order > anchor.order:
+            orders = range(anchor.order + 32, restart_order + 1, 32)
+            follow = transfer_arcs(solver, anchor, arcs[-1][1], orders, targets=targets)
+            next(follow)  # already in arcs
+            arcs.extend(follow)
+        fine = arcs[-1][0]
+        if fine.order != restart_order:
+            raise ArithmeticError("Missing restart order")
     except FAILURES as exc:
         # H159 未夹住时只有相对偏移量。Keep every request, without inventing k.
         write_csv(
@@ -168,7 +218,7 @@ def validate(
             [
                 dict(
                     offset=x,
-                    k=None,
+                    k=k,
                     expected=2,
                     found=None,
                     search_error=str(exc),
@@ -176,7 +226,7 @@ def validate(
                     replayed=0,
                     verified=0,
                 )
-                for x in offsets
+                for x, k in requests
             ],
         )
         raise
@@ -189,7 +239,16 @@ def validate(
                 count, error = len(seeds), ""
             except FAILURES as exc:
                 seeds, count, error = [], None, str(exc)
-            counts.append(dict(k=k, order=level.order, maximum=tip.k, count=count, error=error))
+            counts.append(
+                dict(
+                    k=k,
+                    order=level.order,
+                    maximum=tip.k,
+                    fallback=tip.fallback,
+                    count=count,
+                    error=error,
+                )
+            )
         write_csv(folder / "counts.csv", counts)
         for index, seed in enumerate(seeds):
             row, steps, out = solve_path(
@@ -214,7 +273,8 @@ def validate(
     from_time, coverage = [], []
     for offset, k in zip(offsets, targets, strict=True):
         group = [d for d in decisions if d[0]["k"] == k]
-        rows = _recheck(fine, group, policy, difference)
+        # 停阶可从严，事后验收的 2% 不变。
+        rows = _recheck(fine, group, replace(policy, duration_rtol=0.02), difference)
         from_time.extend(rows)
         search = next(c for c in counts if c["k"] == k and c["order"] == fine.order)
         coverage.append(
@@ -234,8 +294,10 @@ def validate(
         write_csv(folder / "audit.csv", [fields | r for r in from_time])
     print("Paired targets", sum(c["verified"] == 2 for c in coverage), "/", len(targets))
     print("Time checks", sum(r["verified"] for r in from_time), "/", 2 * len(targets), flush=True)
-    tip = correct(solver, fine.law(peak.k), fine.order, peak.d, omega=fine.omega, verify_only=True)
-    kn, width, slope, ref = time_maximum(fine, peak.k, tip)
+    tip = correct(
+        solver, anchor.law(peak.k), anchor.order, peak.d, omega=anchor.omega, verify_only=True
+    )
+    kn, width, slope, ref = time_maximum(anchor, peak.k, tip)
     write_csv(
         folder / "time.csv",
         [
@@ -258,7 +320,13 @@ def main():
     parser.add_argument("--bounds", nargs=2, type=float, default=[177.83, 1250.0])
     parser.add_argument("--step", type=float, default=3e-4)
     parser.add_argument("--limit", type=int, default=500)
-    parser.add_argument("--offsets", nargs="+", type=float, default=[0.00035, 0.0001, 0.000015])
+    group = parser.add_mutually_exclusive_group()
+    group.add_argument("--offsets", nargs="+", type=float, default=[0.00035, 0.0001, 0.000015])
+    group.add_argument(
+        "--targets", nargs="+", type=float, help="Keep the same stiffness across runs"
+    )
+    parser.add_argument("--restart-order", type=int, default=159)
+    parser.add_argument("--stop-duration", type=float, default=0.02)
     parser.add_argument("--probe", type=int, default=47)
     parser.add_argument(
         "--margin-factor",
@@ -285,6 +353,9 @@ def main():
             bounds=args.bounds,
             limit=args.limit,
             offsets=args.offsets,
+            targets=args.targets,
+            restart_order=args.restart_order,
+            stop_duration=args.stop_duration,
             probe=args.probe,
             ceiling=args.ceiling,
             difference=args.difference,
