@@ -131,6 +131,86 @@ for s, r in zip(shifts, basis.solve_many(shifts, block=2, rtol=1e-10), strict=Tr
 
 两个复基上限为 $16n(2m+1)$ 字节，$m$ 为最大基维数。块宽为 $B$ 时大数组额外占用约 $3\times16nB$ 字节，另计分解因子和保留的输出。块内后续频点可能在首列交付前扩基。内存紧张时减小块宽或逐个消费生成器。
 
+### 轻阻尼共振附近如何核验原方程
+
+接近固有频率时，弹性力和惯性力都可能远大于外力。分开舍入 $Kx$ 与 $\sigma Mx$ 后再相减，残差可能恰好为零，也可能把正确的刚体平移判为失衡。预先组装 $K-\sigma M$ 同样会丢失乘积的低位。以一个单位质量振子为例，$K=3$、$b=1$、$\sigma=3-2^{-40}$ 时，双精度输入对应的精确位移是 $2^{40}$。这里可直接以 $|1-(3-\sigma)x|$ 独立检查。
+
+~~~python
+from scipy import sparse
+from nhp.fem import ShiftedKrylov
+
+s = 3.0 - 2.0**-40
+for steps in (0, 1, 2):
+    basis = ShiftedKrylov(sparse.eye(1) * 3, sparse.eye(1), [1.0], 0,
+                          lambda v: v / 3, refine_steps=steps)
+    result = basis.solve(s, rtol=1e-8)
+    actual = abs(1 - (3 - s) * result.x[0])
+    assert abs(actual - result.residual) <= 1e-15
+    assert result.converged == (actual <= 1e-8)
+    print(result.dimension, result.refinements, actual, result.converged)
+~~~
+
+| 复核与修正 | 对当次返回位移独立回代 | 是否接受 |
+|---|---:|---|
+| 先前只用普通稀疏乘法 | $1.22\times10^{-4}$ | 误报为零 |
+| 补偿复核，禁止修正 | $1.22\times10^{-4}$ | 否 |
+| 最多一次修正 | $1.49\times10^{-8}$ | 否 |
+| 最多两次修正，当前默认 | $1.82\times10^{-12}$ | 是 |
+
+**先判断舍入会不会改变结论。** 对整列先用稀疏矩阵的最大元素、最大行列宽度和解的范数估算。若相对残差与容差的距离落在估计误差内，再计算逐行量级。令 $w_{K,i}$ 与 $w_{M,i}$ 是两矩阵第 $i$ 行的存储项数，$\epsilon$ 为双精度机器精度。第二次估算采用
+
+$$
+e_i=8\epsilon\left[(w_{K,i}+4)(|K|\,|x|)_i+
+|\sigma|(w_{M,i}+4)(|M|\,|x|)_i\right].
+$$
+
+按 $\|e\|_2/\|b\|_2+8\epsilon$ 筛选。绝对值按存储项取，避免重复下标先相消。第二级按需缓存两个绝对值矩阵和行权重。单个很硬的支座若几乎不动，其影响也很小。4,096 自由度合成三对角弹簧链，首节点刚度另加 $10^8$、首项零载荷时，八个移位的补偿复核从八次降到零次。配对的位移逐项相同，逐行有理数验收均通过。两节点强耦合弹簧的共同平移仍需补偿。
+
+**有疑问时再计算乘积和。** [原方程复核](../nhp/fem/residual.py)将实虚部展开为双精度乘积与低位余项，在同一行内累加 $b-Kx+M(\sigma x)$。对至少 512 行的候选，可按块提取落在同一二进制网格上的高位，用整数有效位能容纳的宽度保证高位求和精确。再累加尾项并估算其舍入误差。若该误差可能改变验收，或达到残差的千分之一，则回退到逐行 `math.fsum`。分块按每个矩阵最多 65,536 个非零元规划，单行过宽会超出此数。各项应在正常指数范围内。上述筛选不能恢复装配时丢失的项，亦不能保证病态矩阵的位移误差与残差一样小。
+
+**用原有基修正。** 可继续扩基时优先扩基。基耗尽且补偿复核仍超差时，用残差 $r$ 的投影 $V_{j+1}^*r$ 替换小最小二乘问题的右端，以 $x+U_j\delta y$ 为候选。若 Arnoldi 已精确终止，只用实际保存的向量。修正前后均逐行复核，只有残差严格下降才保留。`refinements` 记录实际保留次数。无需重新分解或回代锚点，但每次要重建全场和检查原方程。精确奇异、错误的锚点逆和无法表示的解仍可能不收敛。可运行 `python -m unittest tests.test_shifted tests.test_gyro_response tests.test_residual`。
+
+### 真实结构扫频的核验代价
+
+[陀螺仪算例](../research/sparse_solvers/gyro.py)采用 Oberwolfach/gyro 的 17,361 个自由度和 12 个检测通道。刚度比例阻尼 $\beta=10^{-6}$ s，激励为 $0.055$ 微牛，按 $e^{i\omega t}$ 约定取 $a=1+i\omega\beta$。下例需要已校验的 gyro.mat 和 PARDISO。用独立的复 SuperLU 逐频直接解验证全场和测点。
+
+~~~python
+import numpy as np
+from scipy.sparse.linalg import splu
+from nhp.fem import ShiftedKrylov, pardiso_sequence
+from research.sparse_solvers.gyro import HZ, FORCE_N, BETA_S
+from research.sparse_solvers.industrial_data import suite
+
+p = suite("gyro")
+K, aux = p["A"].tocsr(), p["aux"]
+K.sort_indices()
+M, C = aux["M"].tocsr(), aux["C"]
+b = FORCE_N * aux["B"].toarray().ravel()
+w = 2 * np.pi * np.array(HZ)
+a = 1 + 1j * w * BETA_S
+s = w**2 / a
+with pardiso_sequence(K - s[0]*M, threads=1) as solve:
+    basis = ShiftedKrylov(K, M, b, s[0], solve, max_basis=24)
+    fields = [basis.solve(t, rtol=1e-8) for t in s]
+for omega, factor, field in zip(w, a, fields, strict=True):
+    Z = factor*K - omega**2*M
+    x = field.x / factor
+    ref = splu(Z.tocsc(), permc_spec="MMD_AT_PLUS_A").solve(b)
+    assert field.converged and np.linalg.norm(Z@x-b) <= 1e-8*np.linalg.norm(b)
+    assert np.linalg.norm(x-ref) < 1e-7*np.linalg.norm(ref)
+    assert np.linalg.norm(C@(x-ref)) < 1e-7*np.linalg.norm(C@ref)
+~~~
+
+Windows 单线程，SciPy 1.17.1，逐点求解 1800、2300、2384、2398.8、2600 Hz。按正反顺序交替，预热一轮，正式四轮。每轮重建锚点分解和基并释放，独立验证在计时外。下表均启用补偿验收和最多两次校正。
+
+| 实现 | 补偿调用次数 | 补偿中位耗时 | 五频总中位耗时及范围 |
+|---|---:|---:|---:|
+| 全局估计、逐行复核 | 10 | 6.691 s | 7.244 s（7.159–7.321） |
+| 加逐行力估计 | 7 | 4.619 s | 5.174 s（5.122–5.306） |
+| 再加高低位分块求和 | 7 | 0.552 s | 1.140 s（1.073–1.164） |
+
+三组同频位移摘要一致，基最终为九维，没有触发修正。直接复动刚度相对残差最大约 $2.82\times10^{-9}$，全场相对差最大 $1.65\times10^{-8}$，通道向量相对差最大 $1.97\times10^{-8}$。这里比较同一精度策略的实现代价。要选择直接法、静刚度预条件 GMRES 或移位法，仍需在目标机器上对相同频带作端到端对照。
+
 ## 谐波回代的量纲
 
 全阶复核要同时检测由端口反力和由恢复位移重新投影的反力。对 $Z_h=K-(h\omega)^2M+i h\omega C$，残差指标为

@@ -201,7 +201,7 @@ for p in (points[0], points[-1]):
 </tr>
 <tr>
 <td>检查复用收益与求解精度</td>
-<td><a href="#reuse-checks">分层耦合与排序、cuDSS 重分解、多移位和扫频终点</a> · <a href="#warp-distributed">GPU 与 CPU 分阶段选择</a></td>
+<td><a href="#reuse-checks">分层耦合与排序、cuDSS 重分解、复移位共振核验和扫频终点</a> · <a href="#warp-distributed">GPU 与 CPU 分阶段选择</a></td>
 </tr>
 <tr>
 <td>找出扫频遗漏的孤立解</td>
@@ -2068,6 +2068,117 @@ for s, r in zip(shifts, basis.solve_many(shifts, block=2, rtol=1e-10), strict=Tr
     assert r.converged
     assert np.linalg.norm((k-s*m) @ r.x - b) &lt;= 1e-10*np.linalg.norm(b)</code></pre>
 <p>两个复基上限为 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>16</mn><mi>n</mi><mo stretchy="false" form="prefix">(</mo><mn>2</mn><mi>m</mi><mo>+</mo><mn>1</mn><mo stretchy="false" form="postfix">)</mo></mrow><annotation encoding="application/x-tex">16n(2m+1)</annotation></semantics></math> 字节，<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>m</mi><annotation encoding="application/x-tex">m</annotation></semantics></math> 为最大基维数。块宽为 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>B</mi><annotation encoding="application/x-tex">B</annotation></semantics></math> 时大数组额外占用约 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>3</mn><mo>×</mo><mn>16</mn><mi>n</mi><mi>B</mi></mrow><annotation encoding="application/x-tex">3\times16nB</annotation></semantics></math> 字节，另计分解因子和保留的输出。块内后续频点可能在首列交付前扩基。内存紧张时减小块宽或逐个消费生成器。</p>
+<h2>轻阻尼共振附近如何核验原方程</h2>
+<p>接近固有频率时，弹性力和惯性力都可能远大于外力。分开舍入 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>K</mi><mi>x</mi></mrow><annotation encoding="application/x-tex">Kx</annotation></semantics></math> 与 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>σ</mi><mi>M</mi><mi>x</mi></mrow><annotation encoding="application/x-tex">\sigma Mx</annotation></semantics></math> 后再相减，残差可能恰好为零，也可能把正确的刚体平移判为失衡。预先组装 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>K</mi><mo>−</mo><mi>σ</mi><mi>M</mi></mrow><annotation encoding="application/x-tex">K-\sigma M</annotation></semantics></math> 同样会丢失乘积的低位。以一个单位质量振子为例，<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>K</mi><mo>=</mo><mn>3</mn></mrow><annotation encoding="application/x-tex">K=3</annotation></semantics></math>、<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>b</mi><mo>=</mo><mn>1</mn></mrow><annotation encoding="application/x-tex">b=1</annotation></semantics></math>、<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>σ</mi><mo>=</mo><mn>3</mn><mo>−</mo><msup><mn>2</mn><mrow><mi>−</mi><mn>40</mn></mrow></msup></mrow><annotation encoding="application/x-tex">\sigma=3-2^{-40}</annotation></semantics></math> 时，双精度输入对应的精确位移是 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msup><mn>2</mn><mn>40</mn></msup><annotation encoding="application/x-tex">2^{40}</annotation></semantics></math>。这里可直接以 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="false" form="prefix">|</mo><mn>1</mn><mo>−</mo><mo stretchy="false" form="prefix">(</mo><mn>3</mn><mo>−</mo><mi>σ</mi><mo stretchy="false" form="postfix">)</mo><mi>x</mi><mo stretchy="false" form="prefix">|</mo></mrow><annotation encoding="application/x-tex">|1-(3-\sigma)x|</annotation></semantics></math> 独立检查。</p>
+<pre class="python"><code>from scipy import sparse
+from nhp.fem import ShiftedKrylov
+
+s = 3.0 - 2.0**-40
+for steps in (0, 1, 2):
+    basis = ShiftedKrylov(sparse.eye(1) * 3, sparse.eye(1), [1.0], 0,
+                          lambda v: v / 3, refine_steps=steps)
+    result = basis.solve(s, rtol=1e-8)
+    actual = abs(1 - (3 - s) * result.x[0])
+    assert abs(actual - result.residual) &lt;= 1e-15
+    assert result.converged == (actual &lt;= 1e-8)
+    print(result.dimension, result.refinements, actual, result.converged)</code></pre>
+<table>
+<thead>
+<tr>
+<th>复核与修正</th>
+<th style="text-align: right;">对当次返回位移独立回代</th>
+<th>是否接受</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>先前只用普通稀疏乘法</td>
+<td style="text-align: right;"><math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>1.22</mn><mo>×</mo><msup><mn>10</mn><mrow><mi>−</mi><mn>4</mn></mrow></msup></mrow><annotation encoding="application/x-tex">1.22\times10^{-4}</annotation></semantics></math></td>
+<td>误报为零</td>
+</tr>
+<tr>
+<td>补偿复核，禁止修正</td>
+<td style="text-align: right;"><math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>1.22</mn><mo>×</mo><msup><mn>10</mn><mrow><mi>−</mi><mn>4</mn></mrow></msup></mrow><annotation encoding="application/x-tex">1.22\times10^{-4}</annotation></semantics></math></td>
+<td>否</td>
+</tr>
+<tr>
+<td>最多一次修正</td>
+<td style="text-align: right;"><math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>1.49</mn><mo>×</mo><msup><mn>10</mn><mrow><mi>−</mi><mn>8</mn></mrow></msup></mrow><annotation encoding="application/x-tex">1.49\times10^{-8}</annotation></semantics></math></td>
+<td>否</td>
+</tr>
+<tr>
+<td>最多两次修正，当前默认</td>
+<td style="text-align: right;"><math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>1.82</mn><mo>×</mo><msup><mn>10</mn><mrow><mi>−</mi><mn>12</mn></mrow></msup></mrow><annotation encoding="application/x-tex">1.82\times10^{-12}</annotation></semantics></math></td>
+<td>是</td>
+</tr>
+</tbody>
+</table>
+<p><strong>先判断舍入会不会改变结论。</strong> 对整列先用稀疏矩阵的最大元素、最大行列宽度和解的范数估算。若相对残差与容差的距离落在估计误差内，再计算逐行量级。令 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>w</mi><mrow><mi>K</mi><mo>,</mo><mi>i</mi></mrow></msub><annotation encoding="application/x-tex">w_{K,i}</annotation></semantics></math> 与 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>w</mi><mrow><mi>M</mi><mo>,</mo><mi>i</mi></mrow></msub><annotation encoding="application/x-tex">w_{M,i}</annotation></semantics></math> 是两矩阵第 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>i</mi><annotation encoding="application/x-tex">i</annotation></semantics></math> 行的存储项数，<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>ϵ</mi><annotation encoding="application/x-tex">\epsilon</annotation></semantics></math> 为双精度机器精度。第二次估算采用</p>
+<p><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>e</mi><mi>i</mi></msub><mo>=</mo><mn>8</mn><mi>ϵ</mi><mrow><mo stretchy="true" form="prefix">[</mo><mo stretchy="false" form="prefix">(</mo><msub><mi>w</mi><mrow><mi>K</mi><mo>,</mo><mi>i</mi></mrow></msub><mo>+</mo><mn>4</mn><mo stretchy="false" form="postfix">)</mo><mo stretchy="false" form="prefix">(</mo><mo stretchy="false" form="prefix">|</mo><mi>K</mi><mo stretchy="false" form="prefix">|</mo><mspace width="0.167em"></mspace><mo stretchy="false" form="prefix">|</mo><mi>x</mi><mo stretchy="false" form="prefix">|</mo><msub><mo stretchy="false" form="postfix">)</mo><mi>i</mi></msub><mo>+</mo><mo stretchy="false" form="prefix">|</mo><mi>σ</mi><mo stretchy="false" form="prefix">|</mo><mo stretchy="false" form="prefix">(</mo><msub><mi>w</mi><mrow><mi>M</mi><mo>,</mo><mi>i</mi></mrow></msub><mo>+</mo><mn>4</mn><mo stretchy="false" form="postfix">)</mo><mo stretchy="false" form="prefix">(</mo><mo stretchy="false" form="prefix">|</mo><mi>M</mi><mo stretchy="false" form="prefix">|</mo><mspace width="0.167em"></mspace><mo stretchy="false" form="prefix">|</mo><mi>x</mi><mo stretchy="false" form="prefix">|</mo><msub><mo stretchy="false" form="postfix">)</mo><mi>i</mi></msub><mo stretchy="true" form="postfix">]</mo></mrow><mi>.</mi></mrow><annotation encoding="application/x-tex">
+e_i=8\epsilon\left[(w_{K,i}+4)(|K|\,|x|)_i+
+|\sigma|(w_{M,i}+4)(|M|\,|x|)_i\right].
+</annotation></semantics></math></p>
+<p>按 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="false" form="postfix">∥</mo><mi>e</mi><msub><mo stretchy="false" form="postfix">∥</mo><mn>2</mn></msub><mi>/</mi><mo stretchy="false" form="postfix">∥</mo><mi>b</mi><msub><mo stretchy="false" form="postfix">∥</mo><mn>2</mn></msub><mo>+</mo><mn>8</mn><mi>ϵ</mi></mrow><annotation encoding="application/x-tex">\|e\|_2/\|b\|_2+8\epsilon</annotation></semantics></math> 筛选。绝对值按存储项取，避免重复下标先相消。第二级按需缓存两个绝对值矩阵和行权重。单个很硬的支座若几乎不动，其影响也很小。4,096 自由度合成三对角弹簧链，首节点刚度另加 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msup><mn>10</mn><mn>8</mn></msup><annotation encoding="application/x-tex">10^8</annotation></semantics></math>、首项零载荷时，八个移位的补偿复核从八次降到零次。配对的位移逐项相同，逐行有理数验收均通过。两节点强耦合弹簧的共同平移仍需补偿。</p>
+<p><strong>有疑问时再计算乘积和。</strong> <a href="../nhp/fem/residual.py">原方程复核</a>将实虚部展开为双精度乘积与低位余项，在同一行内累加 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>b</mi><mo>−</mo><mi>K</mi><mi>x</mi><mo>+</mo><mi>M</mi><mo stretchy="false" form="prefix">(</mo><mi>σ</mi><mi>x</mi><mo stretchy="false" form="postfix">)</mo></mrow><annotation encoding="application/x-tex">b-Kx+M(\sigma x)</annotation></semantics></math>。对至少 512 行的候选，可按块提取落在同一二进制网格上的高位，用整数有效位能容纳的宽度保证高位求和精确。再累加尾项并估算其舍入误差。若该误差可能改变验收，或达到残差的千分之一，则回退到逐行 <code>math.fsum</code>。分块按每个矩阵最多 65,536 个非零元规划，单行过宽会超出此数。各项应在正常指数范围内。上述筛选不能恢复装配时丢失的项，亦不能保证病态矩阵的位移误差与残差一样小。</p>
+<p><strong>用原有基修正。</strong> 可继续扩基时优先扩基。基耗尽且补偿复核仍超差时，用残差 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>r</mi><annotation encoding="application/x-tex">r</annotation></semantics></math> 的投影 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msubsup><mi>V</mi><mrow><mi>j</mi><mo>+</mo><mn>1</mn></mrow><mo>*</mo></msubsup><mi>r</mi></mrow><annotation encoding="application/x-tex">V_{j+1}^*r</annotation></semantics></math> 替换小最小二乘问题的右端，以 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>x</mi><mo>+</mo><msub><mi>U</mi><mi>j</mi></msub><mi>δ</mi><mi>y</mi></mrow><annotation encoding="application/x-tex">x+U_j\delta y</annotation></semantics></math> 为候选。若 Arnoldi 已精确终止，只用实际保存的向量。修正前后均逐行复核，只有残差严格下降才保留。<code>refinements</code> 记录实际保留次数。无需重新分解或回代锚点，但每次要重建全场和检查原方程。精确奇异、错误的锚点逆和无法表示的解仍可能不收敛。可运行 <code>python -m unittest tests.test_shifted tests.test_gyro_response tests.test_residual</code>。</p>
+<h2>真实结构扫频的核验代价</h2>
+<p><a href="../research/sparse_solvers/gyro.py">陀螺仪算例</a>采用 Oberwolfach/gyro 的 17,361 个自由度和 12 个检测通道。刚度比例阻尼 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>β</mi><mo>=</mo><msup><mn>10</mn><mrow><mi>−</mi><mn>6</mn></mrow></msup></mrow><annotation encoding="application/x-tex">\beta=10^{-6}</annotation></semantics></math> s，激励为 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mn>0.055</mn><annotation encoding="application/x-tex">0.055</annotation></semantics></math> 微牛，按 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msup><mi>e</mi><mrow><mi>i</mi><mi>ω</mi><mi>t</mi></mrow></msup><annotation encoding="application/x-tex">e^{i\omega t}</annotation></semantics></math> 约定取 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>a</mi><mo>=</mo><mn>1</mn><mo>+</mo><mi>i</mi><mi>ω</mi><mi>β</mi></mrow><annotation encoding="application/x-tex">a=1+i\omega\beta</annotation></semantics></math>。下例需要已校验的 gyro.mat 和 PARDISO。用独立的复 SuperLU 逐频直接解验证全场和测点。</p>
+<pre class="python"><code>import numpy as np
+from scipy.sparse.linalg import splu
+from nhp.fem import ShiftedKrylov, pardiso_sequence
+from research.sparse_solvers.gyro import HZ, FORCE_N, BETA_S
+from research.sparse_solvers.industrial_data import suite
+
+p = suite(&quot;gyro&quot;)
+K, aux = p[&quot;A&quot;].tocsr(), p[&quot;aux&quot;]
+K.sort_indices()
+M, C = aux[&quot;M&quot;].tocsr(), aux[&quot;C&quot;]
+b = FORCE_N * aux[&quot;B&quot;].toarray().ravel()
+w = 2 * np.pi * np.array(HZ)
+a = 1 + 1j * w * BETA_S
+s = w**2 / a
+with pardiso_sequence(K - s[0]*M, threads=1) as solve:
+    basis = ShiftedKrylov(K, M, b, s[0], solve, max_basis=24)
+    fields = [basis.solve(t, rtol=1e-8) for t in s]
+for omega, factor, field in zip(w, a, fields, strict=True):
+    Z = factor*K - omega**2*M
+    x = field.x / factor
+    ref = splu(Z.tocsc(), permc_spec=&quot;MMD_AT_PLUS_A&quot;).solve(b)
+    assert field.converged and np.linalg.norm(Z@x-b) &lt;= 1e-8*np.linalg.norm(b)
+    assert np.linalg.norm(x-ref) &lt; 1e-7*np.linalg.norm(ref)
+    assert np.linalg.norm(C@(x-ref)) &lt; 1e-7*np.linalg.norm(C@ref)</code></pre>
+<p>Windows 单线程，SciPy 1.17.1，逐点求解 1800、2300、2384、2398.8、2600 Hz。按正反顺序交替，预热一轮，正式四轮。每轮重建锚点分解和基并释放，独立验证在计时外。下表均启用补偿验收和最多两次校正。</p>
+<table>
+<thead>
+<tr>
+<th>实现</th>
+<th style="text-align: right;">补偿调用次数</th>
+<th style="text-align: right;">补偿中位耗时</th>
+<th style="text-align: right;">五频总中位耗时及范围</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>全局估计、逐行复核</td>
+<td style="text-align: right;">10</td>
+<td style="text-align: right;">6.691 s</td>
+<td style="text-align: right;">7.244 s（7.159–7.321）</td>
+</tr>
+<tr>
+<td>加逐行力估计</td>
+<td style="text-align: right;">7</td>
+<td style="text-align: right;">4.619 s</td>
+<td style="text-align: right;">5.174 s（5.122–5.306）</td>
+</tr>
+<tr>
+<td>再加高低位分块求和</td>
+<td style="text-align: right;">7</td>
+<td style="text-align: right;">0.552 s</td>
+<td style="text-align: right;">1.140 s（1.073–1.164）</td>
+</tr>
+</tbody>
+</table>
+<p>三组同频位移摘要一致，基最终为九维，没有触发修正。直接复动刚度相对残差最大约 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>2.82</mn><mo>×</mo><msup><mn>10</mn><mrow><mi>−</mi><mn>9</mn></mrow></msup></mrow><annotation encoding="application/x-tex">2.82\times10^{-9}</annotation></semantics></math>，全场相对差最大 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>1.65</mn><mo>×</mo><msup><mn>10</mn><mrow><mi>−</mi><mn>8</mn></mrow></msup></mrow><annotation encoding="application/x-tex">1.65\times10^{-8}</annotation></semantics></math>，通道向量相对差最大 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>1.97</mn><mo>×</mo><msup><mn>10</mn><mrow><mi>−</mi><mn>8</mn></mrow></msup></mrow><annotation encoding="application/x-tex">1.97\times10^{-8}</annotation></semantics></math>。这里比较同一精度策略的实现代价。要选择直接法、静刚度预条件 GMRES 或移位法，仍需在目标机器上对相同频带作端到端对照。</p>
 <h2>谐波回代的量纲</h2>
 <p>全阶复核要同时检测由端口反力和由恢复位移重新投影的反力。对 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>Z</mi><mi>h</mi></msub><mo>=</mo><mi>K</mi><mo>−</mo><mo stretchy="false" form="prefix">(</mo><mi>h</mi><mi>ω</mi><msup><mo stretchy="false" form="postfix">)</mo><mn>2</mn></msup><mi>M</mi><mo>+</mo><mi>i</mi><mi>h</mi><mi>ω</mi><mi>C</mi></mrow><annotation encoding="application/x-tex">Z_h=K-(h\omega)^2M+i h\omega C</annotation></semantics></math>，残差指标为</p>
 <p><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>η</mi><mo>=</mo><mfrac><msup><mrow><mo stretchy="true" form="prefix">(</mo><munder><mo>∑</mo><mi>h</mi></munder><mo stretchy="false" form="postfix">∥</mo><msub><mi>Z</mi><mi>h</mi></msub><msub><mi>u</mi><mi>h</mi></msub><mo>+</mo><mi>V</mi><msub><mi>f</mi><mi>h</mi></msub><mo>−</mo><mi>L</mi><msub><mi>b</mi><mi>h</mi></msub><msubsup><mo stretchy="false" form="postfix">∥</mo><mn>2</mn><mn>2</mn></msubsup><mo stretchy="true" form="postfix">)</mo></mrow><mrow><mn>1</mn><mi>/</mi><mn>2</mn></mrow></msup><msup><mrow><mo stretchy="true" form="prefix">(</mo><munder><mo>∑</mo><mi>h</mi></munder><mo stretchy="false" form="postfix">∥</mo><mi>L</mi><msub><mi>b</mi><mi>h</mi></msub><msubsup><mo stretchy="false" form="postfix">∥</mo><mn>2</mn><mn>2</mn></msubsup><mo stretchy="true" form="postfix">)</mo></mrow><mrow><mn>1</mn><mi>/</mi><mn>2</mn></mrow></msup></mfrac><mi>.</mi></mrow><annotation encoding="application/x-tex">
