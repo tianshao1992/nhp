@@ -34,6 +34,48 @@ python -m docs.build_pages
 
 </details>
 
+## 2026-12-28 · 叶冠分区扫频保持相位数一致
+
+**影响** `2020_blade_root_joint` 只在 Anderson 超出步数时，保持相同初值、谐波和时间离散改用 Newton。结果新增 `iteration`，原来的 `first_failure` 继续保留。
+
+**复核** 已运行 `python -m papers.2020_blade_root_joint.fem` 及 `tests.test_petrov_contacts`。固定 64 相位的 39 次计算通过全阶平衡及能量核验。独立双方法试验的失败位置随舍入而变，见[成对比较](docs/distributed_balance.md)。
+
+- [3c4ee73](https://github.com/tianshao1992/nhp/commit/3c4ee7334143beec36d533ad01e71ab09797ac1b) Retry stalled shroud solves with Newton on the same phase grid
+
+## 2026-12-28 · 相位延拓、横向失稳及对称性破缺
+
+**影响** 双切向叶冠通过法向相位越过折点，逐谐波回代核验同频三根。单法向接头单独做波数分块、整环单周期矩阵及独立时域积分。两种接头的稳定性结论不能混用。
+
+**复核** 已运行 `papers.2018_instability_boundary` 下 `distributed_folds`、`bloch` 和 `symmetry`。网格 1、2、3 上以 H3、5、7 重求双切向极值。见[折返](docs/shroud_branches.md)、[横向扰动](docs/shroud_bloch.md)及[整环时程](docs/shroud_symmetry.md)。
+
+- [c17ae30](https://github.com/tianshao1992/nhp/commit/c17ae3084555cb911e2a9f5a1814152bcf5d3dca) Trace distributed folds in phase and test transverse instability and broken symmetry on the disk
+
+## 2026-12-28 · 连续摩擦参考与局部闭合
+
+**影响** 全周期贴合时用最小偏置与两圆盘交点改善弱收缩闭合。独立的 `jenkins_reference.reference` 计算连续滑移和离散投影误差，要求严格正压。
+
+**复核** 已运行 `tests.test_jenkins_reference` 以及局部闭合回归，覆盖圆周滑移、单向解析功、擦边拒绝和叶冠固定轨道。见[弱收缩](docs/jenkins_closure.md)和[误差拆分](docs/jenkins_reference.md)。
+
+- [b0973a4](https://github.com/tianshao1992/nhp/commit/b0973a49ce4bc82bd5a99d9f013bf85b1ed6cc54) Separate continuous slip evolution from harmonic projection error
+- [d9af4b6](https://github.com/tianshao1992/nhp/commit/d9af4b67ae1923858182b804eeba2d69df005d83) Resolve weakly contracting slider histories with a verified two-disk seed
+
+## 2026-12-28 · 分布式谐波平衡和受迫峰灵敏度
+
+**影响** 加入 `JenkinsBalance` 的矩阵自由 Newton、相位锁定及转置，受迫峰必须通过两侧重平衡。全阶有限元按实际反力与伴随载荷复算。[实验 19](docs/methods/19_sampling_phase.ipynb)展示采样伪峰。
+
+**复核** 已运行 `tests.test_distributed_balance`、`tests.test_shroud_peaks`，四档 H8 模型完成 3 N 峰值回代。见[驻点验收及适用边界](docs/shroud_peaks.md)。
+
+- [b0f98cd](https://github.com/tianshao1992/nhp/commit/b0f98cdff722e5202ae21bb9d586f5037d0bde5b) Track distributed EO4 resonances and verify peak sensitivities with full FE adjoints
+- [990a1e1](https://github.com/tianshao1992/nhp/commit/990a1e190e67f5ea531d85eb2c873120ead9f768) Solve distributed contact with phase-aware Newton and matrix-free adjoints
+
+## 2026-12-27 · 双切向滑移的离散解析切线
+
+**影响** `jenkins_tangent.project_and_tangent` 同时计算周期力与局部切线，区分全粘、滑移和开闭弧，模糊事件要求显式选择差分回退。
+
+**复核** 已运行 `tests.test_jenkins_tangent`，包括方向导数、边界失败与独立重放。见[局部变分](docs/jenkins_tangent.md)。
+
+- [c21083d](https://github.com/tianshao1992/nhp/commit/c21083d65a51da374af68d612e574a6813271dcc) Differentiate periodic two-tangent Jenkins histories and test unresolved slip
+
 ## 2026-12-27 · 叶冠分区、全阶回代与切向微滑漏判
 
 **影响** `nhp.fem.port_receptance` 按列块投影端口柔度。`nhp.harmonic.jenkins` 提供双切向平衡、全粘反证和切向步数加密，`refine_jenkins` 默认要求连续两次通过，预算耗尽时需检查最后一项 `passed`。2019 年算例复用同一求解器。新增[加密叶冠算例](docs/shroud_patches.md)和[实验 18](docs/methods/18_shroud_stick.ipynb)。保留原有面积平均模型与论文复算边界。
