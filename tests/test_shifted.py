@@ -50,6 +50,37 @@ class ShiftedTests(unittest.TestCase):
             self.assertLess(field.residual, 1e-14)
             assert_allclose(field.x, 4 / 3, rtol=1e-14)
 
+    def test_large_stationary_support_does_not_force_full_replay(self):
+        # The stiff degree of freedom is unloaded. Its displacement vanishes,
+        # so it cannot contaminate the balance on the second degree of freedom.
+        k = sparse.diags([2.0**44, 3.0], format="csr")
+        m = sparse.eye(2)
+        b = np.array([0.0, 1.0])
+        solver = ShiftedKrylov(k, m, b, 0, lambda v: v / k.diagonal())
+        with patch("nhp.fem.shifted._pencil_residual", wraps=_pencil_residual) as replay:
+            first, second = solver.solve_many([0.25, 0.5j])
+            third = solver.solve(0.25)
+            self.assertTrue(first.converged and second.converged and third.converged)
+            assert_allclose(first.x, b / 2.75)
+            assert_allclose(second.x, b / (3 - 0.5j))
+            replay.assert_not_called()
+            # The same pencil near resonance must still go through compensation.
+            near = solver.solve(3.0 - 2.0**-40)
+            self.assertTrue(near.converged)
+            self.assertGreater(replay.call_count, 0)
+
+    def test_uncanonicalized_stiffness_keeps_cancelling_products(self):
+        # Summing the duplicates before taking their magnitudes would hide
+        # large internal forces and change the caller's sparse input.
+        c = 2.0**52
+        k = sparse.csr_matrix(([c, 0.25, -c], [0, 0, 0], [0, 3]), shape=(1, 1))
+        solver = ShiftedKrylov(k, sparse.eye(1), [1], 0, lambda r: r * 4)
+        result = solver.solve(0)
+        self.assertEqual(k.nnz, 3)
+        self.assertTrue(result.converged)
+        self.assertEqual(result.residual, 0)
+        assert_allclose(result.x, [4])
+
     def test_compensated_complex_rows_cross_a_batch_boundary(self):
         n = 8200
         k = sparse.eye(n, format="csr") * (3 + 2j)

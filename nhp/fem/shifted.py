@@ -5,7 +5,7 @@ from numbers import Integral
 
 import numpy as np
 from scipy.linalg import norm
-from scipy.sparse import issparse
+from scipy.sparse import csr_matrix, issparse
 
 from .residual import _pencil_residual
 
@@ -20,6 +20,15 @@ def _roundoff_scale(a):
     cols = int(np.bincount(a.indices).max())
     largest = float(np.abs(a.data.astype(np.result_type(a.dtype, float), copy=False)).max())
     return 8 * np.finfo(float).eps * (rows + 4) * np.sqrt(rows * cols) * largest
+
+
+def _majorant(a):
+    # abs(a) could combine duplicates before taking absolute values. Keep
+    # the individual products, even for opposite entries at one coordinate.
+    values = np.abs(a.data.astype(np.result_type(a.dtype, float), copy=False))
+    matrix = csr_matrix((values, a.indices, a.indptr), shape=a.shape, copy=False)
+    weight = 8 * np.finfo(float).eps * (np.diff(a.indptr).astype(float) + 4)
+    return weight, matrix
 
 
 @dataclass(frozen=True)
@@ -61,6 +70,7 @@ class ShiftedKrylov:
         self.refine_steps = int(refine_steps)
         self.k, self.m = k.tocsr(), m.tocsr()
         self._k_error, self._m_error = _roundoff_scale(self.k), _roundoff_scale(self.m)
+        self._majorants = None
         self.anchor, self.inverse = complex(anchor), inverse
         self.b, self.load = b.copy(), norm(b)
         if not np.isfinite(self.anchor) or not 0 < self.load < np.inf:
@@ -136,12 +146,26 @@ class ShiftedKrylov:
                 break
         return ShiftedResult(x, j, float(value), bool(value <= rtol), accepted)
 
+    def _needs_replay(self, shift, x, gap):
+        # One stiff but almost stationary support can dominate the global
+        # scale. Only then pay for componentwise absolute sparse products.
+        floor = 8 * np.finfo(float).eps
+        error = (self._k_error + abs(shift) * self._m_error) * (norm(x) / self.load)
+        if gap > error + floor:
+            return False
+        if self._majorants is None:
+            self._majorants = _majorant(self.k), _majorant(self.m)
+        (wk, k), (wm, m) = self._majorants
+        u = np.abs(x)
+        envelope = wk * (k @ u) + abs(shift) * (wm * (m @ u))
+        local = norm(envelope, check_finite=False) / self.load
+        return not gap > local + floor
+
     def _check(self, shift, x, residual, rtol, dimension):
         value = norm(residual) / self.load
         # Near resonance, both a zero and a large computed residual can be
         # misleading. Only replay columns close to the decision at this scale.
-        error = (self._k_error + abs(shift) * self._m_error) * (norm(x) / self.load)
-        if abs(value - rtol) <= error + 8 * np.finfo(float).eps:
+        if self._needs_replay(shift, x, abs(value - rtol)):
             defect = _pencil_residual(self.k, self.m, shift, x, self.b)
             value = norm(defect) / self.load
             if value > rtol and dimension == self._limit and self.refine_steps:
