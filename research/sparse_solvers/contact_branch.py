@@ -1,7 +1,7 @@
 """定频端口折返 / Follow a stiffness fold and recheck both crossings at fixed kₙ."""
 
 import argparse
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import numpy as np
 import torch
@@ -146,22 +146,32 @@ def transfer_maximum(solver, case, peak, *, width=1.25e-5):
     return bracket
 
 
-def _walk(solver, case, k, d, limit, step, refine):
+def _walk(solver, case, k, d, limit, step, refine, *, previous=None):
     path = _Path(solver, case)
     arc = ArcLengthSolver(path, case.step if step is None else step, max_err=1e-11)
     y = torch.from_numpy(np.r_[_pairs(d), SCALE * np.log(k)])[None]
+    reference = torch.zeros_like(y)
+    reference[0, -1] = 1
+    if previous is not None:
+        # 峰顶附近刚度分量接近零。Orient the first tangent by the outgoing chord.
+        chord = np.r_[_pairs(d - previous.d), SCALE * np.log(k / previous.k)]
+        length = np.linalg.norm(chord)
+        if not 0 < length < np.inf:
+            raise ValueError("Need a finite nonzero incoming chord")
+        reference = torch.from_numpy(chord / length)[None]
 
     if refine:
         r, j = path.equations(y, True)
-        direction = torch.zeros_like(y)
-        direction[0, -1] = 1
-        slope = _tangent(j, direction)[0, -1].item()
+        slope = _tangent(j, reference)[0, -1].item()
         if not r.abs().max() <= 1e-10:
             raise ArithmeticError("Initial state is not in equilibrium")
         yield Point(k, d, slope, r.abs().max().item()), None
     for _ in range(limit):
         prev = y
-        y = arc._advance(y, path.equations, torch.ones_like(y), 1.0, lambda _: True, ("kn",))
+        y = arc._advance(
+            y, path.equations, torch.ones_like(y), 1.0, lambda _: True, ("kn",), reference=reference
+        )
+        reference = None  # Subsequent steps use the accepted tangent and adaptive step size.
         end = path.point(y, arc.last_tangent, arc.last_info.scaled_residual)
         if refine:
             if end.slope == 0 or slope == 0:
@@ -175,6 +185,37 @@ def _walk(solver, case, k, d, limit, step, refine):
                 raise ArithmeticError("Unresolved reversals inside one step, reduce step size")
             slope = end.slope
         yield end, arc.last_info
+
+
+def extend_flanks(solver, case, arc, target, *, limit=16, step=5e-5):
+    """Extend a three-point maximum until both flanks strictly bracket the target.
+
+    从峰顶向两侧分别走，刚度必须单调下降。左侧逆序拼接时同时反转切线。
+    """
+    left, peak, right = arc
+    if not (
+        peak.turn == "max"
+        and left.slope > 0 > right.slope
+        and peak.k > max(left.k, right.k)
+        and 0 < target < np.inf
+    ):
+        raise ValueError("Need a directed maximum and positive finite target")
+
+    def descend(edge, orientation):
+        last = edge.k
+        if last < target:
+            return
+        steps = _walk(solver, case, last, edge.d, limit, step, False, previous=peak)
+        for point, _ in steps:
+            if not (0 < point.k < last and point.slope < 0):
+                raise ArithmeticError("Reversal on a descending flank")
+            yield replace(point, slope=orientation * point.slope)
+            last = point.k
+            if last < target:
+                return
+        raise ArithmeticError("Flank exceeded its step budget")
+
+    return [*reversed(list(descend(left, -1))), *arc, *descend(right, 1)]
 
 
 def walk(solver, case, k, d, *, limit, step=None):

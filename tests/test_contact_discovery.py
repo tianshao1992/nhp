@@ -12,7 +12,7 @@ import numpy as np
 
 from nhp.analysis import AdaptiveContact, ContactStep
 from nhp.fem import ContactHarmonics
-from research.sparse_solvers.contact_branch import CASES, Point, branch, crossing
+from research.sparse_solvers.contact_branch import CASES, Point, branch, crossing, extend_flanks
 from research.sparse_solvers.contact_discovery import _coverage, discover, find_pair
 from research.sparse_solvers.contact_harmonics import chain
 from research.sparse_solvers.contact_replay import Reference, time_maximum
@@ -104,6 +104,22 @@ class ContactDiscoveryTests(unittest.TestCase):
         np.testing.assert_allclose(lifted[1].d, tip.d, atol=1e-10, rtol=0)
         self.assertAlmostEqual(higher[1].k, 562.651802, delta=2e-5)
         self.assertEqual(intersections(solver, fine, lifted, target), [])
+        # 同一 H127 局部峰，窄截面需要向外延伸才能覆盖更低的刚度。
+        lower = 562.61
+        self.assertTrue(max(lifted[0].k, lifted[-1].k) > lower)
+        _, (_, widened) = transfer_arcs(
+            solver, case, points, [127], targets=[lower], extend=True, fallback=False
+        )
+        self.assertGreater(len(widened), 3)
+        self.assertLess(max(widened[0].k, widened[-1].k), lower)
+        _, (_, baseline) = local_arcs(
+            solver, case, points, [127], targets=[lower], offset=1.9e-4, step=2.5e-5
+        )
+        expected = intersections(solver, fine, baseline, lower)
+        actual = intersections(solver, fine, widened, lower)
+        self.assertEqual(len(expected), 2)
+        for a, b in zip(actual, expected, strict=True):
+            np.testing.assert_allclose(a.displacement, b.displacement, rtol=0, atol=1e-9)
         with self.assertRaisesRegex(ArithmeticError, "Unresolved transfer"):
             list(transfer_arcs(solver, case, points, [127], width=1e-10, fallback=False))
         with patch(
@@ -119,6 +135,41 @@ class ContactDiscoveryTests(unittest.TestCase):
             list(local_arcs(solver, case, points, [127], offset=1.5e-4, targets=[550]))
         with self.assertRaisesRegex(ArithmeticError, "budget"):
             list(branch(solver, case, 562.6, d, bounds=(562.6, 563), limit=1))
+
+    def test_extend_only_uncovered_flanks_and_reverse_left_slopes(self):
+        arc = [Point(9, None, 1, 0), Point(10, None, 0, 0, "max"), Point(8, None, -1, 0)]
+        module = "research.sparse_solvers.contact_branch._walk"
+        with patch(module, return_value=[(Point(7, None, -2, 0), None)]) as walk:
+            self.assertEqual(extend_flanks(None, None, arc, 9.5), arc)
+            walk.assert_not_called()
+            extended = extend_flanks(None, None, arc, 9)
+            walk.assert_called_once()
+            self.assertIs(walk.call_args.kwargs["previous"], arc[1])
+        self.assertEqual([p.k for p in extended], [7, 9, 10, 8])
+        self.assertEqual([p.slope for p in extended], [2, 1, 0, -1])
+        for k, slope in ((8, 1), (9, -1), (8, 0), (np.nan, -1)):
+            with patch(module, return_value=[(Point(k, None, slope, 0), None)]):
+                with self.assertRaisesRegex(ArithmeticError, "Reversal"):
+                    extend_flanks(None, None, arc, 6)
+        with patch(module, return_value=[(Point(7, None, -2, 0), None)]):
+            with self.assertRaisesRegex(ArithmeticError, "budget"):
+                extend_flanks(None, None, arc, 6, limit=1)
+
+    def test_failed_extension_retries_existing_sections_without_partial_points(self):
+        tip = Point(10, np.zeros((32, 2)), 0, 0, "max")
+        wide = [Point(8, None, 1, 0), tip, Point(8, None, -1, 0)]
+        narrow = [replace(wide[0], k=9.9), tip, wide[-1]]
+        module = "research.sparse_solvers.contact_survey."
+        with (
+            patch(module + "transfer_maximum", side_effect=[narrow, narrow, wide]) as transfer,
+            patch(module + "extend_flanks", side_effect=ArithmeticError("Reversal")) as extend,
+        ):
+            _, (_, result) = transfer_arcs(
+                None, CASES[31], wide, [63], targets=[9], extend=True, fallback=False
+            )
+        self.assertIs(result, wide)
+        self.assertEqual(transfer.call_count, 3)
+        extend.assert_called_once()
 
     def test_no_prescribed_crossing_count_or_fold(self):
         case = replace(CASES[31], omega=1.405, preload=0.145, step=3e-4)
@@ -290,7 +341,7 @@ class ContactDiscoveryTests(unittest.TestCase):
         arcs = [(replace(CASES[31], order=h), [end, tip, end]) for h in (159, 191)]
         module = "research.sparse_solvers.contact_validation."
 
-        def follow(*args, targets):
+        def follow(*args, targets, extend):
             if 9.92 in targets:
                 raise ArithmeticError("unresolved flank")
             yield from arcs

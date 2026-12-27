@@ -14,6 +14,7 @@ from research.sparse_solvers.contact_branch import (
     branch,
     correct,
     crossing,
+    extend_flanks,
     transfer_maximum,
 )
 from research.sparse_solvers.contact_harmonics import chain
@@ -109,10 +110,13 @@ def local_arcs(solver, case, points, orders, *, offset=5e-4, step=5e-5, limit=50
             raise ArithmeticError(f"No maximum bracketed near the anchor at H{h}")
 
 
-def transfer_arcs(solver, case, points, orders, *, targets=(), width=1.25e-5, fallback=True):
+def transfer_arcs(
+    solver, case, points, orders, *, targets=(), width=1.25e-5, fallback=True, extend=False
+):
     """Carry the maximum between orders even if a particular target disappears.
 
     两侧都低于目标才允许数交点。范围过宽时缩短截面，过窄时加宽。
+    With extend=True, try continuing a narrow chart before re-solving wider sections.
     If the chart fails, try a fresh trace from the original rising branch.
     The replacement maximum carries the transfer error. No branch is invented
     when both methods fail. Set fallback=False to test the transfer alone.
@@ -128,10 +132,15 @@ def transfer_arcs(solver, case, points, orders, *, targets=(), width=1.25e-5, fa
         if h <= len(peak.d) - 1:
             raise ValueError("Orders must be strictly increasing")
         fine = replace(case, order=h)
+        try_extension = extend
         for factor in (1, 0.5, 2, 0.25, 4):
             try:
                 arc = transfer_maximum(solver, fine, peak, width=factor * width)
-            except (ValueError, ArithmeticError) as exc:
+                if try_extension and targets and min(targets) <= max(arc[0].k, arc[-1].k):
+                    # 一阶只扩一次。On failure discard partial flanks and retry the original chart search.
+                    try_extension = False
+                    arc = extend_flanks(solver, fine, arc, min(targets))
+            except (ValueError, ArithmeticError, SolverError, np.linalg.LinAlgError) as exc:
                 reason = str(exc)
                 continue
             if targets and min(targets) <= max(arc[0].k, arc[-1].k):

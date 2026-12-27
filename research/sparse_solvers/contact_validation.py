@@ -134,7 +134,7 @@ def matching(events, references, policy):
     return found
 
 
-def _candidates(solver, arcs, targets, first, last):
+def _candidates(solver, arcs, targets, first, last, *, extend=False):
     """Share a turn trace, then retry only missing pairs. No time data enter the search.
 
     已找到的两根不因其他目标升阶而改变。窗口以外、零交点和校正失败分别记录。
@@ -176,7 +176,7 @@ def _candidates(solver, arcs, targets, first, last):
         levels = range(start, last + 1, 32)
         h = start
         try:
-            trace = transfer_arcs(solver, anchor, base, levels, targets=pending)
+            trace = transfer_arcs(solver, anchor, base, levels, targets=pending, extend=extend)
             next(trace)  # H159 already counted
             for h in levels:
                 level, points = next(trace)
@@ -217,6 +217,7 @@ def validate(
     retry_until=None,
     targets=None,
     stop_duration=0.02,
+    extend=False,
 ):
     """Fix targets at H159, optionally follow the turn, then restart at the requested order.
 
@@ -288,7 +289,7 @@ def validate(
             ],
         )
         raise
-    counts, selected = _candidates(solver, arcs, targets, restart_order, last)
+    counts, selected = _candidates(solver, arcs, targets, restart_order, last, extend=extend)
     write_csv(folder / "counts.csv", counts)
     paths, history, decisions = [], [], []
     for k, (fine, seeds) in selected.items():
@@ -372,6 +373,9 @@ def main():
     )
     parser.add_argument("--restart-order", type=int, default=159)
     parser.add_argument(
+        "--extend", action="store_true", help="Extend a transferred maximum along both flanks"
+    )
+    parser.add_argument(
         "--retry-until", type=int, help="Recheck missing pairs every 32 orders up to this limit"
     )
     parser.add_argument("--stop-duration", type=float, default=0.02)
@@ -403,6 +407,7 @@ def main():
             offsets=args.offsets,
             targets=args.targets,
             restart_order=args.restart_order,
+            extend=args.extend,
             retry_until=args.retry_until,
             stop_duration=args.stop_duration,
             probe=args.probe,
