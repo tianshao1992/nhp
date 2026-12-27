@@ -85,6 +85,9 @@ for p in (points[0], points[-1]):
 13. **怎样只解一次转置系统就得到多个灵敏度？** [分布接触与伴随](distributed_balance.md)从三个实坐标的局部块构造全局算子，推导移动采样网格带来的秩一项。
 14. **闭合残差很小，横向切力就正确吗？** [双圆盘几何初值](jenkins_closure.md)解释弱收缩时的伪切力，逐个采样点验证几何初值，再重放整个周期。
 15. **三个共振峰，还是一次时间离散误差？** [实验 19](methods/19_sampling_phase.ipynb)以分段解析基准分辨伪峰，再对照[双切向峰值、灵敏度和全阶回代](shroud_peaks.md)。
+16. **扫频遇到折返以后怎么办？** [相位延拓](shroud_branches.md)从一条低幅解连续穿过两处折点，寻找同频的另外两条解。
+17. **对称激振一定只产生对称响应吗？** [整环扰动分块](shroud_bloch.md)找出只看 EO4 漏掉的失稳，[不对称轨道](shroud_symmetry.md)用独立时域积分检验吸引性。两项均限于法向模型。
+18. **时间步加倍后，摩擦功为什么反而离参考值更远？** [连续时间参考](jenkins_reference.md)在相同位移下分开计算轨道演化和 Fourier 投影的误差。
 
 [移动端点与二阶导数](methods/07_event_derivatives.ipynb) · [七组标准对照](derivatives.md) · [高刚度残差检查](gap_1d_solver.md)
 

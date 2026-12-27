@@ -58,3 +58,13 @@ $g=10,k_g=400$ 时，连续接触给出 6.997425 和 8.129779 rad/s，位移峰�
 [另做 H7 折叠线与三解核验](../../docs/disk_refinement.md)可运行 `python -m papers.2018_instability_boundary.mesh_folds --split 1 2`。该扩展未计算全阶 Floquet 乘子。
 
 在仓库根目录运行 `python -m papers.2018_instability_boundary.fem`，首次使用请先按[文献索引](../README.md)准备网格。结果在本篇 `results/fem/`。
+
+## 拓展对照 · 不同的解为何会漏掉？
+
+| 研究问题 | 接头模型 | 阅读与运行 |
+|---|---|---|
+| 定频求解只得到一根，另外两根在哪里？ | 逐节点法向和两个切向 | [相位延拓、两处折点及幅值峰](../../docs/shroud_branches.md) · `python -m papers.2018_instability_boundary.distributed_folds --split 1` |
+| 只允许与激振同样的对称性，会漏掉哪种失稳？ | 每接头一个法向，按波数分块 | [横向 Floquet 乘子与边界](../../docs/shroud_bloch.md) · `python -m papers.2018_instability_boundary.bloch` |
+| 哪一条不对称轨道能吸引扰动后的响应？ | 同一法向模型，整环独立积分 | [同周期分支与多周期复核](../../docs/shroud_symmetry.md) · `python -m papers.2018_instability_boundary.symmetry --capture --refine` |
+
+后两项着重对照图 11–13 所涉及的失稳边界、乘子和时域验证。它们不含切向摩擦记忆，不能给第一行的三条解作稳定性判定。
