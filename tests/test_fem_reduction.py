@@ -142,3 +142,9 @@ class ReductionTests(unittest.TestCase):
         fe.K = fe.K + diags([1.0, 1.0], 1)
         with self.assertRaisesRegex(ValueError, "Symmetric"):
             craig_bampton(fe, [0], 1)
+        for scale in (1e-200, 1e200):
+            scaled = FEMatrices(M=fe.M, K=fe.K * scale)
+            with patch("nhp.fem.reduction._factor") as factor:
+                with self.assertRaisesRegex(ValueError, "Symmetric"):
+                    craig_bampton(scaled, [0], 1)
+                factor.assert_not_called()

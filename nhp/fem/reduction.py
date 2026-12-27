@@ -7,6 +7,8 @@ from time import perf_counter
 import numpy as np
 from scipy.sparse.linalg import LinearOperator, eigsh, splu
 
+from ._symmetry import symmetric
+
 
 def _factor(k, width, cuda, pardiso_threads):
     """复用一次分解 / Same solve(b) for blocks and ARPACK vectors."""
@@ -86,7 +88,7 @@ def craig_bampton(fe, boundary, modes, *, cuda=False, enrich=False, pardiso_thre
     k = fe.K[i][:, i]
     m = fe.M[i][:, i]
     for a in (k, m):
-        if np.linalg.norm((a - a.T).data) > 1e-12 * np.linalg.norm(a.data):
+        if not symmetric(a):
             raise ValueError("Symmetric interior matrices required")
     k.sort_indices()
     rhs = -fe.K[i][:, b].toarray(order="F")

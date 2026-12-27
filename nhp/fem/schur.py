@@ -12,6 +12,7 @@ from scipy.sparse import coo_matrix, csr_matrix, issparse
 from scipy.sparse.csgraph import dijkstra
 from scipy.sparse.linalg import LinearOperator, SuperLU, cg, splu
 
+from ._symmetry import symmetric, symmetric_part
 from .pcg import _coarse
 from .residual import _checked_residual, _column_norms
 
@@ -249,7 +250,7 @@ def _sparse_coarse(boundary, domains, basis):
         raise ValueError("Expected positive energy for each sparse coarse vector")
     scale = 1 / np.sqrt(diagonal)
     gram = gram.multiply(scale).multiply(scale[:, None]).tocsr()
-    if norm((gram - gram.T).data) > 1e-10 * norm(gram.data):
+    if not symmetric(gram, rtol=1e-10):
         raise ArithmeticError("Asymmetric coarse energy after scaling")
     factor = _factor((gram + gram.T) * 0.5, pivot_floor=1e-12)
     return z.multiply(scale).tocsr(), w.multiply(scale).tocsr(), factor
@@ -303,13 +304,9 @@ class SchurPCG:
         high = max(1.0, self.scale.max())
         self._lower = np.sqrt(bounds.tiny) / min(1.0, self.scale.min()) * high
         self._upper = np.sqrt(bounds.max / len(d)) / high
-        defect = a - a.T
-        if defect.nnz:
-            if norm(defect.data) > 1e-12 * norm(a.data):
-                raise ValueError("Expected symmetric positive definite input")
-            a = (a + a.T) * 0.5
+        a = symmetric_part(a)
+        if a is not self.host:
             a.eliminate_zeros()
-        del defect
 
         self.domains = list(_domains(a, labels, g))
         self.calibration_seconds = 0.0

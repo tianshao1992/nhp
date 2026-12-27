@@ -7,12 +7,29 @@ import numpy as np
 from numpy.testing import assert_allclose, assert_array_equal
 from scipy import sparse
 
-from nhp.fem import PCG, rigid_body_modes
+from nhp.fem import PCG, SchurPCG, rigid_body_modes
 from research.sparse_solvers.solvers import measure
 from research.sparse_solvers.systems import System, grid, weak_mode
 
 
 class CheckedPCGTests(unittest.TestCase):
+    def test_finite_working_matrix_when_sums_and_norms_overflow(self):
+        for skew in (1e-13, 0.4):
+            a = sparse.csr_matrix([[1.5, 0.25], [0.25 + skew, 1.3]]) * 1e308
+            if skew > 1e-12:
+                with self.assertRaisesRegex(ValueError, "symmetric"):
+                    PCG(a)
+                with self.assertRaisesRegex(ValueError, "symmetric"):
+                    SchurPCG(a, [-1, 0])
+                continue
+            solver = PCG(a)
+            reduced = SchurPCG(a, [-1, 0])
+            ref = a.toarray() / 1e308
+            assert_array_equal(solver.host.data, a.data)
+            assert_array_equal(reduced.host.data, a.data)
+            assert_allclose(solver.a.toarray() / 1e308, (ref + ref.T) / 2, rtol=1e-15)
+            assert_array_equal(reduced.boundary.diagonal(), a.diagonal()[:1])
+
     def test_nodal_preconditioner_preserves_each_triple_and_load(self):
         local = np.array([[4, 1, 2], [1, 3, 0], [2, 0, 4]], dtype=float)
         base = sparse.block_diag([local, 3 * local]).tocsr()
