@@ -34,6 +34,16 @@ python -m docs.build_pages
 
 </details>
 
+## 2026-12-28 · 分层导热的系数求和与 SuperLU 排序
+
+**影响** 派生钢轨直接对截面刚度存储值求和，显式检查正耦合，分离指数避免中间缩放溢出。`solve_layers` 新增可选 `superlu_order`。默认 `MMD_AT_PLUS_A`，显式指定时不能同时选 PARDISO 或 CUDA。
+
+**复核** 实跑 `tests.test_layers`、`tests.test_industrial`、`tests.test_reuse_benchmark`、`tests.test_sequence_benchmark` 共 33 项。对照近消去矩阵、质量单位变化及 79,841 自由度截面的两层模型，用全矩阵残差、六个测点和全场核对两种排序。见[复算与单次计时边界](docs/reuse_and_checks.md)。
+
+- [99e8dde](https://github.com/tianshao1992/nhp/commit/99e8dde5f8f163d33ef7c66cbe4d1e7d709c257b) Document rail heat loss cancellation and reproducible SuperLU ordering checks
+- [201b450](https://github.com/tianshao1992/nhp/commit/201b450cad86171f93b1e98c2daffb96ff4bbe29) Allow explicit SuperLU ordering for coupled and independent layer solves
+- [eb37281](https://github.com/tianshao1992/nhp/commit/eb37281c4249577a55e9b692f06c2ec234672a63) Preserve layer coupling under stiffness cancellation and extreme mass units
+
 ## 2026-12-28 · 共振峰的单位换算、零种子和弱三阶响应
 
 **影响** 固定参数追峰和弧长延拓用目标谐波的幅值平方验收驻点，最终候选变小时收紧尺度。目标直接受迫时单独检查其力平衡。线性初值缺少目标谐波时先按请求参数定频校正，无可用幅值则报告 `SolverError`。普通定频调用不变。
