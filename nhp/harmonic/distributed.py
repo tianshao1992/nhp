@@ -1,6 +1,6 @@
 """双切向接触的矩阵自由线性化 / Three-coordinate distributed Jenkins balance."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import numpy as np
 from scipy.sparse.linalg import LinearOperator, gmres
@@ -173,7 +173,34 @@ class JenkinsBalance:
 
     def residual(self, q):
         force = self.orbit(q).reaction.reshape(self.free.shape)
+        return self._compatibility(q, force)
+
+    def _compatibility(self, q, force):
         return q + pairs((self.g @ force[..., None])[..., 0] - self.free)
+
+    def mixed_step(self, q, *, displacement_tol=1e-9, force_tol=1e-8):
+        """同时校正位移与力 / One mixed Newton step near a regular solution.
+
+        Return (orbit, force_defect). Keep F + D Δq for transfer to the structure
+        and independently replay F(q + Δq) to check the local force law. Supply
+        tolerances in the displacement and area-weighted force units of the model.
+        A fold needs a bordered solve. A small defect cannot certify time resolution.
+        """
+        if not (0 < displacement_tol < np.inf and 0 < force_tol < np.inf):
+            raise ValueError("Expected positive displacement and force tolerances")
+        lin = self.linearize(q)
+        dq = -lin.solve(lin.residual)
+        if not np.max(abs(dq)) <= displacement_tol:
+            raise ArithmeticError("Mixed step requires a nearby equilibrium")
+        updated = q + dq
+        change = (lin.force_jacobian @ dq.ravel()).reshape(q.shape)
+        force = lin.reaction + phasors(change)
+        replay = self.orbit(updated, iterations=1)
+        defect = float(np.max(abs(force - replay.reaction)))
+        error = self._compatibility(updated, force.reshape(self.free.shape))
+        if not (defect <= force_tol and np.max(abs(error)) <= displacement_tol):
+            raise ArithmeticError("Mixed contact force or displacement failed its replay")
+        return replace(replay, reaction=force), defect
 
     def solve(self, *, initial=None, mix=1.0):
         """Reuse the original Anderson iterations with an optional moving phase grid."""

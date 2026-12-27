@@ -329,6 +329,16 @@ def _recover(frames, hz, cases, solver, block):
     return checks
 
 
+class RecoveryError(ArithmeticError):
+    """Expose failed diagnostics without counting the orbit as verified."""
+
+    def __init__(self, case, checks):
+        self.checks = checks
+        super().__init__(
+            f"FE recovery failed for {case.law}, {len(case.surface.area)} patches: {checks}"
+        )
+
+
 def recover(frames, hz, cases, solver="scipy", *, responses=None, block=16):
     """Yield the verified solution and diagnostics, retaining the first recovery error."""
     checks = _recover(frames, hz, cases, solver, block)
@@ -348,9 +358,7 @@ def recover(frames, hz, cases, solver="scipy", *, responses=None, block=16):
             and min(c.orbit.work) > -1e-9
             and max(c.orbit.defect) < 1e-10
         ):
-            raise ArithmeticError(
-                f"FE recovery failed for {c.law}, {len(c.surface.area)} patches: {row}"
-            )
+            raise RecoveryError(c, row)
         yield c, row
 
 

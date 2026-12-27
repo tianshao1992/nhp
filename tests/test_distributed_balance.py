@@ -24,6 +24,26 @@ def problem():
 
 
 class DistributedBalanceTests(unittest.TestCase):
+    def test_mixed_transfer_replays_force_and_rejects_a_large_correction(self):
+        eq = JenkinsBalance(*problem(), grid=PhaseGrid(2))
+        q = pairs(eq.newton().displacement.reshape(eq.free.shape))
+        offset = np.full_like(q, 1e-6)
+        with self.assertRaisesRegex(ArithmeticError, "nearby"):
+            eq.mixed_step(q + offset)
+        with self.assertRaisesRegex(ArithmeticError, "replay"):
+            eq.mixed_step(q + offset, displacement_tol=1e-4, force_tol=1e-18)
+        with self.assertRaises(ValueError):
+            eq.mixed_step(q, force_tol=0)
+        orbit, defect = eq.mixed_step(q + offset, displacement_tol=1e-4)
+        updated = pairs(orbit.displacement.reshape(eq.free.shape))
+        np.testing.assert_allclose(updated, q, atol=1e-10)
+        self.assertAlmostEqual(defect, np.max(abs(eq.orbit(updated).reaction - orbit.reaction)))
+        self.assertLess(defect, 1e-9)
+        trial = updated + pairs(
+            (eq.g @ orbit.reaction.reshape(*eq.free.shape, 1))[..., 0] - eq.free
+        )
+        self.assertLess(np.max(abs(trial)), 1e-12)
+
     def test_fixed_grid_reuses_the_original_equations(self):
         data = problem()
         eq = JenkinsBalance(*data)

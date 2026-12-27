@@ -71,6 +71,8 @@ CHAPTERS.extend(
         ("shroud-pressure", "总预载、径向分布与峰高曲率", DOCS / "shroud_pressure.md"),
         ("shroud-installation", "装配过盈、初始间隙与峰高导数", DOCS / "shroud_installation.md"),
         ("shroud-stiffness", "刚度折回与谐波截断", DOCS / "shroud_stiffness.md"),
+        ("normal-shooting", "用时域打靶复核刚度折点", DOCS / "normal_shooting.md"),
+        ("mixed-reaction", "超大刚度的位移与反力校正", DOCS / "mixed_reaction.md"),
         ("fe-plan", "叶盘有限元扩展计划", DOCS / "fem_plan.md"),
         ("map", "架构与扩展", DOCS / "architecture.md"),
         ("papers", "Petrov 系列导读", DOCS / "petrov.md"),

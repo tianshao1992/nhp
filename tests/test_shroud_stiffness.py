@@ -7,9 +7,22 @@ from importlib import import_module
 import numpy as np
 
 stiff = import_module("papers.2003_friction_interface.stiffness")
+mixed = import_module("papers.2003_friction_interface.mixed")
 
 
 class StiffnessTests(unittest.TestCase):
+    def test_large_stiffness_field_check_at_unchanged_displacement(self):
+        raw, corrected = mixed.study(3, 128, [1e8])
+        self.assertEqual(corrected["status"], "passed")
+        self.assertEqual(corrected["slip_points"], 1)
+        self.assertEqual(raw["axial_um"], corrected["axial_um"])
+        self.assertLess(corrected["field_bound_N"], 1e-8)
+        self.assertLess(corrected["force_change_N"], 1e-8)
+        self.assertAlmostEqual(corrected["work_uJ"], 6.998879e-6, delta=1e-10)
+        self.assertLess(corrected["reaction_N"], 0.01 * raw["reaction_N"])
+        with self.assertRaises(ValueError):
+            list(mixed.study(3, 64, [1e6, 1e5], extend_from=1e4))
+
     def test_log_column_includes_the_installed_shear_origin(self):
         _, model = stiff.specimen()
         path = stiff.StiffnessPath(model, stiff.OVERLAP)
