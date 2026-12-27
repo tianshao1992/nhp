@@ -138,26 +138,27 @@ def _advance(rates, start, stop, step, u):
     return stop, _direction(raw), growth, z[: j + 1], unit[: j + 1], quadrature[: j + 1]
 
 
-def _moment(obj, phase, unit, weight):
+def _moment(obj, phase, unit, weight, *, radius=None):
     grid = basis(phase.ravel(), obj.h + 1)[:, obj.keep]
-    factor = weight.ravel() * (grid @ obj.q[0])
+    factor = weight.ravel() * (grid @ obj.q[0] if radius is None else radius)
     return (unit.reshape(-1, 2).T * factor) @ grid * weights(obj.h + 1)[obj.keep]
 
 
 class _OpenArc(_Arc):
     def slide(self, start, u, angle):
-        z0 = -self.bound if start == self.a else log((start - self.a) / (self.b - start))
+        z0, bound = self.limits(start)
         initial = u * cos(angle) + np.array([-u[1], u[0]]) * sin(angle)
         dr, x, y = self.transformed(z0)[1]
         if initial @ [x, y] <= dr:
             raise ReferenceError("No outward loading at sliding entry")
         end, direction, _, z, unit, weight = _advance(
-            self.transformed, z0, self.bound, self.step, initial
+            self.transformed, z0, bound, self.step, initial
         )
         theta = self.a + self.length * expit(z)
         weight *= self.length * expit(z) * expit(-z)
-        moment = _moment(self, theta, unit, weight)
-        if end == self.bound:
+        radius = self.length * expit(z.ravel()) * expit(-z.ravel()) / self.transformed(z.ravel())[0]
+        moment = _moment(self, theta, unit, weight, radius=radius)
+        if end == bound:
             return self.b, None, moment
         stop = self.a + self.length * expit(end)
         r, x, y = self.values(stop)

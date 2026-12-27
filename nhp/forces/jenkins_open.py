@@ -39,6 +39,8 @@ class _Arc:
         self.coeff = self.q[:, 1::2] - 1j * self.q[:, 2::2]
         self.rate = self.coeff * self.order
         self.guard = 256 * _EPS * np.max(np.sum(abs(self.q), axis=1))
+        # At lift-off R(b)=0 exactly. A large normal load must not mask residual shear.
+        self.shear_guard = 256 * _EPS * np.max(np.sum(abs(self.q[1:]), axis=1))
         self.ends = np.exp(np.array([left, right])[:, None] * self.order)
         dr, dx, dy = (self.rate @ self.ends.T).real
         if min(dr[0], -dr[1]) <= self.guard:
@@ -63,13 +65,18 @@ class _Arc:
         critical = start + (_stationary(poly) - start) % tau
         times = np.r_[start, np.sort(critical[critical < self.b]), self.b]
         path = basis(times, self.h + 1)[:, self.keep] @ self.q.T
+        path[-1, 0] = 0
+        if start == self.a:
+            path[0, 0] = 0
         gap = np.linalg.norm(path[:, 1:] + c, axis=1) - path[:, 0]
         return times, gap
 
     def entry(self, start, c):
         """Find the next outward crossing of |E+c|²−R² by stationary cuts."""
         times, gap = self.cuts(start, c)
-        outside = np.flatnonzero(gap > self.guard)
+        excess_mask = gap > self.guard
+        excess_mask[-1] = gap[-1] > self.shear_guard
+        outside = np.flatnonzero(excess_mask)
         if not len(outside):
             return self.b
         j = outside[0]
@@ -79,9 +86,15 @@ class _Arc:
 
         def excess(t):
             r, x, y = self.values(t)
+            if j == len(times) - 1 and self.b - t < self.length / 2:
+                # Anchor at the known zero. Avoid subtracting two O(kn) Fourier sums.
+                r = (self.coeff[0] @ (self.ends[1] * np.expm1((t - self.b) * self.order))).real
             return np.hypot(x + c[0], y + c[1]) - r
 
-        return brentq(excess, times[inside[-1]], times[j], xtol=5e-15)
+        root = brentq(excess, times[inside[-1]], times[j], xtol=1e-16)
+        if self.b - root <= 8 * np.spacing(abs(self.b)):
+            raise ReferenceError("Slip entry too close to lift-off to resolve")
+        return root
 
     def start(self):
         """R(a)=0. Match tangential speed with the initial Coulomb radius rate."""
@@ -114,11 +127,15 @@ class _Arc:
         rates = (self.rate @ (anchor + delta)).real
         return offset * (1 - frac) / radius, rates
 
+    def limits(self, start):
+        """Retain at least 1−1/256 of even a very late sliding segment."""
+        z0 = -self.bound if start == self.a else log((start - self.a) / (self.b - start))
+        width = min(self.eps, (self.b - start) / 256)
+        return z0, log((self.length - width) / width)
+
     def slide(self, start, u, angle):
         frame = np.array([[u[0], -u[1]], [u[1], u[0]]])
-        z0 = -self.bound if start == self.a else log((start - self.a) / (self.b - start))
-        if z0 >= self.bound:
-            raise ReferenceError("Slip entry lies in the truncated terminal interval")
+        z0, end = self.limits(start)
 
         def rates(z, phi):
             ratio, (dr, x, y) = self.transformed(z)
@@ -138,7 +155,7 @@ class _Arc:
             solver = {"method": "Radau", "jac": lambda z, phi: [[rates(z, phi)[2]]]}
         solution = solve_ivp(
             lambda z, phi: [rates(z, phi)[0]],
-            (z0, self.bound),
+            (z0, end),
             [angle],
             **solver,
             rtol=self.rtol,
@@ -162,7 +179,8 @@ class _Arc:
         if np.min(loading) < -64 * self.rtol * self.h * np.max(abs(self.q)):
             raise ReferenceError("Missed release, refine sliding panels")
         weight = (half * _WEIGHTS).ravel() * self.length * expit(z) * expit(-z)
-        moment = (unit * (weight * (grid @ self.q[0]))) @ grid * weights(self.h + 1)[self.keep]
+        radius = self.length * expit(z) * expit(-z) / self.transformed(z)[0]
+        moment = (unit * (weight * radius)) @ grid * weights(self.h + 1)[self.keep]
         stop = self.a + self.length * expit(solution.t[-1]) if solution.status else self.b
         if self.slides is not None:
             self.slides.append((start, stop, frame, solution))

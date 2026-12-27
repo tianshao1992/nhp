@@ -131,11 +131,12 @@ class _Variation:
         if loading <= self.tol:
             raise ReferenceError("Unresolved loading at separation")
         decay = loading / (-dr)
-        velocity = arc.transformed(arc.bound)[1][1:]
+        end = solution.t[-1]
+        velocity = arc.transformed(end)[1][1:]
         moving = eta + (transverse @ velocity) * self.db
         # ∫₀^ε H(s) ds ≈ ε H(ε)/(1+κ), κ=λ(b)/|R′(b)|.
         grid = basis(arc.b, arc.h + 1)[arc.keep]
-        tail = arc.eps * moving / (1 + decay)
+        tail = arc.length * expit(-end) * moving / (1 + decay)
         return np.outer(transverse, self.weights * grid)[:, :, None] * tail
 
     def slide(self, start, stop, frame, solution, dc):
@@ -145,7 +146,7 @@ class _Variation:
         if start == arc.a:
             tangent -= self.edge(-arc.bound, frame, solution, self.da)
         if stop == arc.b:
-            tangent += self.edge(arc.bound, frame, solution, self.db)
+            tangent += self.edge(solution.t[-1], frame, solution, self.db)
             tangent += self.transverse_tail(frame, solution, eta)
             return tangent, None, None
 

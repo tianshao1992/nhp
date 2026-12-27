@@ -198,8 +198,11 @@ class JenkinsBalance:
         replay = self.orbit(updated, iterations=1)
         defect = float(np.max(abs(force - replay.reaction)))
         error = self._compatibility(updated, force.reshape(self.free.shape))
-        if not (defect <= force_tol and np.max(abs(error)) <= displacement_tol):
-            raise ArithmeticError("Mixed contact force or displacement failed its replay")
+        jump = float(np.max(abs(error)))
+        if not (defect <= force_tol and jump <= displacement_tol):
+            raise ArithmeticError(
+                f"Mixed replay failed (force defect {defect:.3g}, displacement defect {jump:.3g})"
+            )
         return replace(replay, reaction=force), defect
 
     def solve(self, *, initial=None, mix=1.0):

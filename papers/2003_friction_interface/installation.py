@@ -230,6 +230,13 @@ def main():
     parser.add_argument("--solver", choices=("scipy", "pardiso"), default="scipy")
     parser.add_argument("--continuous", action="store_true", help="Rebalance with continuous slip")
     parser.add_argument("--stiffness", action="store_true", help="Re-locate the peak at fixed fit")
+    parser.add_argument(
+        "--steps",
+        nargs="+",
+        type=float,
+        default=[0.001, 0.0005, 0.00025],
+        help="Central stiffness perturbations in N/µm for --stiffness",
+    )
     args = parser.parse_args()
     s, h = args.split, args.harmonics
     frames, sampled, guess, _ = peaks.prepare(s, h, 512, args.solver)
@@ -239,7 +246,7 @@ def main():
         model = history.continuous(sampled)
         model = replace(model, law=replace(model.law, transfer=True))
         peak = history.stationary(model, seed)
-        rows = list(fixed_fit(frames, model, peak, args.solver, steps=(0.001, 0.0005, 0.00025)))
+        rows = list(fixed_fit(frames, model, peak, args.solver, steps=args.steps))
         for r in rows:
             print(
                 f"kn ±{r['step']}: load {r['fixed_load']}, fit {r['fixed_fit']}, fit FD {r['difference']}"

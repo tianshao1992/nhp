@@ -183,6 +183,7 @@ for p in (points[0], points[-1]):
 <li><strong>各个周期乘子都衰减，能量还会短时增加吗？</strong> <a href="#jenkins-ring">整环八个波数与扰动能量</a>用独立的整环扰动、时域积分和谱配对检验暂态增长。</li>
 <li><strong>低阶谐波平衡给出的三解区可靠吗？</strong> <a href="#normal-shooting">时域打靶和变分方程</a>用独立的无摩擦极限检验两处折点和三处负实乘子穿越。</li>
 <li><strong>位移不变，怎样减少高刚度反力回代误差？</strong> <a href="#mixed-reaction">混合校正</a>保留同一牛顿步的位移和力增量，再分别检查平衡、力律和耗能。</li>
+<li><strong>在分离前一瞬间才开始滑移怎么办？</strong> <a href="#jenkins-open">窄滑移弧的解析解</a>检查端点判据、滑移积分和灵敏度的尾项，保留相位在双精度下无法分辨的失败例。</li>
 </ol>
 <p><a href="#lab07">移动端点与二阶导数</a> · <a href="#precision">七组标准对照</a> · <a href="#check">高刚度残差检查</a></p>
 <h2>4　光滑峰与尖峰怎样分辨？</h2>
@@ -12928,7 +12929,53 @@ for P in (0.08, 0.105, 0.12):
     product = reaction[:, :, 1:] * x[:, :, 1:].conj()
     work = np.pi * np.arange(4) @ product.imag.sum(axis=(1, 2))
     print(P, sum(opened &gt; 0), sum(slipped), orbit.work.sum(), work)</code></pre>
-<p>打开区间会重置摩擦历史，因此这些点的 defect 按定义为零。它不能衡量端点截断、积分误差或漏检事件。法向擦边、重接速率相等、切换无法分辨、在末端截断区内才出现的入滑事件均显式报错。有限检查点仍无法严格排除极窄的多次切换。接近这些边界时，应联合检查相位平移、时间加密及独立事件解。</p>
+<p>打开区间会重置摩擦历史，因此这些点的 defect 按定义为零。它不能衡量端点截断、积分误差或漏检事件。法向擦边、重接速率相等、切换无法分辨时均显式报错。有限检查点仍无法严格排除极窄的多次切换。接近这些边界时，应联合检查相位平移、时间加密及独立事件解。</p>
+<h2>刚度极大时，最后一段滑移有多短？</h2>
+<p>取 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>R</mi><mo>=</mo><mi>r</mi><mrow><mi mathvariant="normal">cos</mi><mo>&#8289;</mo></mrow><mi>θ</mi></mrow><annotation encoding="application/x-tex">R=r\cos\theta</annotation></semantics></math>、<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>E</mi><mo>=</mo><mi>a</mi><mrow><mi mathvariant="normal">sin</mi><mo>&#8289;</mo></mrow><mi>θ</mi></mrow><annotation encoding="application/x-tex">E=a\sin\theta</annotation></semantics></math>，闭合弧 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="false" form="prefix">[</mo><mi>−</mi><mi>π</mi><mi>/</mi><mn>2</mn><mo>,</mo><mi>π</mi><mi>/</mi><mn>2</mn><mo stretchy="false" form="postfix">]</mo></mrow><annotation encoding="application/x-tex">[-\pi/2,\pi/2]</annotation></semantics></math>，且 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>0</mn><mo>&lt;</mo><mi>a</mi><mo>&lt;</mo><mi>r</mi></mrow><annotation encoding="application/x-tex">0&lt;a&lt;r</annotation></semantics></math>。重接触后切力为 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>a</mi><mo stretchy="false" form="prefix">(</mo><mn>1</mn><mo>+</mo><mrow><mi mathvariant="normal">sin</mi><mo>&#8289;</mo></mrow><mi>θ</mi><mo stretchy="false" form="postfix">)</mo></mrow><annotation encoding="application/x-tex">a(1+\sin\theta)</annotation></semantics></math>，直到首次等于 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>R</mi><annotation encoding="application/x-tex">R</annotation></semantics></math>。滑移段的长度、全周期切力平均值和它对 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>a</mi><annotation encoding="application/x-tex">a</annotation></semantics></math> 的导数都有闭式解。</p>
+<p><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>ℓ</mi><mo>=</mo><mn>2</mn><mrow><mi mathvariant="normal">arctan</mi><mo>&#8289;</mo></mrow><mo stretchy="false" form="prefix">(</mo><mi>a</mi><mi>/</mi><mi>r</mi><mo stretchy="false" form="postfix">)</mo><mo>,</mo><mspace width="2.0em"></mspace><mover><mi>T</mi><mo accent="true">‾</mo></mover><mo>=</mo><mfrac><mrow><mi>a</mi><mo stretchy="false" form="prefix">(</mo><mi>π</mi><mo>−</mo><mi>ℓ</mi><mo stretchy="false" form="postfix">)</mo></mrow><mrow><mn>2</mn><mi>π</mi></mrow></mfrac><mo>,</mo><mspace width="2.0em"></mspace><msub><mi>∂</mi><mi>a</mi></msub><mover><mi>T</mi><mo accent="true">‾</mo></mover><mo>=</mo><mfrac><mrow><mi>π</mi><mo>−</mo><mi>ℓ</mi><mo>−</mo><mrow><mi mathvariant="normal">sin</mi><mo>&#8289;</mo></mrow><mi>ℓ</mi></mrow><mrow><mn>2</mn><mi>π</mi></mrow></mfrac><mi>.</mi></mrow><annotation encoding="application/x-tex">
+\ell=2\arctan(a/r),\qquad
+\bar T=\frac{a(\pi-\ell)}{2\pi},\qquad
+\partial_a\bar T=\frac{\pi-\ell-\sin\ell}{2\pi}.
+</annotation></semantics></math></p>
+<p>取 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>a</mi><mo>=</mo><mn>0.01</mn></mrow><annotation encoding="application/x-tex">a=0.01</annotation></semantics></math>。旧版用整个法向力的尺度设定舍入余量，在 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>r</mi><mo>=</mo><msup><mn>10</mn><mn>12</mn></msup></mrow><annotation encoding="application/x-tex">r=10^{12}</annotation></semantics></math> 时允许的偏差约 0.057，大于端点实际的 0.02，误判全粘。<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>r</mi><mo>=</mo><msup><mn>10</mn><mn>6</mn></msup></mrow><annotation encoding="application/x-tex">r=10^6</annotation></semantics></math> 时能看到越界，但入滑点落在末端截断区，程序拒绝。两者的原因不同。</p>
+<ol type="1">
+<li>已知分离端点 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>R</mi><mo stretchy="false" form="prefix">(</mo><mi>b</mi><mo stretchy="false" form="postfix">)</mo><mo>=</mo><mn>0</mn></mrow><annotation encoding="application/x-tex">R(b)=0</annotation></semantics></math>，在该点只按切向系数的尺度检查越界。在端点附近通过 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mrow><mi mathvariant="normal">exp</mi><mo>&#8289;</mo></mrow><mo stretchy="false" form="prefix">(</mo><mi>i</mi><mi>h</mi><mi>b</mi><mo stretchy="false" form="postfix">)</mo><mrow><mi mathvariant="normal">expm1</mi><mo>&#8289;</mo></mrow><mo stretchy="false" form="prefix">(</mo><mi>i</mi><mi>h</mi><mo stretchy="false" form="prefix">(</mo><mi>θ</mi><mo>−</mo><mi>b</mi><mo stretchy="false" form="postfix">)</mo><mo stretchy="false" form="postfix">)</mo></mrow><annotation encoding="application/x-tex">\exp(ihb)\operatorname{expm1}(ih(\theta-b))</annotation></semantics></math> 计算半径与零点的差。谐波系数不变，避免两个大数相减。</li>
+<li>若定位到入滑点 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>θ</mi><mi>s</mi></msub><annotation encoding="application/x-tex">\theta_s</annotation></semantics></math>，将末端截断宽度限制为 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mrow><mi mathvariant="normal">min</mi><mo>&#8289;</mo></mrow><mo stretchy="false" form="prefix">(</mo><mi>ϵ</mi><mo>,</mo><mo stretchy="false" form="prefix">(</mo><mi>b</mi><mo>−</mo><msub><mi>θ</mi><mi>s</mi></msub><mo stretchy="false" form="postfix">)</mo><mi>/</mi><mn>256</mn><mo stretchy="false" form="postfix">)</mo></mrow><annotation encoding="application/x-tex">\min(\epsilon,(b-\theta_s)/256)</annotation></semantics></math>。连续切线的尾项使用实际积分终点。角度积分和半角向量传递使用相同的端点。</li>
+<li>若事件间距已不大于分离相位附近八个浮点间距，拒绝该弧，保留失败原因。这个保护条件没有给出误差上界，仍需用独立解复核。</li>
+</ol>
+<p>本机双精度结果如下。前三个成功工况中，切力平均值与解析解相差小于 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msup><mn>10</mn><mrow><mi>−</mi><mn>14</mn></mrow></msup><annotation encoding="application/x-tex">10^{-14}</annotation></semantics></math>，导数相差小于 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msup><mn>10</mn><mrow><mi>−</mi><mn>12</mn></mrow></msup><annotation encoding="application/x-tex">10^{-12}</annotation></semantics></math>。两条积分路径共享事件定位，解析解另行检查定位误差。</p>
+<table>
+<thead>
+<tr>
+<th style="text-align: right;"><math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>r</mi><annotation encoding="application/x-tex">r</annotation></semantics></math></th>
+<th style="text-align: right;">理论滑移宽度 rad</th>
+<th>新算法</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: right;"><math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msup><mn>10</mn><mn>6</mn></msup><annotation encoding="application/x-tex">10^6</annotation></semantics></math></td>
+<td style="text-align: right;">约 2e−8</td>
+<td>检出滑移</td>
+</tr>
+<tr>
+<td style="text-align: right;"><math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msup><mn>10</mn><mn>9</mn></msup><annotation encoding="application/x-tex">10^9</annotation></semantics></math></td>
+<td style="text-align: right;">约 2e−11</td>
+<td>检出滑移</td>
+</tr>
+<tr>
+<td style="text-align: right;"><math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msup><mn>10</mn><mn>12</mn></msup><annotation encoding="application/x-tex">10^{12}</annotation></semantics></math></td>
+<td style="text-align: right;">约 2e−14</td>
+<td>检出滑移，宽度约 1.9984e−14</td>
+</tr>
+<tr>
+<td style="text-align: right;"><math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msup><mn>10</mn><mn>15</mn></msup><annotation encoding="application/x-tex">10^{15}</annotation></semantics></math></td>
+<td style="text-align: right;">约 2e−17</td>
+<td>拒绝，时刻不可分辨</td>
+</tr>
+</tbody>
+</table>
+<p>见<a href="../tests/test_jenkins_open_tangent.py">解析端点测试</a>和<a href="#mixed-reaction">双接触点刚度扫描</a>。</p>
 <pre class="bash"><code>python -m unittest tests.test_jenkins_open tests.test_jenkins_reference</code></pre>
 </section>
 <section id="jenkins-half-angle"><a class="file" href="../docs/jenkins_half_angle.md">Markdown 源文 ↗</a><h1>滑移方向转过半圈，怎样快速复核叶冠接触力？</h1>
@@ -15085,6 +15132,54 @@ A\frac{dN}{dk_n}=\left(\frac{N_i}{w_i k_n^2}\right)_i,\qquad
 </table>
 <p>差分每次缩小一半，绝对差约缩小四倍。这里每一个扰动点都要重新求静态装配、周期响应、峰频并做场回代，远比一个名义点的伴随昂贵。固定预载结果受谐波截断影响，H3 会给约 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>+</mi><mn>1.32</mn><mo>×</mo><msup><mn>10</mn><mrow><mi>−</mi><mn>5</mn></mrow></msup></mrow><annotation encoding="application/x-tex">+1.32\times10^{-5}</annotation></semantics></math>，见<a href="#shroud-continuous">阶次对照</a>。固定过盈下另测 H3 约 11.8360，细化到每边二等分网格 H7 约 11.6149。差分吻合只能验证指定网格、谐波阶数和解支附近的导数。</p>
 <h2>复算</h2>
+<p>补充网格复核。保持 H7、每个接头总预载 3 N，逐网格重新反求名义装配形状。所有两侧差分均使用 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi mathvariant="normal">Δ</mi><msub><mi>k</mi><mi>n</mi></msub><mo>=</mo><mn>0.0005</mn></mrow><annotation encoding="application/x-tex">\Delta k_n=0.0005</annotation></semantics></math> N/µm，独立重求峰值。每档网格代表各自的离散装配，尚不能当作同一连续装配几何的网格收敛证明。</p>
+<table>
+<thead>
+<tr>
+<th style="text-align: right;">每边细分</th>
+<th style="text-align: right;">节点对数</th>
+<th style="text-align: right;">峰频 Hz</th>
+<th style="text-align: right;">固定预载</th>
+<th style="text-align: right;">固定过盈</th>
+<th style="text-align: right;">固定过盈差分</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: right;">1</td>
+<td style="text-align: right;">16</td>
+<td style="text-align: right;">2805.293</td>
+<td style="text-align: right;">−0.000594</td>
+<td style="text-align: right;">11.784058</td>
+<td style="text-align: right;">11.783977</td>
+</tr>
+<tr>
+<td style="text-align: right;">2</td>
+<td style="text-align: right;">49</td>
+<td style="text-align: right;">2707.586</td>
+<td style="text-align: right;">−0.000428</td>
+<td style="text-align: right;">11.614944</td>
+<td style="text-align: right;">11.614858</td>
+</tr>
+<tr>
+<td style="text-align: right;">3</td>
+<td style="text-align: right;">100</td>
+<td style="text-align: right;">2685.420</td>
+<td style="text-align: right;">−0.000367</td>
+<td style="text-align: right;">11.576169</td>
+<td style="text-align: right;">11.576083</td>
+</tr>
+<tr>
+<td style="text-align: right;">5</td>
+<td style="text-align: right;">256</td>
+<td style="text-align: right;">2671.840</td>
+<td style="text-align: right;">−0.000315</td>
+<td style="text-align: right;">11.552432</td>
+<td style="text-align: right;">11.552344</td>
+</tr>
+</tbody>
+</table>
+<p>后三列单位均为 µm²/N。用下方最后一条命令追加 <code>--split 2</code>、<code>--split 3</code> 或 <code>--split 5</code>，可选 <code>--solver pardiso</code>。大网格试验很慢，若只复核表中差分，可追加 <code>--steps 0.0005</code>。</p>
 <pre class="bash"><code>python -m unittest tests.test_shroud_installation -v
 python -m papers.fem --download --paper 2010_reduced_frf
 python -m papers.2003_friction_interface.installation --harmonics 7 --continuous
@@ -15439,7 +15534,7 @@ python -m papers.2003_friction_interface.normal_shooting --orders 3 5 7 9 11 15 
 </section>
 <section id="mixed-reaction"><a class="file" href="../docs/mixed_reaction.md">Markdown 源文 ↗</a><h1>位移一模一样，为什么有限元回代有时会失败？</h1>
 <p><a href="#shroud-stiffness">三自由度刚度扫描</a> · <a href="#normal-shooting">无摩擦时域验证</a> · <a href="../nhp/harmonic/distributed.py">矩阵自由校正</a> · <a href="../papers/2003_friction_interface/mixed.py">对照脚本</a> · <a href="../tests/test_shroud_stiffness.py">回归测试</a></p>
-<p>在 106 Hz、两接触点、<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>k</mi><mi>n</mi></msub><mo>=</mo><msup><mn>10</mn><mn>9</mn></msup></mrow><annotation encoding="application/x-tex">k_n=10^9</annotation></semantics></math> N/µm、H7 算例中，同一位移下两组接触力只差约 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>2.1</mn><mo>×</mo><msup><mn>10</mn><mrow><mi>−</mi><mn>12</mn></mrow></msup></mrow><annotation encoding="application/x-tex">2.1\times10^{-12}</annotation></semantics></math> N。将它们分别送进结构方程，恢复位移，再按接触律求力，最大反力差却分别为 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>2.08</mn><mo>×</mo><msup><mn>10</mn><mrow><mi>−</mi><mn>6</mn></mrow></msup></mrow><annotation encoding="application/x-tex">2.08\times10^{-6}</annotation></semantics></math> 和 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>7.89</mn><mo>×</mo><msup><mn>10</mn><mrow><mi>−</mi><mn>11</mn></mrow></msup></mrow><annotation encoding="application/x-tex">7.89\times10^{-11}</annotation></semantics></math> N。后一种满足回代要求。关键在于力和位移的舍入误差如何传递。</p>
+<p>在 106 Hz、两接触点、<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>k</mi><mi>n</mi></msub><mo>=</mo><msup><mn>10</mn><mn>9</mn></msup></mrow><annotation encoding="application/x-tex">k_n=10^9</annotation></semantics></math> N/µm、H7 算例中，同一位移下两组接触力只差约 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>1.0</mn><mo>×</mo><msup><mn>10</mn><mrow><mi>−</mi><mn>11</mn></mrow></msup></mrow><annotation encoding="application/x-tex">1.0\times10^{-11}</annotation></semantics></math> N。将它们分别送进结构方程，恢复位移，再按接触律求力，最大反力差却分别为 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>5.61</mn><mo>×</mo><msup><mn>10</mn><mrow><mi>−</mi><mn>6</mn></mrow></msup></mrow><annotation encoding="application/x-tex">5.61\times10^{-6}</annotation></semantics></math> 和 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>2.19</mn><mo>×</mo><msup><mn>10</mn><mrow><mi>−</mi><mn>11</mn></mrow></msup></mrow><annotation encoding="application/x-tex">2.19\times10^{-11}</annotation></semantics></math> N。后一种满足回代要求。关键在于力和位移的舍入误差如何传递。</p>
 <h2>保留牛顿步同时给出的两种增量</h2>
 <p>在固定刚度下，令 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>q</mi><annotation encoding="application/x-tex">q</annotation></semantics></math> 为接触位移的实 Fourier 系数，<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>f</mi><annotation encoding="application/x-tex">f</annotation></semantics></math> 为已按面积加权的接触反力，<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>G</mi><annotation encoding="application/x-tex">G</annotation></semantics></math> 为界面柔度，<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>g</mi><annotation encoding="application/x-tex">g</annotation></semantics></math> 为自由响应和安装偏置。两个条件是</p>
 <p><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>q</mi><mo>+</mo><mi>G</mi><mi>f</mi><mo>−</mo><mi>g</mi><mo>=</mo><mn>0</mn><mo>,</mo><mspace width="2.0em"></mspace><mi>f</mi><mo>−</mo><mi>F</mi><mo stretchy="false" form="prefix">(</mo><mi>q</mi><mo stretchy="false" form="postfix">)</mo><mo>=</mo><mn>0</mn><mi>.</mi></mrow><annotation encoding="application/x-tex">
@@ -15502,31 +15597,31 @@ orbit, force_error = eq.mixed_step(q, displacement_tol=1e-9, force_tol=1e-8)
 <tbody>
 <tr>
 <td style="text-align: right;"><math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msup><mn>10</mn><mn>6</mn></msup><annotation encoding="application/x-tex">10^6</annotation></semantics></math></td>
-<td style="text-align: right;">1.40e−9</td>
-<td style="text-align: right;">约 3e−12</td>
+<td style="text-align: right;">3.48e−9</td>
+<td style="text-align: right;">9.78e−13</td>
 <td style="text-align: right;">3.7661e−5</td>
 </tr>
 <tr>
 <td style="text-align: right;"><math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msup><mn>10</mn><mn>7</mn></msup><annotation encoding="application/x-tex">10^7</annotation></semantics></math></td>
-<td style="text-align: right;">6.88e−9</td>
-<td style="text-align: right;">1.40e−12</td>
+<td style="text-align: right;">3.30e−8</td>
+<td style="text-align: right;">2.14e−12</td>
 <td style="text-align: right;">8.1137e−6</td>
 </tr>
 <tr>
 <td style="text-align: right;"><math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msup><mn>10</mn><mn>8</mn></msup><annotation encoding="application/x-tex">10^8</annotation></semantics></math></td>
-<td style="text-align: right;">8.85e−8</td>
-<td style="text-align: right;">2.70e−12</td>
+<td style="text-align: right;">2.26e−7</td>
+<td style="text-align: right;">1.03e−11</td>
 <td style="text-align: right;">1.7480e−6</td>
 </tr>
 <tr>
 <td style="text-align: right;"><math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msup><mn>10</mn><mn>9</mn></msup><annotation encoding="application/x-tex">10^9</annotation></semantics></math></td>
-<td style="text-align: right;">2.08e−6</td>
-<td style="text-align: right;">7.89e−11</td>
+<td style="text-align: right;">5.61e−6</td>
+<td style="text-align: right;">2.19e−11</td>
 <td style="text-align: right;">3.7660e−7</td>
 </tr>
 <tr>
 <td style="text-align: right;"><math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msup><mn>10</mn><mn>10</mn></msup><annotation encoding="application/x-tex">10^{10}</annotation></semantics></math></td>
-<td style="text-align: right;">1.98e−4</td>
+<td style="text-align: right;">9.07e−5</td>
 <td style="text-align: right;">3.94e−10</td>
 <td style="text-align: right;">8.1137e−8</td>
 </tr>
@@ -15537,6 +15632,58 @@ python -m papers.2003_friction_interface.mixed --harmonics 7 --targets 1e4 1e5 1
 python -m papers.2003_friction_interface.mixed --harmonics 3 --targets 1e8 1e9 1e10 --extend-from 1e8</code></pre>
 <p>在原预测路径上，H3 和 H15 达到 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msup><mn>10</mn><mn>10</mn></msup><annotation encoding="application/x-tex">10^{10}</annotation></semantics></math> 前会因截面残差超限而中止，表中保留 <code>unresolved</code>。第三条命令从 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msup><mn>10</mn><mn>8</mn></msup><annotation encoding="application/x-tex">10^8</annotation></semantics></math> 之后改用连续解逐步增加对数刚度，每一步都通过混合反力与全场复核。本机 H3、H7 和 H15 均走到 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msup><mn>10</mn><mn>10</mn></msup><annotation encoding="application/x-tex">10^{10}</annotation></semantics></math>。这个选项只适合已经越过折点的正则支。最大对数步长默认 0.25，可用 <code>--step 0.125</code> 复查。计算结果写到本篇 <code>results/fem/mixed_*.csv</code>。</p>
 <p><strong>这里的极限是离散方程对浮点误差的耐受能力。</strong> <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msup><mn>10</mn><mn>10</mn></msup><annotation encoding="application/x-tex">10^{10}</annotation></semantics></math> 下 H3、H7、H15 的每周期耗能分别约为 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>3.25</mn><mo>×</mo><msup><mn>10</mn><mrow><mi>−</mi><mn>7</mn></mrow></msup></mrow><annotation encoding="application/x-tex">3.25\times10^{-7}</annotation></semantics></math>、<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>8.11</mn><mo>×</mo><msup><mn>10</mn><mrow><mi>−</mi><mn>8</mn></mrow></msup></mrow><annotation encoding="application/x-tex">8.11\times10^{-8}</annotation></semantics></math>、<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>4.82</mn><mo>×</mo><msup><mn>10</mn><mrow><mi>−</mi><mn>8</mn></mrow></msup></mrow><annotation encoding="application/x-tex">4.82\times10^{-8}</annotation></semantics></math> µJ。这个差异足以排除对真实碰撞耗能已经收敛的判断。</p>
+<h2>继续提高四个数量级</h2>
+<p>普通的末端判据在 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>k</mi><mi>n</mi></msub><annotation encoding="application/x-tex">k_n</annotation></semantics></math> 约 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>2</mn><mo>×</mo><msup><mn>10</mn><mn>10</mn></msup></mrow><annotation encoding="application/x-tex">2\times10^{10}</annotation></semantics></math> 至 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>3.2</mn><mo>×</mo><msup><mn>10</mn><mn>10</mn></msup></mrow><annotation encoding="application/x-tex">3.2\times10^{10}</annotation></semantics></math> N/µm 时会漏掉极短的滑移。改用<a href="#jenkins-open">分离端点的解析条件和局部截断</a>后，从 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msup><mn>10</mn><mn>8</mn></msup><annotation encoding="application/x-tex">10^8</annotation></semantics></math> 开始，每个目标间等分对数刚度，最大步长 0.125。牛顿位移步小于 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msup><mn>10</mn><mrow><mi>−</mi><mn>10</mn></mrow></msup><annotation encoding="application/x-tex">10^{-10}</annotation></semantics></math> µm 时还要验证混合力，必要时继续迭代，总共不超过 10 步。只要重放仍不合格就报告失败。</p>
+<pre class="bash"><code>python -m papers.2003_friction_interface.mixed --harmonics 7 --extend-from 1e8 --step 0.125 --targets 1e8 1e9 1e10 1e11 1e12 1e13 1e14</code></pre>
+<table>
+<colgroup>
+<col style="width: 21%" />
+<col style="width: 21%" />
+<col style="width: 21%" />
+<col style="width: 21%" />
+<col style="width: 15%" />
+</colgroup>
+<thead>
+<tr>
+<th style="text-align: right;">H</th>
+<th style="text-align: right;"><math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msup><mn>10</mn><mn>12</mn></msup><annotation encoding="application/x-tex">10^{12}</annotation></semantics></math> 处重算反力差 N</th>
+<th style="text-align: right;"><math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msup><mn>10</mn><mn>12</mn></msup><annotation encoding="application/x-tex">10^{12}</annotation></semantics></math> 处混合反力差 N</th>
+<th style="text-align: right;">本次通过的最高目标</th>
+<th>下一档试算</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: right;">3</td>
+<td style="text-align: right;">0.323</td>
+<td style="text-align: right;">7.59e−9</td>
+<td style="text-align: right;"><math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msup><mn>10</mn><mn>13</mn></msup><annotation encoding="application/x-tex">10^{13}</annotation></semantics></math></td>
+<td>局部力律重放超差</td>
+</tr>
+<tr>
+<td style="text-align: right;">7</td>
+<td style="text-align: right;">0.0425</td>
+<td style="text-align: right;">1.32e−9</td>
+<td style="text-align: right;"><math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msup><mn>10</mn><mn>13</mn></msup><annotation encoding="application/x-tex">10^{13}</annotation></semantics></math></td>
+<td>有限元回代不合格</td>
+</tr>
+<tr>
+<td style="text-align: right;">15</td>
+<td style="text-align: right;">0.0563</td>
+<td style="text-align: right;">2.32e−9</td>
+<td style="text-align: right;"><math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msup><mn>10</mn><mn>12</mn></msup><annotation encoding="application/x-tex">10^{12}</annotation></semantics></math></td>
+<td>无法分辨入滑与分离时刻</td>
+</tr>
+<tr>
+<td style="text-align: right;">31</td>
+<td style="text-align: right;">0.0210</td>
+<td style="text-align: right;">1.56e−9</td>
+<td style="text-align: right;"><math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msup><mn>10</mn><mn>13</mn></msup><annotation encoding="application/x-tex">10^{13}</annotation></semantics></math></td>
+<td>无法分辨入滑与分离时刻</td>
+</tr>
+</tbody>
+</table>
+<p>仅改步长也会改变最先失败的一步。例如 H3 在步长 0.25 时通过 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msup><mn>10</mn><mn>12</mn></msup><annotation encoding="application/x-tex">10^{12}</annotation></semantics></math>，减半后若一看到位移步足够小就停止，会在力律重放时失败。继续原方程校正后通过。上表没有放宽验收容差。每个目标都需经过全部中间步。这些刚度是特定软件、初值和离散设置下的压力测试点。</p>
 </section>
 <section id="fe-plan"><a class="file" href="../docs/fem_plan.md">Markdown 源文 ↗</a><h1>有限元扩展计划 · 从一对接触节点到叶盘</h1>
 <p><a href="#fe">现有矩阵接口</a> · <a href="#map">求解流程</a> · <a href="../demo/contact_peaks.py">摩擦分离基准</a> · <a href="../papers/2010_reduced_frf/README.md">参考频响降阶</a></p>

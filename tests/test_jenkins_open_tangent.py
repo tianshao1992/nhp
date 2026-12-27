@@ -13,7 +13,8 @@ from scipy.special import beta, betainc
 from nhp.forces.analytic.friction import prepare
 from nhp.forces.friction import Friction
 from nhp.forces.jenkins import Law
-from nhp.forces.jenkins_open import reference
+from nhp.forces.jenkins_half_angle import project as half_angle
+from nhp.forces.jenkins_open import _Arc, reference
 from nhp.forces.jenkins_open_tangent import _Variation, open_tangent
 from nhp.forces.jenkins_quadrature import collocate, refine
 from nhp.forces.jenkins_reference import _NODES, ReferenceError
@@ -80,6 +81,28 @@ class JenkinsQuadratureTests(unittest.TestCase):
 
 
 class JenkinsOpenTangentTests(unittest.TestCase):
+    def test_terminal_slip_is_not_hidden_by_large_normal_coefficients(self):
+        # T=a(1+sin θ) until θs=π/2−2 atan(a/r), then T=r cos θ until lift-off.
+        a = 0.01
+        law = Law(1, 1, 0, 1)
+        for r in [1e6, 1e9, 1e12]:
+            q = np.array([[[0.0, r, 0.0], [0.0, 0.0, a], [0.0, 0.0, 0.0]]])
+            arc = _Arc(q[0], 1.0, -tau / 4, tau / 4, 1e-10, 64)
+            start = arc.entry(arc.a, -arc.values(arc.a)[1:])
+            width = 2 * np.arctan(a / r)
+            self.assertAlmostEqual(arc.b - start, width, delta=1e-15)
+            f, _, slipped, _, jac = open_tangent(q, law)
+            g, _, second, _ = half_angle(q, law)
+            self.assertTrue(slipped[0] and second[0])
+            self.assertAlmostEqual(f[0, 1, 0], a * (np.pi - width) / tau, delta=1e-14)
+            self.assertAlmostEqual(jac[0, 3, 5], (np.pi - width - np.sin(width)) / tau, delta=1e-12)
+            np.testing.assert_allclose(g[0, 1], f[0, 1], atol=1e-14, rtol=0)
+
+    def test_unrepresentable_terminal_slip_is_not_reported_as_stick(self):
+        q = np.array([[[0.0, 1e15, 0.0], [0.0, 0.0, 0.01], [0.0, 0.0, 0.0]]])
+        with self.assertRaisesRegex(ReferenceError, "too close to lift-off"):
+            open_tangent(q, Law(1, 1, 0, 1))
+
     def check_direction(self, q, law, step=1e-6):
         saved = q.copy()
         *outputs, jac = open_tangent(q, law)

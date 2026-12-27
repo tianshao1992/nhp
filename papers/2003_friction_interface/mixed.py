@@ -53,11 +53,18 @@ def extend(frames, path, state, end, step):
     for eta in np.linspace(start, end, count + 1)[1:]:
         model = path.mount(eta).total
         eq = model.balance(model.ref)
-        for _ in range(10):
+        for iteration in range(10):
             lin = eq.linearize(q)
             dq = lin.solve(lin.residual)
             if np.max(abs(dq)) < 1e-10:
-                q, rows = compare(frames, model, q)
+                try:
+                    q, rows = compare(frames, model, q)
+                except ArithmeticError as error:
+                    # Near a short arc the quadratic force error may still exceed tolerance.
+                    if iteration == 9 or np.array_equal(q, q - dq):
+                        raise ArithmeticError(f"kn={model.law.kn:g}: {error}") from error
+                    q = q - dq
+                    continue
                 if rows[-1]["status"] != "passed":
                     raise ArithmeticError(f"kn={model.law.kn:g}: {rows[-1]['status']}")
                 break
