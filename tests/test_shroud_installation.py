@@ -4,16 +4,13 @@ import unittest
 from dataclasses import replace
 from importlib import import_module
 from importlib.util import find_spec
-from math import tau
 
 import numpy as np
-from scipy import sparse
 
 from nhp.fem import normal_contact
-from nhp.forces.jenkins import Law
 from papers.geometry import MESH
-from papers.shroud import Anchor, Sector, Surface
 
+stiffness = import_module("papers.2003_friction_interface.stiffness")
 install = import_module("papers.2003_friction_interface.installation")
 
 
@@ -90,27 +87,9 @@ class NormalContactTests(unittest.TestCase):
 
 class InstallationTests(unittest.TestCase):
     def setUp(self):
-        self.area = np.array([0.4, 0.6])
-        # One low-order structure, two distinct patches, symmetric normal/shear coupling.
-        values = np.array([1.2, 1.5, 1.8]) * 1e6
-        b = np.vstack((np.eye(3), np.diag([0.8, 1.2, 1.0])))
-        b[0, 1] = 0.2
-        rows = np.vstack([b, [0.5, 0.7, 1.0]])
-        s = Sector(
-            sparse.eye(3, format="csr"),
-            sparse.diags(values, format="csr"),
-            sparse.csr_matrix(rows),
-            np.array([0.0, 0.0, 0.5]),
-        )
-        self.frames = [s, s]
-        self.hz = 106.0
-        self.model = Anchor(
-            Surface(self.area, sparse.eye(6, format="csr")),
-            Law(0.5, 0.4, 0.11, 0.3, 64),
-            [s.direct(tau * self.hz * h) for h in range(4)],
-            [(values, rows)] * 2,
-            self.hz,
-        )
+        self.frames, self.model = stiffness.specimen()
+        self.area = self.model.surf.area
+        self.hz = self.model.ref
 
     def test_full_field_does_not_multiply_cancellation_by_large_stiffness(self):
         model = replace(self.model, law=replace(self.model.law, kn=1e12))

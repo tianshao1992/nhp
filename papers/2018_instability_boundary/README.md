@@ -77,6 +77,8 @@ $g=10,k_g=400$ 时，连续接触给出 6.997425 和 8.129779 rad/s，位移峰�
 
 ## 双切向摩擦反馈与复乘子
 
+运行 `python -m papers.2018_instability_boundary.jenkins_ring --audit`，将扰动扩展到全环，比较[长期衰减与单周期能量放大](../../docs/jenkins_ring.md)。这个算例要求接头保持正压力。
+
 在[八叶盘双切向粘滑算例](../../docs/jenkins_cycle.md)中，保留每两片重复的扰动，分析入滑时刻的变化怎样影响 Floquet 乘子。运行 `python -m papers.2018_instability_boundary.jenkins_modes --audit`。本例要求全程正压。
 
 在[三自由度连续滑移算例](jenkins_feedback.py)中，保持名义解不变，单独冻结或恢复压力扰动对摩擦半径的作用。接头记忆每周期只剩约 1.55%，但恢复反馈后结构谱半径从 0.93595 升到 1.37566。改变刚度耦合还会出现一对复数乘子穿越单位圆。运行 `python -m papers.2018_instability_boundary.jenkins_feedback`，见[方程与独立时域检查](../../docs/jenkins_memory.md)。这是对稳定性判别的专门检验，参数独立于原文。

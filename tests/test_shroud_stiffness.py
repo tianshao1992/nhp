@@ -1,0 +1,49 @@
+"""Installed joint on a fixed-frequency stiffness path."""
+
+import unittest
+from dataclasses import replace
+from importlib import import_module
+
+import numpy as np
+
+stiff = import_module("papers.2003_friction_interface.stiffness")
+
+
+class StiffnessTests(unittest.TestCase):
+    def test_log_column_includes_the_installed_shear_origin(self):
+        _, model = stiff.specimen()
+        path = stiff.StiffnessPath(model, stiff.OVERLAP)
+        z = path.start().state
+        dz = np.zeros_like(z)
+        dz[-1] = 1e-5
+        fd = (path.linearize(z + dz)[0] - path.linearize(z - dz)[0]) / 2e-5
+        column = path.linearize(z)[2]
+        np.testing.assert_allclose(column, fd, atol=1e-9)
+        bare = path.mount(z[-1]).total.balance(model.ref)
+        raw = model.law.kn * bare.linearize(z[:-1].reshape(path.shape)).partials["kn"]
+        self.assertGreater(np.max(abs(raw.ravel() - fd)), 1e-3)
+
+    def test_fold_pair_and_missed_sliding_on_two_roots(self):
+        frames, model = stiff.specimen()
+        # A cold, fully stuck predictor at the target does not converge.
+        cold = replace(model, law=replace(model.law, kn=100))
+        with self.assertRaises(ArithmeticError):
+            stiff.response(stiff.assemble(cold, stiff.OVERLAP).total, model.ref)
+        path = stiff.StiffnessPath(model, stiff.OVERLAP)
+        points = list(path.trace(300, step=0.14))
+        events = list(stiff.stiffness_events(path.linearize, points, [192]))
+        self.assertEqual([k for k, p in events], ["k=192", "fold", "k=192", "fold", "k=192"])
+        results = [path.check(frames, p) for k, p in events]
+        np.testing.assert_allclose(
+            [r["kn"] for r in results[1::2]], [265.90029, 114.93576], atol=1e-4
+        )
+        self.assertEqual([r["violation_N"] > 1e-6 for r in results[::2]], [True, True, False])
+        self.assertLess(max(r["field_bound_N"] for r in results), 1e-7)
+        refined = stiff.StiffnessPath(stiff.history.continuous(model), stiff.OVERLAP)
+        seed = events[0][1].state
+        n = np.zeros_like(seed)
+        n[-1] = 1.0
+        root = stiff.correct_section(refined.linearize, seed, n)
+        row = refined.check(frames, root)
+        self.assertEqual(row["slip_points"], 1)
+        self.assertAlmostEqual(row["work_uJ"], 0.013841916, delta=1e-7)

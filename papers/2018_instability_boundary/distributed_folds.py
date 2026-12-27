@@ -6,8 +6,8 @@ from math import tau
 
 import numpy as np
 from scipy.optimize import brentq
-from scipy.sparse.linalg import LinearOperator, gmres
 
+from nhp.continuation.section import bordered
 from nhp.forces.jenkins import Law
 from nhp.forces.jenkins_tangent import TangentError
 from nhp.harmonic.jenkins import pairs, phasors
@@ -27,23 +27,6 @@ def section(area, q, angle):
     row = np.zeros_like(q)
     row[:, 0, 1:3] = np.outer(area, [-s, c])
     return [c, s] @ mean, [-s, c] @ mean, row.ravel()
-
-
-def bordered(jac, column, row, rhs):
-    """Solve [R_q R_f; C_q 0]. 折点处 R_q 奇异，不能先单独求逆。"""
-
-    def product(x):
-        return np.r_[jac @ x[:-1] + column * x[-1], row @ x[:-1]]
-
-    op = LinearOperator((row.size + 1,) * 2, matvec=product, dtype=float)
-    x, info = gmres(op, rhs, rtol=1e-9, atol=1e-14, restart=50, maxiter=5)
-    if (
-        info
-        or not np.isfinite(x).all()
-        or np.linalg.norm(op @ x - rhs) > 2e-9 * np.linalg.norm(rhs) + 2e-14
-    ):
-        raise ArithmeticError("Unresolved phase section")
-    return x
 
 
 @dataclass
