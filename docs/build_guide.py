@@ -19,7 +19,7 @@ CHAPTERS = [
     ("isola", "立方弹簧的孤立环", DOCS / "cubic_isola.md"),
     ("intro", "阅读与运行", DOCS / "methods/README.md"),
     ("theory", "谐波平衡理论", DOCS / "theory.md"),
-    ("algorithms", "求解器逐步解读", DOCS / "algorithms.md"),
+    ("algorithms", "求解器逐步解读与解支校验", DOCS / "algorithms.md"),
     ("reuse-checks", "稀疏求解复用、CUDA 复核与非线性校正", DOCS / "reuse_and_checks.md"),
     ("precision", "手推与自动微分", DOCS / "derivatives.md"),
     ("harmonic", "配点与自适应增阶", DOCS / "harmonic.md"),

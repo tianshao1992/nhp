@@ -442,6 +442,8 @@ python -m research.sparse_solvers.gyro --methods Static-SuperLU Static-cuDSS Bat
 
 从 `31ec0e2` 起，`gyro.csv` 的 `passed` 要求 `info == 0`、`balance_passed` 和 `response_passed` 同时成立。原复动刚度残差与 `--rtol` 比较，全场 `forward` 和检测向量 `output_error` 分别与 `--response-rtol` 比较，后者默认 1e-7。老表可按这三个条件重新判定。保留 `MISS`，单独复核弱通道及相位。见[弱信号反例与真实五频对照](../../docs/reuse_and_checks.md)。
 
+短基回退时仍按整块实际新增的基列数计费。[回代计数反例](../../tests/test_gyro_response.py) 将第二次逆作用放大 1%，首点退回一维基。实际已做两次回代，旧的位移维数差只记录一次。三点的 `steps` 现为 2、0、0，`field_dimension` 为 1、2、2，测点超差仍保留。
+
 ## 千万自由度的对照
 
 以下三组按**方程数**分档。下载、验收和容量检查按[工业测试方案](../benchmarks/industrial/README.md)执行。先在较小矩阵上验证 CPU、GPU 与 oneMKL 后端。`--cooldown` 是单次 GPU 测量结束后暂停的秒数，独立于 `total_ms`。长时间满载还需单独监测温度和可用容量。
