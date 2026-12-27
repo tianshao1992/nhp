@@ -73,3 +73,7 @@ $g=10,k_g=400$ 时，连续接触给出 6.997425 和 8.129779 rad/s，位移峰�
 | 降阶误差会不会改变失稳计数？ | 法向，复频率柔度 | [静力 Krylov 与整步误差界](../../docs/shroud_projected_winding.md) · `python -m papers.2018_instability_boundary.projected_winding` |
 
 法向模型着重对照图 11–13 所涉及的失稳边界、乘子和时域验证。它不含切向摩擦记忆，不能给第一行的三条解作稳定性判定。
+
+## 双切向摩擦反馈与复乘子
+
+在[三自由度连续滑移算例](jenkins_feedback.py)中，保持名义解不变，单独冻结或恢复压力扰动对摩擦半径的作用。接头记忆每周期只剩约 1.55%，但恢复反馈后结构谱半径从 0.93595 升到 1.37566。改变刚度耦合还会出现一对复数乘子穿越单位圆。运行 `python -m papers.2018_instability_boundary.jenkins_feedback`，见[方程与独立时域检查](../../docs/jenkins_memory.md)。这是对稳定性判别的专门检验，参数独立于原文。

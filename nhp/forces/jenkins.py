@@ -26,6 +26,7 @@ class Law:
     samples: int = 64
     method: str = "return"
     rtol: float = 1e-10  # continuous only, samples controls the maximum ODE step
+    transfer: bool = False  # optional positive-contact tangent; replay always uses the ODE
 
     def __post_init__(self):
         values = self.kn, self.kt, self.preload, self.mu
@@ -35,6 +36,8 @@ class Law:
             raise ValueError("Need at least four phase intervals")
         if self.method not in ("return", "chord", "continuous"):
             raise ValueError("Use return, chord or continuous projection")
+        if type(self.transfer) is not bool or (self.transfer and self.method != "continuous"):
+            raise ValueError("Enable transfer only for continuous histories")
         if not 1e-13 <= self.rtol <= 1e-4:
             raise ValueError("Use 1e-13 <= rtol <= 1e-4")
 

@@ -132,6 +132,7 @@ def main():
     parser.add_argument("--harmonics", type=int, default=7)
     parser.add_argument("--solver", choices=("scipy", "pardiso"), default="scipy")
     parser.add_argument("--neighbors", action="store_true", help="Re-locate four nearby peaks")
+    parser.add_argument("--transfer", action="store_true", help="Use positive-contact transfers")
     args = parser.parse_args()
     s, h = args.split, args.harmonics
     frames, sampled, _, hz = peaks.prepare(s, h, 512, args.solver)
@@ -141,6 +142,8 @@ def main():
     p = 2.26 if s == 1 else 2.285
     sampled = replace(sampled, law=replace(sampled.law, preload=p))
     model = history.continuous(sampled)
+    if args.transfer:
+        model = replace(model, law=replace(model.law, transfer=True))
     seed = peaks.evaluate(sampled, hz)
     uniform = history.stationary(model, seed, envelope=True)
     top, tilt, hessian, curvature = design(model, uniform, direction)
