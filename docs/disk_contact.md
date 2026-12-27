@@ -22,6 +22,8 @@ python -m papers.fem --download
 
 ### 网格加密和全阶非线性核验
 
+[叶冠局部分离和微滑](shroud_patches.md)采用一个法向与两个切向，分开检验结构网格、接触面分区和切向时间步长。与下文单切向平均接头的峰值对照时，请留意预载和接触模型的区别。
+
 [五档网格的结果与公式](disk_refinement.md)列出了频率、幅值和多解区间。已有网格时可在根目录运行以下两项独立检查。默认只做前两档，输出留在对应论文的 `results/fem/mesh_*`。使用 `--solver pardiso` 时须将 `MKL_RT` 设为 oneMKL 运行库的绝对路径。
 
 ```bash

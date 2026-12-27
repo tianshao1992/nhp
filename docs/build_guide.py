@@ -40,6 +40,7 @@ CHAPTERS.extend(
         ("fe", "有限元矩阵接入", DOCS / "fem.md"),
         ("rotor-fe", "整盘与 CPU/GPU 对照", DOCS / "rotor_fem.md"),
         ("disk-mesh", "网格、峰值与多解核查", DOCS / "disk_refinement.md"),
+        ("shroud-patches", "叶冠分区与微滑漏判", DOCS / "shroud_patches.md"),
         ("fe-plan", "叶盘有限元扩展计划", DOCS / "fem_plan.md"),
         ("map", "架构与扩展", DOCS / "architecture.md"),
         ("papers", "Petrov 系列导读", DOCS / "petrov.md"),

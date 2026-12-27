@@ -1502,6 +1502,7 @@ J q_\alpha=f_{l,\alpha}-A_\alpha q-F_{n,\alpha}
 </annotation></semantics></math></p>
 <p>取向扰动先传到模态和接触投影，再求响应。保持同一叶片和频率检验局部梯度，之后比较包络。</p>
 <h2>八叶盘叶冠扩展 · 整体响应接近时，局部接触会不会不同</h2>
+<p><a href="2019_anisotropic_response/../../docs/shroud_patches.md">网格扩展</a>用最多 256 个节点对核查局部开离和微滑。<a href="2019_anisotropic_response/../../docs/methods/18_shroud_stick.ipynb">实验 18</a>演示如何发现采样漏判。</p>
 <p>参照图 6(a)、6(b) 的接触面离散问题，对比面积平均接头和 16 个节点对。两者均使用双切向摩擦圆和全阶稀疏柔度。材料保持各向同性，未引入晶体取向失谐。</p>
 <p>2800 Hz、0.105 N 时轴向基幅仅差 0.000023 µm，但单点预测全程接触，16 点有 4 点开离，最长占周期 11.70%。4.6 N 时单点全粘，16 点仍有 4 点滑移，耗能 0.965 µJ。曾滑移节点的面积占比与滑移时间不同。</p>
 <p><a href="2019_anisotropic_response/../../docs/disk_contact.md">模型与单位</a> · <a href="2019_anisotropic_response/fem.py">本篇有限元脚本</a> · <a href="2019_anisotropic_response/comparison.csv">逐图对照表</a></p>
@@ -1596,6 +1597,7 @@ k_i=\kappa_i A_i,\qquad K_c=S^T\operatorname{diag}(k_i)S
 </annotation></semantics></math></p>
 <p>文中 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msup><mn>10</mn><mn>4</mn></msup><annotation encoding="application/x-tex">10^4</annotation></semantics></math>–<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msup><mn>10</mn><mn>8</mn></msup><annotation encoding="application/x-tex">10^8</annotation></semantics></math> MPa/mm 是面刚度。先乘节点分摊面积得到 N/mm，再分开检查网格、模态和谐波收敛。</p>
 <h2>八叶盘叶冠扩展 · 接触面分组与局部滑移</h2>
+<p><a href="2020_blade_root_joint/patches.py">加密算例</a>复用下面的双切向接触定律，在四档网格上分别对照等宽分区和节点求积。运行 <code>python -m papers.2020_blade_root_joint.patches --split 1</code> 可从原网格开始。详见<a href="2020_blade_root_joint/../../docs/shroud_patches.md">面积分摊、频响对比与三种离散误差</a>。</p>
 <p>原文图 6、10–17 改变谐波截断和叶根接触节点数，观察受迫响应、滑移与分离。这里保持八叶盘的 H8 网格、结构方程、外力和总法载不变，仅把一个叶冠上的 16 对接触点合并为 1、4 或 16 个分区。</p>
 <p>预载 3 N、保留基波时，三种离散的最大采样幅值为 7.174、7.140、7.129 µm，都在 2805 Hz。局部状态更敏感。2800 Hz、三阶谐波、0.105 N 下，单分区没有分离，16 区中有 4 区出现分离。4.6 N 下，单分区全粘，16 区中有 4 区出现滑移。</p>
 <p>令 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>a</mi><mi>i</mi></msub><annotation encoding="application/x-tex">a_i</annotation></semantics></math> 为节点面积分数，<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi mathvariant="normal">Ω</mi><mi>j</mi></msub><annotation encoding="application/x-tex">\Omega_j</annotation></semantics></math> 为第 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>j</mi><annotation encoding="application/x-tex">j</annotation></semantics></math> 个分区，<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>A</mi><mi>j</mi></msub><mo>=</mo><msub><mo>∑</mo><mrow><mi>i</mi><mo>∈</mo><msub><mi mathvariant="normal">Ω</mi><mi>j</mi></msub></mrow></msub><msub><mi>a</mi><mi>i</mi></msub></mrow><annotation encoding="application/x-tex">A_j=\sum_{i\in\Omega_j}a_i</annotation></semantics></math>。分区运动取面积均值，分区反力乘相同权重回传到节点，</p>

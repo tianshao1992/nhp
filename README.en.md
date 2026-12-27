@@ -102,6 +102,8 @@ The [paper catalog](papers/README.md) covers 30 Petrov entries and the Wang isol
 
 **Can an order check miss a weak response?** [Lab 17](docs/methods/17_contact_adaptive.ipynb) isolates alternating motion. [The study](docs/contact_adaptive.md) tests bounded restarts at a fold, the limits of neighboring orders and two linear solvers for an amplitude constraint. A separate two-leg shooting calculation checks the frequency-domain decisions.
 
+**Does the mean response reveal local lift-off?** In the [eight-blade study](docs/shroud_patches.md), the mean joint stays closed while 96 of 256 nodal pairs open during the cycle. [Lab 18](docs/methods/18_shroud_stick.ipynb) shows how slip can also fall between time samples, even with accurate normal contact events.
+
 ```bash
 git clone https://github.com/tianshao1992/nhp.git
 cd nhp
