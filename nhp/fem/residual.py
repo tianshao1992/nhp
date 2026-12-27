@@ -22,11 +22,11 @@ def _split(x):
     return high, x - high
 
 
-def _product(u, v):
+def _product(u, v, *, left=None, right=None):
     """TwoProduct: the two parts sum to the exact product in the normal range."""
     p = u * v
-    uh, ul = _split(u)
-    vh, vl = _split(v)
+    uh, ul = _split(u) if left is None else left
+    vh, vl = _split(v) if right is None else right
     return p, ul * vl - (((p - uh * vh) - ul * vh) - uh * vl)
 
 
@@ -59,22 +59,30 @@ def _complex_terms(a, x, rows, shift=None):
         re, im = (-v.real,), (-v.imag,)
     else:
         # Do not round σx or assemble K - σM before summation.
-        re = (*_product(shift.real, v.real), *_product(-shift.imag, v.imag))
-        im = (*_product(shift.real, v.imag), *_product(shift.imag, v.real))
+        vr, vi = _split(v.real), _split(v.imag)
+        re = (*_product(shift.real, v.real, right=vr), *_product(-shift.imag, v.imag, right=vi))
+        im = (*_product(shift.real, v.imag, right=vi), *_product(shift.imag, v.real, right=vr))
+        del vr, vi, v
+    # Each stored entry multiplies two or eight parts on this same CSR slice.
+    # Share the split only within the slice, never between matrices or sweeps.
     ar = data.real.astype(float, copy=False)
-    real = [_product(ar, part) for part in re]
-    imag = [_product(ar, part) for part in im]
+    parts = _split(ar)
+    real = [_product(ar, part, left=parts) for part in re]
+    imag = [_product(ar, part, left=parts) for part in im]
     if np.iscomplexobj(data):
         ai = data.imag.astype(float, copy=False)
-        real.extend(_product(-ai, part) for part in im)
-        imag.extend(_product(ai, part) for part in re)
+        parts = _split(ai)
+        real.extend(_product(ai, -part, left=parts) for part in im)
+        imag.extend(_product(ai, part, left=parts) for part in re)
     return ptr - ptr[0], tuple(chain(*real)), tuple(chain(*imag))
 
 
 def _grid_sum(b, kp, kr, mp, mr):
     """Sum the leading bits exactly across CSR rows, then add the small parts."""
     width = 1 + int(np.max(np.diff(kp) * len(kr) + np.diff(mp) * len(mr)))
-    largest = max(float(np.abs(v).max(initial=0)) for v in (b, *kr, *mr))
+    k_bounds = [float(np.abs(v).max(initial=0)) for v in kr]
+    m_bounds = [float(np.abs(v).max(initial=0)) for v in mr]
+    largest = max(float(np.abs(b).max(initial=0)), *k_bounds, *m_bounds)
     if not largest:
         return np.zeros_like(b), 0.0
     exponent = frexp(largest)[1] + width.bit_length()
@@ -85,14 +93,21 @@ def _grid_sum(b, kp, kr, mp, mr):
     # Both signs stay in one binade. Even the sum of the absolute grid
     # coefficients fits in 53 bits. Subtraction recovers each tail exactly.
     offset = ldexp(1.5, exponent)
+    half_grid = ldexp(1.0, exponent - 53)
     high = (offset + b) - offset
     low = b - high
-    for ptr, terms in ((kp, kr), (mp, mr)):
+    for ptr, terms, bounds in ((kp, kr, k_bounds), (mp, mr, m_bounds)):
         if not ptr[-1]:
             continue
         rows = np.flatnonzero(np.diff(ptr))
         starts = ptr[rows]
-        for v in terms:
+        for v, bound in zip(terms, bounds, strict=True):
+            # Below half a grid unit the extracted head is identically zero.
+            # Keep the tail in its original position, including empty CSR rows.
+            if bound < half_grid:
+                if bound:
+                    low[rows] += np.add.reduceat(v, starts)
+                continue
             head = (offset + v) - offset
             high[rows] += np.add.reduceat(head, starts)
             low[rows] += np.add.reduceat(v - head, starts)

@@ -11,7 +11,7 @@ from scipy import sparse
 from scipy.sparse.linalg import splu
 
 from nhp.fem import ShiftedKrylov
-from nhp.fem.residual import _pencil_residual
+from nhp.fem.residual import _grid_sum, _pencil_residual
 
 
 class ShiftedTests(unittest.TestCase):
@@ -94,6 +94,42 @@ class ShiftedTests(unittest.TestCase):
         # A missing mass row must not truncate the corresponding stiffness row.
         empty = sparse.csr_matrix((n, n))
         np.testing.assert_array_equal(_pencil_residual(k, empty, shift, x, b), b - (3 + 2j) * x)
+
+    def test_grid_shortcut_preserves_tails_at_and_around_half_a_grid_unit(self):
+        # Three terms per nonempty row, largest 1. The extraction offset
+        # is 1.5 * 2**3, so one half of a grid unit is 2**-50.
+        half = 2.0**-50
+        kptr = np.array([0, 1, 1, 2, 2])
+        mptr = np.array([0, 1, 1, 2, 2])
+        b = np.array([1.0, 0.0, -1.0, 0.0])
+        for t in (0.0, np.nextafter(half, 0), half, np.nextafter(half, 1)):
+            k, m = (np.array([-1.0, 1.0]),), (np.array([t, -t]),)
+            result, _ = _grid_sum(b, kptr, k, mptr, m)
+            np.testing.assert_array_equal(result, [t, 0, -t, 0])
+
+    def test_shared_splits_preserve_all_parts_of_complex_triple_products(self):
+        def pair(z):
+            return Fraction(z.real), Fraction(z.imag)
+
+        def multiply(a, b):
+            u, v = a
+            x, y = b
+            return u * x - v * y, u * y + v * x
+
+        # Both signs in the imaginary matrix products matter after cancellation.
+        x = np.array([1.3 - 0.7j])
+        s = 1.1 + 1.9j
+        k = sparse.csr_matrix([[2.11 + 1.3j]])
+        m = sparse.csr_matrix([[0.9 - 1.1j]])
+        for scale in (1.0, -2.0):
+            m.data *= scale
+            b = k @ x - s * (m @ x)
+            r = _pencil_residual(k, m, s, x, b)
+            force = pair(b[0])
+            stiffness = multiply(pair(k.data[0]), pair(x[0]))
+            inertia = multiply(pair(m.data[0]), multiply(pair(s), pair(x[0])))
+            exact = [float(f - a + c) for f, a, c in zip(force, stiffness, inertia, strict=True)]
+            np.testing.assert_array_equal(r, [complex(*exact)])
 
     def test_batched_product_sums_and_borderline_fallback(self):
         # Alternate empty rows for *both* matrices, including trailing zeros.
