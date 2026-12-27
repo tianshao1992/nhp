@@ -34,6 +34,32 @@ python -m docs.build_pages
 
 </details>
 
+## 2026-12-28 · 半角向量传递与力积分对照
+
+**影响** 增加可选的双切向滑移力投影，逐步归一化并在摩擦半径急变时细分。默认仍按角度积分。[方法与失败例](docs/jenkins_half_angle.md)区分局部投影耗时和整个寻峰耗时。
+
+**复核** 运行 `tests.test_jenkins_half_angle`、开闭弧相关测试及四组 H8 预载脚本。与原连续力最大差在 6.59×10⁻¹⁴ N 内，短滑移未必加速，窄弧超出细分预算时拒绝。
+
+- [d4adae4](https://github.com/tianshao1992/nhp/commit/d4adae4808b7e5c7ce439af90bb401f39fed47a3) Cross-check two-tangent slip forces with optional half-angle propagation and guarded local refinement
+
+## 2026-12-28 · 全阶错开解与有限阶增长指数
+
+**影响** [全环校正](docs/shroud_full_symmetry.md)分别定位擦边、折叠和同频多解。[绕数](docs/shroud_winding.md)按空间波数分块并控制每一步的相位变化。适用于单法向模型，不能推断双切向接头的稳定性。
+
+**复核** 运行 `papers.2018_instability_boundary` 下 `full_symmetry`、`symmetry_arcs` 和 `winding` 模块及 `tests.test_shroud_full_symmetry`。原网格 H7、15、31 的七组轨道复算，粗轮廓会漏绕。
+
+- [4143892](https://github.com/tianshao1992/nhp/commit/41438926b8c9d346235ded6f633ed8635099bd10) Resolve full disk symmetry breaking and bound Hill contour steps across all wave numbers
+
+## 2026-12-28 · 双切向连续接触的分离、变分与峰值校正
+
+**影响** [分离端点](docs/jenkins_open.md)处理摩擦半径趋零与重新接触，按[开弧变分](docs/jenkins_open_tangent.md)和[正压变分](docs/jenkins_variation.md)求切线。允许在 Newton 最后一步复用历史，校正频率峰和预载包络谷底。
+
+**复核** 运行 `tests.test_jenkins_open`、`tests.test_jenkins_open_tangent`、`tests.test_jenkins_variation`、`tests.test_shroud_peaks` 和[独立有限元回代与两侧重寻峰](docs/shroud_continuous.md)。H3 与 H7 同一 3 N 工况的法向刚度斜率异号，积分收敛仍需另查谐波截断。
+
+- [f0c0229](https://github.com/tianshao1992/nhp/commit/f0c02294c99a57fdd1dba153792fa536d30176d6) Re-equilibrate continuous friction peaks with shared Gauss variations and verify gradient sign changes
+- [625f5f1](https://github.com/tianshao1992/nhp/commit/625f5f109bb883aafaa68634b9c865bd55c7e9a8) Differentiate separating two-tangent arcs and resolve slow decay at lift-off
+- [12f5972](https://github.com/tianshao1992/nhp/commit/12f59724f0081da8aafeb6961423bda9bfa5f61d) Resolve vanishing friction radii and recontact in continuous two-tangent histories
+
 ## 2026-12-28 · 叶冠分区扫频保持相位数一致
 
 **影响** `2020_blade_root_joint` 只在 Anderson 超出步数时，保持相同初值、谐波和时间离散改用 Newton。结果新增 `iteration`，原来的 `first_failure` 继续保留。
