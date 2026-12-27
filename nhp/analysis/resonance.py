@@ -204,7 +204,10 @@ def check_maximum(solver, name, point, *, dw=None):
         solver.balance.fn.setfrom(name, p)
         selected = solver.balance.harmonic_slice(point.dof, point.harmonic)
         for offset in (-dw, dw):
-            nearby = solver.solve_w_X(w + offset, X0=q)
+            if isinstance(solver, NewtonSolver):
+                nearby = solver._fixed(w + offset, q, selected=selected)
+            else:
+                nearby = solver.solve_w_X(w + offset, X0=q)
             if nearby[:, selected].norm().item() >= point.amplitude:
                 raise RuntimeError(f"Local sweep failed to confirm the maximum at {name}={p:.9g}")
     # 驻点处 (A²/2)″ = A A″。 / Return the curvature of amplitude itself.

@@ -116,7 +116,7 @@ class ArcLengthSolver(_Solver):
         *,
         reference=None,
         initial_step=None,
-        peak=False,
+        peak_slice=None,
     ):
         """预测 δ̂ = ds·τ，校正时增加一条截面约束 / Predictor and corrector.
 
@@ -137,9 +137,17 @@ class ArcLengthSolver(_Solver):
             reference = torch.zeros_like(origin)
             reference[:, -1] = self.direction
 
-        balance_scale = torch.full_like(origin[:, :-1], force_scale)
-        if peak:
-            balance_scale[:, -1] = max(1.0, origin[:, : self.balance.size].abs().max().item() ** 2)
+        peak_pair = None
+        if peak_slice is None:
+            balance_scale = torch.full_like(origin[:, :-1], force_scale)
+        else:
+            balance_scale = torch.empty_like(origin[:, :-1])
+            balance_scale[:, :-1] = force_scale
+            balance_scale[:, -1] = self._peak_scale(origin[:, peak_slice])
+
+            def peak_pair(increment):
+                return (origin + increment / weight)[:, peak_slice]
+
         residual = torch.full_like(balance_scale, float("inf"))
         try:
             residual, jacobian = equations(origin, True)
@@ -179,7 +187,7 @@ class ArcLengthSolver(_Solver):
 
             if accept(predictor):
                 candidate, error, iterations, message = self._correct(
-                    predictor, augmented, scale, accept
+                    predictor, augmented, scale, accept, peak_pair=peak_pair
                 )
             else:
                 message = "prediction left the admissible frequency range"
@@ -203,6 +211,7 @@ class ArcLengthSolver(_Solver):
                                 augmented,
                                 scale,
                                 accept,
+                                peak_pair=peak_pair,
                             )
                             if message == "converged":
                                 result, chord, new_tangent = geometry(candidate)
@@ -318,7 +327,7 @@ class ArcLengthSolver(_Solver):
     @timed("solver.peak")
     def solve_w_p_X(self, w0, p0, X0, name, DOF=0, *, harmonic=1):
         """联立 R=0、g=0 延拓驻点 / Continue [R; g] = 0 in z = (q, ω, p)."""
-        self.balance.harmonic_slice(DOF, harmonic)
+        selected = self.balance.harmonic_slice(DOF, harmonic)
         w, p = self.balance.scalar(w0), self.balance.scalar(p0)
         if not is_finite(w) or w.item() <= 0 or not is_finite(p):
             raise ValueError("require a positive finite frequency and finite parameter")
@@ -340,9 +349,9 @@ class ArcLengthSolver(_Solver):
             origin,
             equations,
             weights,
-            self._force_scale(self.balance.forcing(w)),
+            self._peak_forces(self.balance.forcing(w), selected),
             lambda q: q[0, -2] > 0,
             ("peak", name, DOF, harmonic),
-            peak=True,
+            peak_slice=selected,
         )
         return result[:, -1], result[:, -2], result[:, :-2]

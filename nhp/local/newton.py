@@ -7,6 +7,8 @@ import torch
 from ..harmonic import is_finite, solve_linear
 from ..timing import measure, timed
 
+_UNRESOLVED_PEAK = "target harmonic has zero or unrepresentable squared amplitude"
+
 
 @dataclass(frozen=True)
 class SolveInfo:
@@ -34,7 +36,7 @@ class SolverError(RuntimeError):
         return type(self), (self.info,)
 
 
-def _newton(initial, evaluate, scale, tol, max_iter, admissible, hook):
+def _newton(initial, evaluate, scale, tol, max_iter, admissible, hook, *, refine_scale=None):
     """带残差下降线搜索的 Newton 法 / Newton with residual backtracking.
 
     J Δz = -r,  z_trial = z + αΔz,  φ(z) = ‖r(z)/scale‖₂.
@@ -54,7 +56,18 @@ def _newton(initial, evaluate, scale, tol, max_iter, admissible, hook):
         if not is_finite(scaled):
             return state, residual, iteration, "non-finite residual"
         if error <= tol:
-            return state, residual, iteration, "converged"
+            if refine_scale is None:
+                return state, residual, iteration, "converged"
+            # Keep the merit function fixed during each line search. A small
+            # final response can require a stricter test than the initial one.
+            rejection = refine_scale(state, scale)
+            if rejection:
+                return state, residual, iteration, rejection
+            scaled = residual / scale
+            if not is_finite(scaled):
+                return state, residual, iteration, "non-finite scaled residual"
+            if scaled.abs().max().item() <= tol:
+                return state, residual, iteration, "converged"
         if iteration == max_iter:
             break
 
@@ -107,6 +120,37 @@ class _Solver:
     def _force_scale(forcing):
         return max(1.0, forcing.abs().max().item())
 
+    @staticmethod
+    def _peak_forces(forcing, selected):
+        """Do not let a large static load mask imbalance in a driven harmonic."""
+        largest = forcing.abs().max().item() or 1.0
+        scale = torch.full_like(forcing, largest)
+        scale[:, selected] = forcing[:, selected].abs().max().item() or largest
+        return scale
+
+    @staticmethod
+    def _amplitude_squared(pair):
+        value = pair.square().sum().item()
+        if torch.finfo(pair.dtype).tiny <= value < float("inf"):
+            return value
+        return None
+
+    def _peak_scale(self, pair):
+        """Scale g = (Pq)ᵀ Pq_ω only by the selected harmonic, in the same units."""
+        amplitude2 = self._amplitude_squared(pair)
+        if amplitude2 is None:
+            # No usable stationarity equation. Never return the previous success.
+            scale = pair.new_ones((1, self.balance.size + 1))
+            info = self._record(
+                torch.full_like(scale, float("inf")),
+                scale,
+                0,
+                _UNRESOLVED_PEAK,
+                attempts=0,
+            )
+            raise SolverError(info)
+        return amplitude2
+
     def _record(self, residual, scale, iterations, message, *, step=None, attempts=1, section=None):
         balance = residual[:, : self.balance.size]
         constraints = residual[:, self.balance.size :]
@@ -136,9 +180,23 @@ class _Solver:
         return torch.zeros_like(forcing)
 
     @timed("solver.newton")
-    def _correct(self, initial, equations, scale, admissible):
+    def _correct(self, initial, equations, scale, admissible, *, peak_pair=None):
+        def refine(state, weights):
+            value = self._amplitude_squared(peak_pair(state))
+            if value is None:
+                return _UNRESOLVED_PEAK
+            i = self.balance.size
+            weights[:, i].clamp_(max=value)
+
         return _newton(
-            initial, equations, scale, self.max_err, self.max_iter, admissible, self.timing_hook
+            initial,
+            equations,
+            scale,
+            self.max_err,
+            self.max_iter,
+            admissible,
+            self.timing_hook,
+            refine_scale=refine if peak_pair is not None else None,
         )
 
     def peak_curvature(self, w, p, X, name, DOF=0, *, harmonic=1):
@@ -168,6 +226,9 @@ class NewtonSolver(_Solver):
 
     def solve_w_X(self, w, X0=None):
         """在给定 ω 求解 q / Solve R(q, ω, p) = 0 for q at the requested ω."""
+        return self._fixed(w, X0)
+
+    def _fixed(self, w, X0, *, selected=None, parameter=None):
         w = self.balance.scalar(w)
         if not is_finite(w) or w.item() <= 0:
             raise ValueError("frequency must be positive and finite")
@@ -177,14 +238,20 @@ class NewtonSolver(_Solver):
         )
 
         def equations(q, jacobian):
-            return self.balance.equilibrium(q, w, jacobian, matrix=matrix, forcing=forcing)
+            return self.balance.equilibrium(
+                q, w, jacobian, matrix=matrix, forcing=forcing, parameter=parameter
+            )
 
-        scale = torch.full_like(initial, self._force_scale(forcing))
+        scale = (
+            torch.full_like(initial, self._force_scale(forcing))
+            if selected is None
+            else self._peak_forces(forcing, selected)
+        )
         return self._solve(initial, equations, scale, lambda _: True)
 
-    def _solve(self, initial, equations, scale, admissible):
+    def _solve(self, initial, equations, scale, admissible, *, peak_pair=None):
         solution, residual, iterations, message = self._correct(
-            initial, equations, scale, admissible
+            initial, equations, scale, admissible, peak_pair=peak_pair
         )
         info = self._record(residual, scale, iterations, message)
         if not info.converged:
@@ -194,7 +261,7 @@ class NewtonSolver(_Solver):
     @timed("solver.peak")
     def solve_w_p_X(self, w, p, name, X0=None, DOF=0, *, harmonic=1):
         """定参数求驻点 / Solve [R; g] = 0 for (q, ω) at fixed p."""
-        self.balance.harmonic_slice(DOF, harmonic)
+        selected = self.balance.harmonic_slice(DOF, harmonic)
         w, p = self.balance.scalar(w), self.balance.scalar(p)
         if not is_finite(w) or w.item() <= 0 or not is_finite(p):
             raise ValueError("require a positive finite frequency and finite parameter")
@@ -204,9 +271,14 @@ class NewtonSolver(_Solver):
             if X0 is None
             else self.balance.coefficients(X0)
         )
+        if not q[:, selected].any():
+            # A higher harmonic can be absent from the linear seed yet generated
+            # by the nonlinearity. Balance at the requested p before scaling g.
+            q = self._fixed(w, q, selected=selected, parameter=(name, p))
         state = torch.cat((q, w.reshape(1, 1)), dim=1)
-        scale = torch.full_like(state, self._force_scale(forcing))
-        scale[:, -1] = max(1.0, q.abs().max().item() ** 2)
+        scale = torch.empty_like(state)
+        scale[:, :-1] = self._peak_forces(forcing, selected)
+        scale[:, -1] = self._peak_scale(q[:, selected])
 
         def equations(candidate, jacobian):
             return self.balance.peak_equilibrium(
@@ -219,5 +291,11 @@ class NewtonSolver(_Solver):
                 harmonic=harmonic,
             )
 
-        result = self._solve(state, equations, scale, lambda candidate: candidate[0, -1] > 0)
+        result = self._solve(
+            state,
+            equations,
+            scale,
+            lambda candidate: candidate[0, -1] > 0,
+            peak_pair=lambda candidate: candidate[:, selected],
+        )
         return result[:, -1], result[:, :-1]
