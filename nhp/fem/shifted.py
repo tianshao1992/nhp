@@ -55,7 +55,11 @@ class ShiftedKrylov:
 
     inverse(r) solves (K − anchor M) u = r for complex vectors. Keep the
     matrices, factorization and load direction fixed throughout the sweep.
-    Matrix products and true residual checks are on the host. No inverse of
+    Products and checks default to the host. With cuda_replay=True and real
+    K, M, try a compensated CUDA screen for cancellation-sensitive decisions.
+    The first such check caches both CSR matrices and the load on the active
+    device. Ambiguous decisions and refinement still use host summation.
+    Keep the matrices unchanged. CuPy is optional for the default. No inverse of
     M is needed. Storage for the two complex bases is 16 n (2m + 1) bytes.
     With real_basis=True, K, M, b, the anchor and its inverse are real.
     This halves basis storage and allows real sparse factors to receive
@@ -65,7 +69,19 @@ class ShiftedKrylov:
     仅适用单参数矩阵族。校正后仍超差则返回未收敛状态，需分段重建或直接求解。
     """
 
-    def __init__(self, k, m, b, anchor, inverse, *, max_basis=20, refine_steps=2, real_basis=False):
+    def __init__(
+        self,
+        k,
+        m,
+        b,
+        anchor,
+        inverse,
+        *,
+        max_basis=20,
+        refine_steps=2,
+        real_basis=False,
+        cuda_replay=False,
+    ):
         if not issparse(k) or not issparse(m) or k.ndim != 2 or k.shape != m.shape:
             raise ValueError("Expected matching sparse K and M")
         n = k.shape[0]
@@ -81,6 +97,13 @@ class ShiftedKrylov:
         ):
             raise ValueError("Expected a nonnegative refinement count")
         self.refine_steps = int(refine_steps)
+        if not isinstance(cuda_replay, bool):
+            raise ValueError("Expected a boolean cuda_replay option")
+        if cuda_replay and (k.dtype.kind not in "fiu" or m.dtype.kind not in "fiu"):
+            raise ValueError("CUDA replay requires real K and M")
+        self._cuda_replay = cuda_replay
+        self._screen = None
+        self._cuda_checks = self._cuda_fallbacks = 0
         self.k, self.m = k.tocsr(), m.tocsr()
         self._k_error, self._m_error = _roundoff_scale(self.k), _roundoff_scale(self.m)
         self._majorants = None
@@ -186,6 +209,31 @@ class ShiftedKrylov:
         local = norm(envelope, check_finite=False) / self.load
         return not gap > local + floor
 
+    @property
+    def cuda_checks(self):
+        """Count compensated CUDA screens used for convergence decisions."""
+        return self._cuda_checks
+
+    @property
+    def cuda_fallbacks(self):
+        """Count rejected screens. Refinement goes directly to the host."""
+        return self._cuda_fallbacks
+
+    def _replay(self, shift, x, target):
+        if self._cuda_replay and target is not None:
+            if self._screen is None:
+                from ._cuda_replay import _CudaReplay
+
+                self._screen = _CudaReplay(self.k, self.m, self.b)
+            defect = self._screen.screen(shift, x, target)
+            if defect is not None:
+                self._cuda_checks += 1
+                return defect
+            self._cuda_fallbacks += 1
+            # Resolve ties and extreme scales with the full CPU summation.
+            target = None
+        return _pencil_residual(self.k, self.m, shift, x, self.b, target=target)
+
     def _check(self, shift, x, residual, rtol, dimension):
         value = norm(residual) / self.load
         # Near resonance, both a zero and a large computed residual can be
@@ -194,7 +242,7 @@ class ShiftedKrylov:
             # Corrections compare strict improvements, so start those with
             # the same full summation used for every subsequent candidate.
             target = None if dimension == self._limit and self.refine_steps else rtol * self.load
-            defect = _pencil_residual(self.k, self.m, shift, x, self.b, target=target)
+            defect = self._replay(shift, x, target)
             value = norm(defect) / self.load
             if value > rtol and dimension == self._limit and self.refine_steps:
                 return self._refine(shift, x, defect, value, rtol)
