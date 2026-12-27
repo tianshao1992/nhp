@@ -34,6 +34,14 @@ python -m docs.build_pages
 
 </details>
 
+## 2026-12-28 · Warp 常驻静力、无矩阵 T4 与采样摩擦 Newton–GMRES
+
+**影响** 新增 [块稀疏静力](docs/warp_static.md)、[无矩阵 T4](docs/warp_t4.md) 与[采样摩擦接触](docs/warp_contact.md)三条显式可选路径。静力迭代限定实对称正定系统。耦合 Jenkins 的 AFT 历史和方向导数用于端口 Newton–GMRES，外层回溯与独立全场复核保留在 CPU。原有装配和事件积分默认行为不变。
+
+**复核** 运行 `python -m unittest discover -s tests -p "test_warp*.py"`，新增 15 项通过。备齐本地输入和叶冠图表后运行 `python -m unittest discover -s tests -v`，756 项通过，无跳过。三个研究入口在 Warp CPU 上完成对照，另有小网格与多接触 CUDA 单测。运行 Ruff 和文档示例检查。未将局部算子用时外推为端到端加速。
+
+- [29d1ed4](https://github.com/tianshao1992/nhp/commit/29d1ed418f4407cea9ef6a81ac76f933052166e3) Solve static elasticity and sampled Jenkins contact with opt-in Warp Krylov operators
+
 ## 2026-12-27 · 叶冠分区、全阶回代与切向微滑漏判
 
 **影响** `nhp.fem.port_receptance` 按列块投影端口柔度。`nhp.harmonic.jenkins` 提供双切向平衡、全粘反证和切向步数加密，`refine_jenkins` 默认要求连续两次通过，预算耗尽时需检查最后一项 `passed`。2019 年算例复用同一求解器。新增[加密叶冠算例](docs/shroud_patches.md)和[实验 18](docs/methods/18_shroud_stick.ipynb)。保留原有面积平均模型与论文复算边界。
