@@ -2,6 +2,8 @@
 
 [有限元入口](fem.md) · [算子](../nhp/harmonic/warp_contact.py) · [对照实验](../research/cuda_fem/warp_contact.py) · [测试](../tests/test_warp_contact.py)
 
+双切向共用摩擦圆盘的叶冠接头见[分布式 Newton 与伴随](warp_distributed.md)。本页摩擦示例采用单切向与法向耦合。
+
 ## 选择计算路径
 
 原有装配 API 仍返回主机 SciPy CSR。安装可选依赖 `python -m pip install ".[warp,fem]"` 后，可以独立选择三种计算路径。建议先用 CPU 验证，再在空闲 CUDA 设备上复测。所有求解采用双精度。

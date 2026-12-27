@@ -34,6 +34,41 @@ python -m docs.build_pages
 
 </details>
 
+## 2026-12-28 · Warp 双切向圆盘投影、Newton 与伴随
+
+**影响** [Warp 双切向叶冠](docs/warp_distributed.md)沿用分布接触的法向事件、周期闭合与锁相判据。显式选择 WarpJenkinsBalance.newton 后，设备执行双切向返回、导数推进与矩阵自由 GMRES，支持转置求解。默认 CPU 路径保留，solve 仍为 Anderson。
+
+**复核** 已运行 27 项 Warp 专项、五组 H8 叶冠端口与全场伴随对照、三档已知解规模对照。复算入口为 `python -m research.cuda_fem.warp_distributed --device cuda:0 --repeat 3` 及 `python -m research.cuda_fem.warp_distributed_scale --device cuda:0 --repeat 3`。设备测试仅针对 return 离散，不证明未知解支唯一。
+
+- [c6ada33](https://github.com/tianshao1992/nhp/commit/c6ada33ab3c6d5a784e6203c04c2772192c7ab8d) Run two-tangent Jenkins histories, phase-aware Newton and adjoint solves with Warp
+- [2130538](https://github.com/tianshao1992/nhp/commit/2130538410c00655d05b69f7b9aea0524696767f) Integrate published EO4 contact model c17ae30 into the Warp feature branch
+
+## 2026-12-28 · 相位延拓、横向失稳及对称性破缺
+
+**影响** 双切向叶冠通过法向相位越过折点，逐谐波回代核验同频三根。单法向接头单独做波数分块、整环单周期矩阵及独立时域积分。两种接头的稳定性结论不能混用。
+
+**复核** 已运行 `papers.2018_instability_boundary` 下 `distributed_folds`、`bloch` 和 `symmetry`。网格 1、2、3 上以 H3、5、7 重求双切向极值。见[折返](docs/shroud_branches.md)、[横向扰动](docs/shroud_bloch.md)及[整环时程](docs/shroud_symmetry.md)。
+
+- [c17ae30](https://github.com/tianshao1992/nhp/commit/c17ae3084555cb911e2a9f5a1814152bcf5d3dca) Trace distributed folds in phase and test transverse instability and broken symmetry on the disk
+
+## 2026-12-28 · 连续摩擦参考与局部闭合
+
+**影响** 全周期贴合时用最小偏置与两圆盘交点改善弱收缩闭合。独立的 `jenkins_reference.reference` 计算连续滑移和离散投影误差，要求严格正压。
+
+**复核** 已运行 `tests.test_jenkins_reference` 以及局部闭合回归，覆盖圆周滑移、单向解析功、擦边拒绝和叶冠固定轨道。见[弱收缩](docs/jenkins_closure.md)和[误差拆分](docs/jenkins_reference.md)。
+
+- [b0973a4](https://github.com/tianshao1992/nhp/commit/b0973a49ce4bc82bd5a99d9f013bf85b1ed6cc54) Separate continuous slip evolution from harmonic projection error
+- [d9af4b6](https://github.com/tianshao1992/nhp/commit/d9af4b67ae1923858182b804eeba2d69df005d83) Resolve weakly contracting slider histories with a verified two-disk seed
+
+## 2026-12-28 · 分布式谐波平衡和受迫峰灵敏度
+
+**影响** 加入 `JenkinsBalance` 的矩阵自由 Newton、相位锁定及转置，受迫峰必须通过两侧重平衡。全阶有限元按实际反力与伴随载荷复算。[实验 19](docs/methods/19_sampling_phase.ipynb)展示采样伪峰。
+
+**复核** 已运行 `tests.test_distributed_balance`、`tests.test_shroud_peaks`，四档 H8 模型完成 3 N 峰值回代。见[驻点验收及适用边界](docs/shroud_peaks.md)。
+
+- [b0f98cd](https://github.com/tianshao1992/nhp/commit/b0f98cdff722e5202ae21bb9d586f5037d0bde5b) Track distributed EO4 resonances and verify peak sensitivities with full FE adjoints
+- [990a1e1](https://github.com/tianshao1992/nhp/commit/990a1e190e67f5ea531d85eb2c873120ead9f768) Solve distributed contact with phase-aware Newton and matrix-free adjoints
+
 ## 2026-12-28 · Warp 常驻静力、无矩阵 T4 与采样摩擦 Newton–GMRES
 
 **影响** 新增 [块稀疏静力](docs/warp_static.md)、[无矩阵 T4](docs/warp_t4.md) 与[采样摩擦接触](docs/warp_contact.md)三条显式可选路径。静力迭代限定实对称正定系统。耦合 Jenkins 的 AFT 历史和方向导数用于端口 Newton–GMRES，外层回溯与独立全场复核保留在 CPU。原有装配和事件积分默认行为不变。
@@ -41,6 +76,14 @@ python -m docs.build_pages
 **复核** 运行 `python -m unittest discover -s tests -p "test_warp*.py"`，新增 15 项通过。备齐本地输入和叶冠图表后运行 `python -m unittest discover -s tests -v`，756 项通过，无跳过。三个研究入口在 Warp CPU 上完成对照，另有小网格与多接触 CUDA 单测。运行 Ruff 和文档示例检查。未将局部算子用时外推为端到端加速。
 
 - [29d1ed4](https://github.com/tianshao1992/nhp/commit/29d1ed418f4407cea9ef6a81ac76f933052166e3) Solve static elasticity and sampled Jenkins contact with opt-in Warp Krylov operators
+
+## 2026-12-27 · 双切向滑移的离散解析切线
+
+**影响** `jenkins_tangent.project_and_tangent` 同时计算周期力与局部切线，区分全粘、滑移和开闭弧，模糊事件要求显式选择差分回退。
+
+**复核** 已运行 `tests.test_jenkins_tangent`，包括方向导数、边界失败与独立重放。见[局部变分](docs/jenkins_tangent.md)。
+
+- [c21083d](https://github.com/tianshao1992/nhp/commit/c21083d65a51da374af68d612e574a6813271dcc) Differentiate periodic two-tangent Jenkins histories and test unresolved slip
 
 ## 2026-12-27 · 叶冠分区、全阶回代与切向微滑漏判
 
