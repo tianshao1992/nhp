@@ -1,5 +1,6 @@
 """延拓与折点 / Connected branches, isolated loops and folds."""
 
+from .amplitude import correct_amplitude
 from .arclength import ArcLengthSolver
 from .branch import Sweep, SweepLimit
 from .fold import correct_fold, refine_turn, turn_gradient, turn_sections
@@ -13,6 +14,7 @@ __all__ = [
     "ParameterGrid",
     "Sweep",
     "SweepLimit",
+    "correct_amplitude",
     "correct_fold",
     "refine_turn",
     "turn_gradient",
