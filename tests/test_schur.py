@@ -22,6 +22,68 @@ def chain(n=8):
 
 
 class SchurTests(unittest.TestCase):
+    def test_pack_by_condensed_load_after_coarse_projection(self):
+        a = chain(19)
+        labels = np.array([0] * 7 + [-1] * 5 + [1] * 7)
+        g = labels < 0
+        rng = np.random.default_rng(91)
+        exact = rng.normal(size=(19, 15))
+        exact[np.ix_(g, np.arange(0, 15, 3))] = 0
+        exact[np.ix_(g, np.arange(1, 15, 3))] = 1
+        exact[:, 1] = 0
+        exact[:, 2] *= 1e-9
+        b = a @ exact
+        original = b.copy()
+        for basis in (np.ones((5, 1)), sparse.csr_matrix(np.ones((5, 1)))):
+            solver = SchurPCG(a, labels, coarse=basis)
+            with (
+                patch.object(solver, "_iterate", wraps=solver._iterate) as iterate,
+                patch.object(solver, "_condense", wraps=solver._condense) as condense,
+            ):
+                out = solver.solve(b, batch_size=4, pack=True, rtol=1e-10)
+            self.assertEqual(iterate.call_count, 2)
+            self.assertEqual(sum(c.args[0].shape[1] for c in condense.call_args_list), 14)
+            self.assertTrue(out.converged)
+            assert_array_equal(out.steps > 0, np.arange(15) % 3 == 2)
+            assert_allclose(out.x, exact, atol=1e-13, rtol=1e-10)
+            assert_array_equal(b, original)
+            for size in (1, 3, 20):
+                perm = rng.permutation(15)
+                other = solver.solve(b[:, perm], batch_size=size, pack=True)
+                self.assertTrue(other.converged)
+                assert_allclose(other.x, exact[:, perm], atol=1e-13, rtol=1e-10)
+        with self.assertRaises(ValueError):
+            solver.solve(b, pack=1)
+
+    def test_empty_and_capped_packed_panels_never_select_cache(self):
+        a = chain(21)
+        solver = SchurPCG(a, layer_partition(a, 5))
+        b = np.random.default_rng(13).normal(size=(21, 7))
+
+        def reject(*_):
+            raise AssertionError("Useless calibration")
+
+        z = solver._packed(b * 0, 1e-10, 1, 3, reject)
+        self.assertTrue(z.converged)
+        assert_array_equal(z.x, 0)
+        out = solver._packed(b, 1e-10, 1, 3, reject)
+        self.assertFalse(out.converged)
+        assert_array_equal(out.steps, 1)
+        self.assertTrue(solver._packed(b, 1e-10, 50, 7, reject).converged)
+
+    def test_measure_cache_action_at_requested_width(self):
+        a = chain(21)
+        base = SchurPCG(a, layer_partition(a, 4))
+        with patch("nhp.fem.schur._costs", return_value=(4, 1, 8)) as costs:
+            tuned = base.with_cache(1024, actions=8, batch_size=3)
+        self.assertTrue(tuned.cached_bytes > 0)
+        self.assertTrue(all(c.args[1] == 3 for c in costs.call_args_list))
+        for bad in (True, 0, -1, 0.5):
+            with self.assertRaises(ValueError):
+                base.with_cache(1024, actions=8, batch_size=bad)
+        for part in base.domains:
+            self.assertTrue(all(t >= 0 for t in _costs(part, 3)))
+
     def test_recover_and_check_nonzero_columns_together_even_without_interface_work(self):
         a = chain(16)
         solver = SchurPCG(a, layer_partition(a, 3))

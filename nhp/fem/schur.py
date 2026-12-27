@@ -111,10 +111,12 @@ class _Domain:
         return replace(self, condensed=c)
 
 
-def _costs(part):
+def _costs(part, batch_size=1):
     """Estimate seconds per backsolve action, dense action and complete local build."""
     m = len(part.trace)
     v = np.linspace(0.5, 1.5, m)
+    if batch_size > 1:
+        v = np.tile(v[:, None], (1, batch_size))
 
     def elapsed(fn):
         start = perf_counter()
@@ -131,15 +133,15 @@ def _costs(part):
     return sparse, dense, panel * m / width
 
 
-def _select_cache(domains, budget, actions):
+def _select_cache(domains, budget, actions, batch_size=1):
     """Compare positive savings per byte with the best single affordable block."""
     choices = []
     for i, part in enumerate(domains):
         m = len(part.trace)
         size = 8 * m**2
-        if not 0 < size <= budget or actions <= (m + _BATCH - 1) // _BATCH:
+        if not 0 < size <= budget or actions * batch_size <= (m + _BATCH - 1) // _BATCH:
             continue
-        sparse, dense, build = _costs(part)
+        sparse, dense, build = _costs(part, batch_size)
         # 留出估算余量。This is a timing heuristic, not a guarantee.
         saving = 0.8 * actions * (sparse - dense) - build
         if saving > 0:
@@ -334,22 +336,26 @@ class SchurPCG:
         elif coarse is not None:
             self._t, self._st = _coarse(self.operator, coarse)
 
-    def with_cache(self, cache_bytes, *, actions):
+    def with_cache(self, cache_bytes, *, actions, batch_size=1):
         """Return a solver sharing factors, with selected local corrections cached.
 
         Call between solves on an uncached solver. Estimate the remaining number
-        of Schur matvecs, e.g. from a representative load. Selection depends on
+        of Schur products at the indicated batch width. Count each panel once,
+        not once per column. Selection depends on
         local timings. The original solver and coarse preconditioner stay fixed.
         仅限制持久凝聚块。校准与分批构造另需临时内存。
         """
         budget = _nonnegative(cache_bytes, "cache_bytes")
         count = _nonnegative(actions, "actions")
+        width = _nonnegative(batch_size, "batch_size")
+        if not width:
+            raise ValueError("Expected a positive batch_size")
         if self.cached_bytes:
             raise ValueError("Start from an uncached solver")
         tuned = copy(self)
         tuned.domains = self.domains.copy()
         start = perf_counter()
-        selected = _select_cache(self.domains, budget, count)
+        selected = _select_cache(self.domains, budget, count, width)
         tuned.calibration_seconds = perf_counter() - start
         for i in selected:
             tuned.domains[i] = self.domains[i].condense()
@@ -411,24 +417,28 @@ class SchurPCG:
                 f[part.trace] -= part.coupling.T @ part.factor.solve(residual[part.interior])
         return f
 
-    def _panel(self, b, rtol, maxiter, nb, ns):
+    def _start(self, b, rtol, nb, ns):
+        """Compute the initial trace and condensed residual after coarse correction."""
+        target = rtol * np.minimum(nb, ns / self.scale[self.interface].max())
+        bounds = np.finfo(float)
+        if not np.all((target > np.sqrt(bounds.tiny)) & (target < np.sqrt(bounds.max))):
+            raise ArithmeticError("Rescale the load before solving")
+        r = self._condense(b)
+        if self._t is None:
+            u = np.zeros_like(r)
+        else:
+            u = self._t @ self._coefficients(self._t.T @ r)
+            r -= self._action(u)
+        return u, r, target
+
+    def _iterate(self, u, r, target, maxiter):
         """Independent CG recurrences sharing matrix products and triangular solves."""
 
         def dot(x, y):
             return np.einsum("ij,ij->j", x, y)
 
-        target = rtol * np.minimum(nb, ns / self.scale[self.interface].max())
-        u = np.zeros((len(self.interface), b.shape[1]))
-        steps = np.zeros(b.shape[1], dtype=int)
-        active = np.arange(b.shape[1])
-        bounds = np.finfo(float)
-        if not np.all((target > np.sqrt(bounds.tiny)) & (target < np.sqrt(bounds.max))):
-            raise ArithmeticError("Rescale the load before solving")
-        r = self._condense(b)
-        if self._t is not None:
-            start = self._t @ self._coefficients(self._t.T @ r)
-            u[:, active] = start
-            r -= self._action(start)
+        steps = np.zeros(len(target), dtype=int)
+        active = np.arange(len(target))
         # Column norms and conjugacy coefficients are independent, even for repeated loads.
         # 收敛列退出，避免零方向和秩亏。最终在原方程上复核。
         p = rho = None
@@ -530,7 +540,11 @@ class SchurPCG:
         """Recover once per domain. 只对未通过复核且尚有预算的列做缺陷校正。"""
         nb = norm(b, axis=0)
         ns = norm(self.scale[:, None] * b, axis=0)
-        u, steps = self._panel(b, rtol, maxiter, nb, ns)
+        u, r, target = self._start(b, rtol, nb, ns)
+        u, steps = self._iterate(u, r, target, maxiter)
+        return self._finish(b, u, steps, rtol, maxiter, nb, ns)
+
+    def _finish(self, b, u, steps, rtol, maxiter, nb, ns):
         x = self._recover(b, u)
         residual, raw, scaled = self._check(b, x, rtol, nb, ns)
         restarts = np.zeros_like(steps)
@@ -541,9 +555,54 @@ class SchurPCG:
             )
         return x, steps, raw, scaled, restarts
 
-    def solve(self, b, *, rtol=1e-8, maxiter=1500, batch_size=1):
+    def _packed(self, rhs, rtol, maxiter, width, select=None):
+        """Condense once, group live interface loads and scatter to their input columns.
+
+        The private selector is for experiments between verified batches.
+        全场工作区限于每批，另为所有载荷保存凝聚后的界面残差。
+        """
+        count = rhs.shape[1]
+        g = self.interface
+        x = np.zeros_like(rhs)
+        steps, restarts = np.zeros((2, count), dtype=int)
+        raw, scaled = np.zeros((2, count))
+        cols = np.flatnonzero(rhs.any(axis=0))
+        residual = np.empty((len(g), count), order="F")
+        nb, ns, target, size = np.zeros((4, count))
+        for j in range(0, len(cols), width):
+            ids = cols[j : j + width]
+            b = rhs[:, ids]
+            nb[ids], ns[ids] = norm(b, axis=0), norm(self.scale[:, None] * b, axis=0)
+            u, r, target[ids] = self._start(b, rtol, nb[ids], ns[ids])
+            x[np.ix_(g, ids)] = u
+            residual[:, ids] = r
+            size[ids] = norm(r, axis=0)
+        active = size[cols] > target[cols]
+        live, idle = cols[active], cols[~active]
+        # Fill the last live batch with idle columns so recovery remains batched.
+        order = np.concatenate((live, idle))
+        solver = self
+        for j in range(0, len(order), width):
+            ids = order[j : j + width]
+            u = x[np.ix_(g, ids)]
+            used = np.zeros(len(ids), dtype=int)
+            if j < len(live):
+                u, used = solver._iterate(u, residual[:, ids], target[ids], maxiter)
+            block = solver._finish(rhs[:, ids], u, used, rtol, maxiter, nb[ids], ns[ids])
+            x[:, ids], steps[ids], raw[ids], scaled[ids], restarts[ids] = block
+            if j == 0 and select is not None and len(live) > width:
+                # Only spend a cache budget after full-system acceptance of the pilot.
+                if not restarts[ids].any() and np.maximum(raw[ids], scaled[ids]).max() <= rtol:
+                    solver = select(steps[ids], len(live) - width)
+        return SchurResult(
+            x, steps, raw, scaled, restarts, bool(max(raw.max(), scaled.max()) <= rtol)
+        )
+
+    def solve(self, b, *, rtol=1e-8, maxiter=1500, batch_size=1, pack=False):
         """Share interface work across up to batch_size independent loads.
 
+        pack=True regroups columns by their actual need for interface iterations.
+        It stores an additional interface by load array. 零界面载荷仍恢复内点。
         内点恢复与原方程复核共享多列乘法，必要的缺陷校正仍按列处理。
         """
         b = np.asarray(b)
@@ -566,6 +625,10 @@ class SchurPCG:
         if not width:
             raise ValueError("Expected a positive batch_size")
         rhs = np.asarray(b, dtype=float).reshape(len(b), -1)
+        if not isinstance(pack, bool):
+            raise ValueError("Expected a boolean pack flag")
+        if pack and rhs.shape[1] > 1:
+            return self._packed(rhs, rtol, maxiter, width)
         x = np.zeros_like(rhs)
         steps, restarts = np.zeros((2, rhs.shape[1]), dtype=int)
         raw, scaled = np.zeros((2, rhs.shape[1]))
