@@ -110,7 +110,7 @@ def _sweep(elastic, radius, shear, dx, mu, tol, periodic):
     return result[..., :p], bad
 
 
-def _full(trial, law, keep, tol, result, jac, bad):
+def _full(trial, law, keep, tol, result, jac, bad, backend):
     """Full-period stick, shifted stick and sliding histories."""
     force, opened, slipped, defect = result
     full = opened == 0
@@ -137,20 +137,21 @@ def _full(trial, law, keep, tol, result, jac, bad):
     idx = points[~stuck]
     if len(idx):
         e, r = history[idx, 1:], limit[idx]
-        shear, defect[idx], slipped[idx] = _periodic(e, r, law.cycle)
+        shear, defect[idx], slipped[idx] = _periodic(e, r, law.cycle, backend=backend)
         force[idx, 1:] = shear @ transform[keep].T
         if jac is not None:
+            sweep = _sweep if backend is None else backend.sweep
             dx = _path_jac(grid[None])
             for batch in _batches(len(idx), law.samples, w):
                 sites = idx[batch]
-                dt, switch = _sweep(e[batch], r[batch], shear[batch], dx, law.mu, tol[sites], True)
+                dt, switch = sweep(e[batch], r[batch], shear[batch], dx, law.mu, tol[sites], True)
                 bad[sites] |= switch
                 jac[sites, w:] = (transform[keep] @ dt.swapaxes(1, 2)).reshape(
                     len(sites), 2 * w, -1
                 )
 
 
-def _arc(trial, law, keep, tol, left, right, derive):
+def _arc(trial, law, keep, tol, left, right, derive, backend):
     """Batch closed windows. 法向区间矩精确，切向保留原积分规则。"""
     n, _, w = trial.shape
     nh = (w + 1) // 2
@@ -169,7 +170,8 @@ def _arc(trial, law, keep, tol, left, right, derive):
     elastic = path[:, 1:]
     radius = law.mu * np.maximum(path[:, 0], 0)
     radius[:, [0, -1]] = 0
-    shear, _, slip = law.cycle(elastic, radius, -elastic[:, :, 0])
+    cycle = law.cycle if backend is None else backend.cycle
+    shear, _, slip = cycle(elastic, radius, -elastic[:, :, 0])
 
     # H>1: project E(θ)−E(a) exactly and sample only the remainder.
     stick = trial[:, 1:].copy()
@@ -197,7 +199,8 @@ def _arc(trial, law, keep, tol, left, right, derive):
     angle = np.linspace(ends[:, 0], ends[:, 1], law.samples + 1, axis=1)
     dx = _path_jac(grid)
     dx[..., :w] += slope[..., None] * angle[:, :, None]
-    dt, switch = _sweep(elastic, radius, shear, dx, law.mu, tol, False)
+    sweep = _sweep if backend is None else backend.sweep
+    dt, switch = sweep(elastic, radius, shear, dx, law.mu, tol, False)
     bad |= switch
     if nh == 2:
         # At exact stick the original H=1 rule switches quadrature.
@@ -223,7 +226,9 @@ def _arc(trial, law, keep, tol, left, right, derive):
     return force, slip, jac, bad
 
 
-def _evaluate(q, law, derive):
+def _evaluate(q, law, derive, backend=None):
+    if backend is not None and law.method != "return":
+        raise ValueError("Custom sweeps require the sampled return method")
     n, _, w = q.shape
     keep = np.r_[0, 2 : w + 1]
     trial = q.copy()
@@ -257,7 +262,7 @@ def _evaluate(q, law, derive):
         jac[~full] = 0
     for batch in _batches(len(windows), law.samples + 1, w):
         idx, left, right = map(np.array, zip(*windows[batch]))
-        f, slip, j, switch = _arc(trial[idx], law, keep, tol[idx], left, right, derive)
+        f, slip, j, switch = _arc(trial[idx], law, keep, tol[idx], left, right, derive, backend)
         np.add.at(force, idx, f)
         np.logical_or.at(slipped, idx, slip)
         if derive:
@@ -270,26 +275,26 @@ def _evaluate(q, law, derive):
         if derive:
             jac[:, w:] = 0
     elif np.any(full):
-        _full(trial, law, keep, tol, result, jac, bad)
+        _full(trial, law, keep, tol, result, jac, bad, backend)
     force[:, 0, 0] -= law.preload
     return result, jac, bad
 
 
-def project(q, law):
+def project(q, law, *, backend=None):
     """Same output as jenkins.project, batching simultaneous recontact windows."""
     q = _coefficients(q, law)
-    if q.shape[-1] == 3 or law.method != "return":
+    if backend is None and (q.shape[-1] == 3 or law.method != "return"):
         return reference(q, law)
-    return _evaluate(q, law, False)[0]
+    return _evaluate(q, law, False, backend)[0]
 
 
-def project_and_tangent(q, law, *, fallback=None):
+def project_and_tangent(q, law, *, fallback=None, backend=None):
     """Return (*project(q, law), blocks). Optional fallback is an absolute FD step (N)."""
     q = _coefficients(q, law)
     if fallback is not None and (not np.isfinite(fallback) or fallback <= 0):
         raise ValueError("Expected a positive finite fallback step")
     analytic = law.method == "return"
-    result, jac, bad = _evaluate(q, law, analytic)
+    result, jac, bad = _evaluate(q, law, analytic, backend)
     if not analytic:
         bad[:] = True
         jac = np.empty((len(q), 3 * q.shape[2], 3 * q.shape[2]))

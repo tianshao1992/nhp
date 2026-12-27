@@ -151,10 +151,14 @@ def _pair_seed(elastic, limit):
     return seed
 
 
-def _periodic(elastic, limit, cycle):
+def _periodic(elastic, limit, cycle, *, backend=None):
     """求 c(2π)=c(0)。Accelerate weak contraction using the two offset directions."""
     # 始终重放整圈。Only the sampled return map is a sequence of disk projections.
     offset = _pair_seed(elastic, limit) if cycle is _cycle else np.zeros((len(limit), 2))
+    if backend is not None:
+        if cycle is not _cycle:
+            raise ValueError("Only the sampled return map can use a custom sweep")
+        cycle = backend.cycle
     for k in range(50):
         force, end, slipped = cycle(elastic, limit, offset)
         gap = end - offset

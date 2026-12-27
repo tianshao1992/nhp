@@ -95,6 +95,8 @@ class JenkinsBalance:
     contact forces once. All derivatives act on the physical displacement.
     """
 
+    _backend = None
+
     def __init__(self, g, free, area, law, *, grid=PhaseGrid()):
         self.g, self.free, self.area = _system(g, free, area)
         self.law, self.grid = law, grid
@@ -109,7 +111,7 @@ class JenkinsBalance:
     def orbit(self, q, iterations=0):
         x = self.scaled(q)
         angle, _ = self.grid.phase(q, self.area)
-        f, opened, slipped, defect = project(rotate(x, angle), self.law)
+        f, opened, slipped, defect = project(rotate(x, angle), self.law, backend=self._backend)
         force = self.area[:, None, None] * rotate(f, -angle)
         return Orbit(phasors(q), phasors(force), opened, slipped, defect, iterations)
 
@@ -166,9 +168,11 @@ class JenkinsBalance:
         angle, grad = self.grid.phase(q, self.area)
         aligned = rotate(x, angle)
         if blocks is None:
-            f, *_, blocks = project_and_tangent(aligned, self.law, fallback=fallback)
+            f, *_, blocks = project_and_tangent(
+                aligned, self.law, fallback=fallback, backend=self._backend
+            )
         else:
-            f = project(aligned, self.law)[0]
+            f = project(aligned, self.law, backend=self._backend)[0]
         p, _, width = self.shape
         if (
             np.shape(blocks) != (p, 3 * width, 3 * width)
@@ -190,6 +194,7 @@ class JenkinsBalance:
             return pairs((a @ y[..., None])[..., 0])
 
         # δ′(q) rotates both the input displacement and output force.
+        correction = None
         if grad is not None:
             correction = apply(local, _rate(q)) - _rate(force)
 
@@ -232,4 +237,9 @@ class JenkinsBalance:
         op = LinearOperator((q.size, q.size), matvec=product, rmatvec=adjoint, dtype=float)
         residual = q + transfer(self.g, force) - pairs(self.free)
         derivative = LinearOperator(op.shape, matvec=forward, rmatvec=backward, dtype=float)
-        return Linearization(residual, op, partials, phasors(force), derivative, changes)
+        state = Linearization(residual, op, partials, phasors(force), derivative, changes)
+        return self._prepare(state, local, angle, grad, correction)
+
+    def _prepare(self, state, local, angle, grad, correction):
+        """Extension point for device solvers. CPU operators close over these same blocks."""
+        return state
