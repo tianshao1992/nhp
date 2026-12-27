@@ -40,6 +40,7 @@ def _newton(initial, evaluate, scale, tol, max_iter, admissible, hook):
     J Δz = -r,  z_trial = z + αΔz,  φ(z) = ‖r(z)/scale‖₂.
     试步减半直至 φ(z_trial) ≤ (1 - 10⁻⁴α)φ(z)。
     Accept convergence once ‖r/scale‖∞ ≤ tol.
+    A factored tangent can supply a callable rhs -> step with the shape of state.
     """
     state = initial.detach().clone()
     try:
@@ -59,10 +60,15 @@ def _newton(initial, evaluate, scale, tol, max_iter, admissible, hook):
 
         try:
             _, jacobian = evaluate(state, True)
-            if not is_finite(jacobian):
-                return state, residual, iteration, "non-finite Jacobian"
             with measure(hook, "solver.linear_solve"):
-                correction = solve_linear(jacobian, -residual.unsqueeze(-1))
+                if callable(jacobian):
+                    correction = jacobian(-residual)
+                    if correction.shape != state.shape:
+                        raise ValueError("Linear correction must have the shape of the state")
+                else:
+                    if not is_finite(jacobian):
+                        return state, residual, iteration, "non-finite Jacobian"
+                    correction = solve_linear(jacobian, -residual.unsqueeze(-1))
         except torch.linalg.LinAlgError:
             return state, residual, iteration, "singular Newton correction"
         if not is_finite(correction):

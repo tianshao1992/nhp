@@ -47,7 +47,7 @@ def wide_orders(h):
     return tuple(2 * round((h + 1) * 2 ** (j / 3) / 2) - 1 for j in range(5))
 
 
-def frequency_paths(folder, case, seed, groups):
+def frequency_paths(folder, case, seed, groups, *, section_krylov_order=None):
     """Freeze every HB decision first. Share the two amplitude sections at each H."""
     model = chain(4)
     solver = ContactHarmonics(*model)
@@ -63,7 +63,9 @@ def frequency_paths(folder, case, seed, groups):
         k, d = RAMP[-1], np.pad(seed, ((0, h + 1 - len(seed)), (0, 0)))
         for a in (1.05e-4, 5e-6):
             try:
-                k, d = section(solver, replace(half, order=h), k, d, a)
+                k, d = section(
+                    solver, replace(half, order=h), k, d, a, krylov_order=section_krylov_order
+                )
             except FAILURES as exc:
                 sections.append(dict(order=h, amplitude=a, k=None, error=str(exc)))
                 write_csv(folder / "sections.csv", sections)
@@ -235,6 +237,11 @@ def audit(folder, case, decisions):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--targets", nargs="+", type=float)
+    parser.add_argument(
+        "--section-krylov-order",
+        type=int,
+        help="Use a factored amplitude tangent and a low-order port preconditioner",
+    )
     args = parser.parse_args()
     groups = {"primary": TARGETS, "extra": EXTRA} if args.targets is None else {"run": args.targets}
     if args.targets and (
@@ -245,11 +252,16 @@ def main():
     policy = AdaptiveContact(
         (159, *range(351, 1184, 32)), probe=47, margin_factor=1, duration_rtol=0.01
     )
-    with record("adaptive", dict(groups=groups, orders=ORDERS, ramp=RAMP)) as folder:
+    settings = dict(
+        groups=groups, orders=ORDERS, ramp=RAMP, section_krylov_order=args.section_krylov_order
+    )
+    with record("adaptive", settings) as folder:
         seed = experiment(
             folder, case, (10, 65), [48], limit=1600, double=RAMP, double_policy=policy
         )
-        decisions = frequency_paths(folder, case, seed, groups)
+        decisions = frequency_paths(
+            folder, case, seed, groups, section_krylov_order=args.section_krylov_order
+        )
         audit(folder, case, decisions)
 
 

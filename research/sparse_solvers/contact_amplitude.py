@@ -2,6 +2,7 @@
 
 import argparse
 from dataclasses import replace
+from time import perf_counter
 
 import numpy as np
 import torch
@@ -9,8 +10,9 @@ import torch
 from nhp.analysis import AdaptiveContact
 from nhp.analysis.contact_cycle import _inspect
 from nhp.analysis.contact_order import _align_period
-from nhp.continuation import correct_amplitude
+from nhp.continuation import AmplitudeTangent, correct_amplitude
 from nhp.fem import ContactHarmonics
+from nhp.harmonic.contact_krylov import KrylovContact
 from nhp.harmonic.receptance import _pairs
 from nhp.tools.Results import write_csv
 from research.sparse_solvers.contact_branch import CASES, SCALE, _Path, forcing
@@ -40,9 +42,44 @@ RAMP = (
 )
 
 
-def section(solver, half, k, d, amplitude):
+class _KrylovSection:
+    """Two solves with the same event linearization at fixed stiffness."""
+
+    def __init__(self, solver, half, order):
+        load, self.cfg = forcing(half.order, drive=2)
+        *_, self.G, self.g = solver._project(half.omega, load, self.cfg, None)
+        self.case, self.order = half, order
+        self.eq = None
+
+    def equations(self, state, jacobian):
+        z = state.numpy().ravel()
+        k = np.exp(z[-1] / SCALE)
+        if self.eq is None or self.eq.force.ky != k:
+            self.eq = KrylovContact(self.G, self.g, self.case.law(k), self.cfg, self.order, None)
+        eq = self.eq
+        x = z[:-1]
+        r = torch.from_numpy(eq.residual(x))[None]
+        if not jacobian:
+            return r, None
+        solve = eq.factor(x)
+        # k only occurs through k*y in the normal trial force, including stick memory.
+        # s = SCALE log(k)，故 ∂F/∂s = F′(d) [0, y/SCALE]，保留法向直流项。
+        v = np.zeros_like(x)
+        v[1::2] = x[1::2] / SCALE
+        df = eq.action.product(v.reshape(-1, 2, 2))
+        column = (eq.blocks @ df.reshape(-1, 4, 1)).ravel()
+        return r, AmplitudeTangent(
+            lambda b: torch.from_numpy(solve(b.numpy())), torch.from_numpy(column)
+        )
+
+
+def section(solver, half, k, d, amplitude, *, krylov_order=None):
     """One HB section at prescribed ||d_odd||, with s = 0.005 log(k) free."""
-    path = _Path(solver, half, drive=2)
+    path = (
+        _Path(solver, half, drive=2)
+        if krylov_order is None
+        else _KrylovSection(solver, half, krylov_order)
+    )
     state = torch.from_numpy(np.r_[_pairs(d), SCALE * np.log(k)])[None]
     mask = torch.zeros(state.shape[1], dtype=torch.bool)
     mask[:-1].reshape(-1, 4)[1::2] = True
@@ -175,11 +212,70 @@ def compare(folder, case, seed, targets, orders, amplitudes):
                 )
 
 
+def benchmark(folder, case, seed, orders, amplitudes, repeats):
+    """Time two successive amplitude corrections. Verify both solutions outside the timer."""
+    if not orders or min(orders) < max(16, len(seed) - 1) or repeats < 1:
+        raise ValueError("Keep the full seed and use at least one measured pair")
+    if len(amplitudes) != 2 or not 1e-6 < min(amplitudes) < max(amplitudes) < np.inf:
+        raise ValueError("Need distinct resolved amplitudes")
+    solver = ContactHarmonics(*chain(4))
+    rows = []
+    for h in orders:
+        half = replace(case, omega=case.omega / 2, order=h)
+        initial = np.pad(seed, ((0, h + 1 - len(seed)), (0, 0)))
+        for j in range(repeats + 1):
+            runs = {}
+            row = dict(
+                order=h,
+                repeat=j,
+                warmup=j == 0,
+                dense=None,
+                krylov=None,
+                dk=None,
+                gap=None,
+                residual=None,
+                constraint=None,
+                passed=False,
+                error="",
+            )
+            try:
+                for q in (None, 15) if j % 2 == 0 else (15, None):
+                    k, d = RAMP[-1], initial.copy()
+                    runs[q] = []
+                    start = perf_counter()
+                    for amplitude in amplitudes:
+                        k, d = section(solver, half, k, d, amplitude, krylov_order=q)
+                        runs[q].append((k, d))
+                    row["dense" if q is None else "krylov"] = perf_counter() - start
+                # 重算共同的界面残差。第 0 轮仅预热，不参与性能汇总。
+                path = _KrylovSection(solver, half, 15)
+                residual = constraint = dk = gap = 0.0
+                for a, (k, d), (other, alt) in zip(amplitudes, runs[None], runs[15], strict=True):
+                    dk, gap = max(dk, abs(k - other)), max(gap, relative_change(alt, d))
+                    for kn, y in ((k, d), (other, alt)):
+                        z = torch.from_numpy(np.r_[_pairs(y), SCALE * np.log(kn)])[None]
+                        residual = max(residual, path.equations(z, False)[0].abs().max().item())
+                        constraint = max(constraint, abs(np.linalg.norm(y[1::2]) - a))
+                row.update(
+                    dk=dk,
+                    gap=gap,
+                    residual=residual,
+                    constraint=constraint,
+                    passed=dk < 1e-8 and gap < 1e-5 and max(residual, constraint) <= 5e-14,
+                )
+            except FAILURES as exc:
+                row["error"] = str(exc)
+            rows.append(row)
+            write_csv(folder / "timing.csv", rows)
+            print(row, flush=True)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--orders", type=int, nargs="+", default=[479, 607, 735, 863])
     parser.add_argument("--targets", type=float, nargs="+", default=[45.65675, 45.65665, 45.6566])
     parser.add_argument("--amplitudes", type=float, nargs=2, default=[1.05e-4, 4e-5])
+    parser.add_argument("--repeats", type=int, help="Benchmark dense and matrix-free sections only")
     args = parser.parse_args()
     case = replace(CASES[31], omega=1.44, preload=0.13, step=0.001)
     policy = AdaptiveContact(
@@ -189,7 +285,10 @@ def main():
         seed = experiment(
             folder, case, (10, 65), [48], limit=1600, double=RAMP, double_policy=policy
         )
-        compare(folder, case, seed, **vars(args))
+        if args.repeats is None:
+            compare(folder, case, seed, args.targets, args.orders, args.amplitudes)
+        else:
+            benchmark(folder, case, seed, args.orders, args.amplitudes, args.repeats)
 
 
 if __name__ == "__main__":

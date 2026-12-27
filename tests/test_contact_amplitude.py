@@ -60,6 +60,21 @@ class AmplitudeExperimentTests(unittest.TestCase):
         diff = path.equations(z + step, False)[0] - path.equations(z - step, False)[0]
         torch.testing.assert_close(jac[:, :, -1], diff / (2e-8), atol=1e-7, rtol=1e-7)
 
+    def test_matrix_free_stiffness_column_includes_normal_mean_and_stick_memory(self):
+        case = replace(CASES[31], omega=0.72, order=7, preload=0.13)
+        solver = ContactHarmonics(*chain(4))
+        dense = _Path(solver, case, drive=2)
+        fast = study._KrylovSection(solver, case, 3)
+        d = np.zeros((8, 2), complex)
+        d[0], d[1], d[2] = [0.005, 0.013], [0.08, 0.04j], [0.12j, 0.1]
+        for k in (10, 13):
+            z = torch.from_numpy(np.r_[_pairs(d), SCALE * np.log(k)])[None]
+            r, jac = dense.equations(z, True)
+            residual, action = fast.equations(z, True)
+            torch.testing.assert_close(residual, r, atol=1e-12, rtol=0)
+            torch.testing.assert_close(action.column, jac[0, :, -1], atol=1e-10, rtol=1e-10)
+            torch.testing.assert_close(jac[0, :, :-1] @ action.solve(r[0]), r[0], atol=1e-9, rtol=0)
+
     def test_separate_stability_from_the_accuracy_of_the_orbit(self):
         events = (("open", 0), ("elastic", 3))
         _, d = branch(0.1)

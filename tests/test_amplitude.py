@@ -4,7 +4,7 @@ import unittest
 
 import torch
 
-from nhp.continuation import correct_amplitude
+from nhp.continuation import AmplitudeTangent, correct_amplitude
 
 
 def pitchfork(z, jacobian):
@@ -19,6 +19,23 @@ class AmplitudeTests(unittest.TestCase):
     def setUp(self):
         self.mask = torch.tensor([True, True, False])
         self.seed = torch.tensor([[0.03, 0.06, 2.0045]], dtype=torch.float64)
+
+    def test_factored_tangent_matches_a_full_bordered_correction(self):
+        def factored(z, jacobian):
+            r, j = pitchfork(z, jacobian)
+            if j is None:
+                return r, None
+            return r, AmplitudeTangent(lambda b: torch.linalg.solve(j[0, :, :-1], b), j[0, :, -1])
+
+        expected = correct_amplitude(pitchfork, self.seed, self.mask, 0.01)
+        actual = correct_amplitude(factored, self.seed, self.mask, 0.01)
+        torch.testing.assert_close(actual, expected, atol=1e-13, rtol=0)
+        row = self.seed.new_tensor([1, 0])
+        tangent = AmplitudeTangent(lambda x: x, row.flip(0))
+        with self.assertRaisesRegex(ArithmeticError, "Schur"):
+            tangent.bordered(row, self.seed)
+        with self.assertRaises(ValueError):
+            tangent.bordered(row[:-1], self.seed)
 
     def test_norm_constrains_all_selected_components_and_keeps_sign(self):
         initial = self.seed.clone()
