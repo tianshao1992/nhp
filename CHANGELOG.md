@@ -34,6 +34,16 @@ python -m docs.build_pages
 
 </details>
 
+## 2026-12-28 · 定频配点兼容和延拓探点的解支归属
+
+**影响** 恢复 `TimeCollocation` 的定频平衡调用，仅在追峰预校正需要时传入参数覆盖。`FrequencySweep` 和 `ParameterSweep` 的探点统一从已校正起点出发，降低独立线性初值导致的跳支风险。过大探测间隔仍需独立检查。
+
+**复核** 首次整库发现三项配点错误，修复后在三台主机完成同一提交 `6cb276b` 的 891 项回归。运行 `tests.test_collocation`、`tests.test_sweep` 和 `tests.test_workflow`，核对单谐波解析根、七阶升频及独立时域复算。见[探点换支对照](docs/algorithms.md)。
+
+- [3d0718e](https://github.com/tianshao1992/nhp/commit/3d0718e34864284e20a8029a0a36fa043bfbfb79) Document how corrected probes preserve the driven Duffing branch
+- [6cb276b](https://github.com/tianshao1992/nhp/commit/6cb276b42de4431b2c7bc7d5f97e584dcbe9fdc1) Start frequency and parameter probes from the corrected branch state
+- [4d81540](https://github.com/tianshao1992/nhp/commit/4d815408031524a89de4f96958843083ce4ed465) Keep fixed-frequency Newton compatible with time collocation during peak bootstrap
+
 ## 2026-12-28 · 分层导热的系数求和与 SuperLU 排序
 
 **影响** 派生钢轨直接对截面刚度存储值求和，显式检查正耦合，分离指数避免中间缩放溢出。`solve_layers` 新增可选 `superlu_order`。默认 `MMD_AT_PLUS_A`，显式指定时不能同时选 PARDISO 或 CUDA。
