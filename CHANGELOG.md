@@ -34,6 +34,20 @@ python -m docs.build_pages
 
 </details>
 
+## 2026-12-27 · 接触折返、奇次幅值延拓与近临界重放
+
+**影响** `nhp.continuation.correct_amplitude` 在指定实系数范数下释放一个参数，沿非零种子的方向校正。四节点摩擦分离研究新增 `contact_limits` 和 `contact_amplitude`。前者从两侧核对刚度局部极大值，允许单独指定交点校正器与容差，失败留空并保留原因。后者在相同阶次比较固定刚度与奇次幅值预测，分开记录单阶、跨阶和稳定性。两周期射击在待修正量过大时从相同初值用混合算法复算。接口沿用现有谐波和弧长配置，未改动默认扫频路径。
+
+**复核** [实验 16](docs/methods/16_contact_amplitude.ipynb) 与[复算指南](docs/contact_limits.md)给出配置和验收线。已运行 H351、H383、H415 双向弧及交点容差对照，两周期从 H479 至 H1119 分两组核验。单阶通过可能在下一阶反弹，零交点仅限已追踪局部弧。`python -m unittest discover -s tests -v` 本机 685 项通过，Ruff、空内核执行和离线指南检查通过。未检验其他模型上的临界尺度或全局解支完备性。
+
+- [1d43c24](https://github.com/tianshao1992/nhp/commit/1d43c240bdbd5d4115fa145fbc01726a9be3c4f1) Explain high-order fold shifts and near-neutral contact orbits with a reproducible lab
+- [75330fe](https://github.com/tianshao1992/nhp/commit/75330fe7f3e8f248f2223fa4b5a9ef8ae2767e58) Keep rejected fold intersections separate from measured zero counts
+- [d472f45](https://github.com/tianshao1992/nhp/commit/d472f453ef4909b7c1458de0b25ff0c821331220) Separate fixed-stiffness correction accuracy from the contact fold search
+- [3e8ea91](https://github.com/tianshao1992/nhp/commit/3e8ea9101718c453e136665a952da1f9c74483bc) Check unresolved shooting updates before classifying near-neutral two-period orbits
+- [238958c](https://github.com/tianshao1992/nhp/commit/238958c66e10e5cbd5dda86783b3b73fad6dedf3) Compare fixed stiffness and odd amplitude predictors on the doubled contact branch
+- [7ae0149](https://github.com/tianshao1992/nhp/commit/7ae0149caca3419d9219ad4edb06074489f34b94) Check fixed-order contact intersections by tracing both flanks from opposite roots
+- [a7233be](https://github.com/tianshao1992/nhp/commit/a7233be2a1055dcfe99c29c01ff25cae95c09475) Add normalized amplitude correction for nonzero response branches
+
 ## 2026-12-27 · 近共振时间参照的初态消元与固定刚度跨阶复算
 
 **影响** [带外共振](docs/contact_survey.md)的分段时间参照在七变量校正停滞时，先以切换相位为未知量，解四维线性周期条件消去初始机械状态，再回到完整方程精化。原闭合阈值和段内不等式保持不变。[高阶接触](docs/contact_krylov.md)补充用同一初值绕开校正失败阶次的对照。该升阶顺序仅用于实验，未改变默认行为。
