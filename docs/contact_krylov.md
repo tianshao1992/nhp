@@ -26,7 +26,7 @@ $$
 
 ### 只改变驻点检查
 
-固定 $\omega=1.41729,\ P=0.14059,\ k_n=1139.9769138985596$。从 H159 上同一个交点出发，每次增加 32 阶。均使用两次确认、额外 47 阶试探、分段时长容差 2%、$q=95$ 的预条件器和 $5\times10^{-14}$ 的端口容差。两条路径都先完成频域判断。
+固定 $\omega=1.41729,\ P=0.14059,\ k_n=1139.9769138985596$。从 H159 去程的第一个交点（`index=0`）出发，每次增加 32 阶。均使用两次确认、额外 47 阶试探、分段时长容差 2%、$q=95$ 的预条件器和 $5\times10^{-14}$ 的 Newton 容差。最终端口复核阈值为 $2\times10^{-10}$。两条路径都先完成频域判断。
 
 |比较量|关闭余量检查|开启余量检查|
 |---|---:|---:|
@@ -36,7 +36,14 @@ $$
 |时域重解|开离区间内出现正的试算峰，拒绝|周期闭合，事件次序一致|
 |最差分段时长误差|次序不同，无法比较|1.67%|
 
-时长误差逐段取 $|w_i-\hat w_i|/\max(w_i,\hat w_i)$ 的最大值。绝对相位相对外力保留，允许起始事件在同一个周期内循环换位。H447 虽已有第五次接触，时长误差仍约 78%。H735 一度低于 0.2%，H799 又超过 5%。因此图上的误差不能假定随阶次单调下降。对照目标 $k_n=1139.691891167812$ 确实只有四次接触，打开检查仍在 H223 停止。
+时长误差逐段取 $|w_i-\hat w_i|/\max(w_i,\hat w_i)$ 的最大值。绝对相位相对外力保留，允许起始事件在同一个周期内循环换位。H447 虽已有第五次接触，时长误差仍约 78%。H735 一度低于 0.2%，H799 又超过 5%。因此图上的误差不能假定随阶次单调下降。这张表只描述去程解。另一个交点的事件数可以不同。
+
+|固定刚度|去程解的停阶 / 接触次数 / 谱半径|回程解的停阶 / 接触次数 / 谱半径|
+|---|---|---|
+|1139.691891167812|H223 / 4 / 0.81860|H287 / 5 / 2.60220|
+|1139.9769138985596|H1055 / 5 / 0.77769|H351 / 5 / 1.93420|
+
+这里启用了驻点检查。第一个刚度下，两条解各自通过了时域核验。若按刚度给整个工况贴上“四次接触”的标签，就会误删不稳定的五次接触解。
 
 **四次重解为什么会闭合？** 按旧的事件次序做多重射击，只能要求给定模式方程闭合。沿开离轨迹重新求驻点，检出 $\theta\simeq4.36213517$ 附近的 $N^*\simeq+4.5234\times10^{-6}$。这违反开离条件。`recontact` 用同一截面初态按两档最大步长自由积分。若两档给出相同的新次序，且切换相位差小于 $10^{-8}$ rad，再把新分段作为初值重解周期边值问题并用较细步长自由重放。由此得到的时域解单独记录，原 H223 的四次接触仍然失败。
 
@@ -136,7 +143,7 @@ $$
 
 固定 $\omega=1.42678,\ P=0.14445,\ k_n=1225.5597618816641$。旧四次接触解的开离试算峰仅约 $4.56\times10^{-7}$。重接正滑约 0.00009757 rad。在同一初值支上，H415 一度出现第五次接触，H479 又消失。H1535 用尽预算仍未通过。保持原刚度、从 H159 开始、把搜索时的分段时长判据收紧到 1%，提高计算预算后，两支分别在 H1887 和 H319 通过。事后相对时长阈值保持 2%，最差时长误差分别为 0.383% 和 0.735%。返回矩阵谱半径约为 0.85539 和 1.97530。稳定性指该模型、该周期轨道的局部线性稳定性。
 
-对这类问题，过大的初态扰动可能换到另一种接触次序，过小的扰动又会放大内部求解与浮点误差。优先对相邻两档中心差分矩阵 $D(h)$ 做一致性检查。若到第十三档仍未通过，最后三个连续成功结果才可用于下式
+对这类问题，过大的初态扰动可能换到另一种接触次序，过小的扰动又会放大内部求解与浮点误差。优先对相邻两档中心差分矩阵 $D(h)$ 做一致性检查。若十三档内没有任何一对原始中心差分满足相邻自洽条件，最后三个连续成功结果才可用于下式
 
 $$
 A=D(2h)-D(4h),\quad B=D(h)-D(2h),\qquad
@@ -145,7 +152,34 @@ $$
 
 当误差由二阶项主导时，$\|B\|_F/\|A\|_F$ 应接近 $1/4$。程序要求该比值位于 $[1/8,1/2]$ 且 $\langle A,B\rangle_F>0$。然后按[实验 12](contact_survey.md)的同一阈值检查两档外推矩阵的相对差和谱半径变化，再与解析消元矩阵和逐段变分交叉验证。任意一档内部校正失败都会中断连续记录。分离和滑移释放几乎同时发生时拒绝沿用单一切换导数。
 
-在低阶四次接触初值上，`recontact` 用三档自由积分步长分别生成时间轨道，均在 $h=4.8828125\times10^{-11}$ 通过相邻外推核验。若改用 H1887 的初值，末位差异已足以使普通中心差分直接通过。两种核验路径分别记为 `richardson` 和 `central`。不应把高阶频域解的通过全部归功于外推。
+低阶四次接触轨道漏掉了短促重接。下面从同一个初值分别运行三次 `recontact`。每次先比较尺度 $s$ 与 $s/2$ 的自由积分，次序必须一致、开离次数增加、末段仍开离。通过后重新解射击方程，按 $s/2$ 对新轨道复核。三次都在 $h=4.8828125\times10^{-11}$ 通过相邻外推核验。由 H1887 初值重解同一轨道，这次在同一细档用原始中心差分就能通过。两种核验路径分别记为 `richardson` 和 `central`。两者判定接近阈值，浮点舍入与求解路径都可能影响采用哪一种。
+
+~~~python
+from dataclasses import replace
+from nhp.analysis import AdaptiveContact
+from nhp.fem import ContactHarmonics
+from research.sparse_solvers.contact_branch import CASES
+from research.sparse_solvers.contact_discovery import solve_path
+from research.sparse_solvers.contact_harmonics import chain
+from research.sparse_solvers.contact_replay import recontact
+from research.sparse_solvers.contact_survey import intersections
+from research.sparse_solvers.contact_validation import locate
+
+k = 1225.5597618816641
+case = replace(CASES[31], order=95, omega=1.42678, preload=0.14445, target=k, step=3e-4)
+model = chain(4)
+solver = ContactHarmonics(*model)
+arcs, anchor, _, _ = locate(solver, case, (177.83, 2500), 900)
+seed = intersections(solver, anchor, arcs[-1][1], k)[0]
+policy = AdaptiveContact(tuple(range(159, 512, 32)), probe=47)
+row, history, low = solve_path(solver, model, anchor, k, seed, policy, krylov_order=95)
+assert row["accepted"] and history[-1].modes.count("open") == 4
+for scale in (1, 0.5, 0.25):
+    ref = recontact(case, k, low, step_scale=scale, difference=True)
+    print(row["order"], scale, ref.fd_scheme, ref.fd_step, ref.radius, ref.closure)
+~~~
+
+此处得到的是重新识别次序后的时域解。下节第二条命令验证 H1887 轨道，两个实验使用的初值不同。
 
 ### 峰顶经验带不会包住所有误差
 

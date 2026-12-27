@@ -225,6 +225,8 @@ python -m research.sparse_solvers.contact_duration --target 562.6 --samples 512 
 [实验 10–12](../../docs/contact_survey.md)给出公式、同工况对照、试探成本和完整复算命令。
 [实验 13](../../docs/methods/13_contact_krylov.ipynb)演示如何否决漏掉重接的低阶结果。[升阶与核验](../../docs/contact_krylov.md)给出同初值、同精度的计时对照和命令。
 
+折返值的参数导数和两周期响应见[实验 14–15](../../docs/contact_family.md)。`contact_survey --gradient` 从简单双侧折返计算三个对数导数。`contact_family` 对更长的弧段核验任意个交点，`--interval 44 46 --index 2` 定位第三支的稳定性变化。指定 `--double 48 47 46.5 46` 后用时间扰动构造第一个两周期种子，随后在激励频率的一半上重新求解。仅适用于此四节点链且开离截面有效的局部轨道。
+
 - [遗漏共振](contact_resonance.py)用独立的分段仿射解检查是否过早停阶。
 - [刚度窗口](contact_survey.py)按弧长追踪第一条连通支。`--transfer` 允许跨阶传递峰点与切线，失败后尝试从较低刚度重新出发并保留原因。
 - [三阶峰位比较](contact_window.py)逐阶判断固定目标在局部最大值的哪一侧。未决、位于峰顶上方、求根失败需分开记录。

@@ -96,6 +96,8 @@ The [paper catalog](papers/README.md) covers 30 Petrov entries and the Wang isol
 
 **Grazing contact at high order.** In [Lab 13](docs/methods/13_contact_krylov.ipynb) a converged H223 orbit misses a contact that lasts 0.000318 radians. Checking the stationary values of the trial normal force prompts refinement to H1055. The [method note](docs/contact_krylov.md) compares dense and matrix-free corrections and checks event timing against shooting.
 
+**Moving folds and period doubling.** [Lab 14](docs/methods/14_turn_sensitivity.ipynb) differentiates the limiting stiffness with one bordered adjoint and checks three derivatives by re-solving neighboring folds. [Lab 15](docs/methods/15_contact_family.ipynb) finds three coexisting periodic responses, locates a multiplier crossing −1, and checks a two-period response in both time and frequency domains.
+
 ```bash
 git clone https://github.com/tianshao1992/nhp.git
 cd nhp
