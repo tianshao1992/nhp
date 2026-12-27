@@ -74,7 +74,10 @@ def turn_sections(equations, left, right, *, tol=1e-12, slope_tol=1e-7):
             raise ArithmeticError("Turn correction left the local chart")
         z = left + delta
         r, j = equations(z, True)
-        t = _tangent(j, e)
+        try:
+            t = _tangent(j, e)
+        except torch.linalg.LinAlgError as exc:
+            raise ArithmeticError("Cannot resolve the local tangent") from exc
         if not (torch.max(abs(r)) <= tol and (t * e).sum() > 0.5):
             raise ArithmeticError("Invalid equilibrium or tangent on the chord")
         cache[u] = delta, t
@@ -85,7 +88,9 @@ def turn_sections(equations, left, right, *, tol=1e-12, slope_tol=1e-7):
 
     if not slope(0.0) * slope(1.0) < 0:
         raise ValueError("A turn needs opposite endpoint slopes")
-    u = brentq(slope, 0.0, 1.0, xtol=1e-10, maxiter=50)
+    u, result = brentq(slope, 0.0, 1.0, xtol=1e-10, maxiter=50, full_output=True, disp=False)
+    if not result.converged:
+        raise ArithmeticError("Stationary tangent search exhausted the step budget")
     z, t = section(u)
     if not abs(t[0, -1].item()) <= slope_tol:
         raise ArithmeticError("Sign change without a resolved stationary tangent")

@@ -40,6 +40,13 @@ class TurnTests(unittest.TestCase):
         with self.assertRaisesRegex(ArithmeticError, "chart"):
             turn_sections(parabola, point(-0.1, 2), point(0.1, 2))
 
+    def test_rank_loss_is_a_recoverable_chart_failure(self):
+        def degenerate(y, jacobian):
+            return y[:, :1] * 0, torch.zeros_like(y)[None] if jacobian else None
+
+        with self.assertRaisesRegex(ArithmeticError, "local tangent"):
+            turn_sections(degenerate, point(-0.1, 0), point(0.1, 0))
+
     def test_hidden_maximum_in_both_directions(self):
         a, b = point(-0.3, 0.91), point(0.1, 0.99)
         for left, right, sign in [(a, b, 1), (b, a, -1)]:
