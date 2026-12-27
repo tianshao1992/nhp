@@ -34,6 +34,16 @@ python -m docs.build_pages
 
 </details>
 
+## 2026-12-28 · 割线探点的频率权重与分块求解计数
+
+**影响** `FrequencySweep(secant=True)` 限制频率权重对探点校正半径的贡献，合并末段短步，不放宽精度或尝试次数。无效权重即使在探点结束也会被拒绝。`Batch-*` 发生短基回退时，`steps` 按已完成的回代统计，当前场实际采用的维数另见 `field_dimension`。见[割线探点与解支校验](docs/algorithms.md)和[计数反例](research/sparse_solvers/README.md)。
+
+**复核** 本机运行扫频、工作流、配点和网页日志测试共 37 项，稀疏专项 67 项。频率权重 0.001、1 和 1000 分别验证同一组 274 条单谐波路径，原权重 1000 的 16 次错支消除，三组均在默认十次内通过。另有 480 条留出检查和 20 条轨迹对照通过。回代反例实做两次，旧表只记一次，修复后仍保留测点失败。
+
+- [8d29ea9](https://github.com/tianshao1992/nhp/commit/8d29ea9c624a9632dd2c7dd0e4196f3c5e43a21f) Explain frequency weight limits and actual work after a prefix fallback
+- [fbbbd3e](https://github.com/tianshao1992/nhp/commit/fbbbd3eef2d3a90170dc385ab3d9b03fb01e20ab) Count all anchor backsolves when a gyro block falls back to a shorter prefix
+- [8bc1729](https://github.com/tianshao1992/nhp/commit/8bc1729fc320a2f9ef1107c31412ed838bb5a5cb) Bound secant probe corrections under frequency rescaling and avoid tiny terminal steps
+
 ## 2026-12-28 · 实矩阵复移位的 CUDA 补偿复核与分块扫频
 
 **影响** `ShiftedKrylov(..., cuda_replay=True)` 可将有相消风险的实矩阵复移位筛查交给 CUDA，默认关闭。临界值和异常量级转回主机完整求和，校正仍在主机。`gyro` 的 `Batch-*` 方法采用静刚度实基和块内重新投影。`--block` 选择块宽，`--cuda-replay` 启用设备筛查，CSV 增加实际位移维数、复核和回退次数。组首计入共享工作，按整段比较。见[误差余量和三机对照](docs/reuse_and_checks.md)。
