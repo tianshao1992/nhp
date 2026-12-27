@@ -57,15 +57,39 @@ class WindowTests(unittest.TestCase):
         module = "research.sparse_solvers.contact_window."
         with (
             TemporaryDirectory() as tmp,
-            patch(module + "locate", return_value=([(fine, [tip])], fine, tip, [0.91])),
+            patch(module + "locate", return_value=([(fine, [tip])], fine, tip, [])) as trace,
             patch(module + "transfer_arcs", broken),
             patch(module + "describe", return_value=dict(modes="open positive")),
             patch(module + "correct", return_value=SimpleNamespace(field_residual=1e-12)),
         ):
             with self.assertRaisesRegex(ArithmeticError, "anchor failed"):
                 screen(Path(tmp), case, targets=(0.98, 1.05))
+            self.assertEqual(len(trace.call_args.args), 4)  # no default crossing range
             with (Path(tmp) / "screen.csv").open() as f:
                 rows = list(csv.DictReader(f))
             self.assertEqual([r["k"] for r in rows], ["0.98", "1.05"] * 2)
             self.assertTrue(all(r["side"] == "unresolved" for r in rows))
             self.assertTrue(all(r["error"] == "anchor failed" for r in rows[2:]))
+
+    def test_missing_initial_peak_keeps_explicit_and_relative_targets(self):
+        case = replace(CASES[31], order=95)
+        for targets in (None, (0.9, 1.1)):
+            with (
+                self.subTest(targets=targets),
+                TemporaryDirectory() as tmp,
+                patch(
+                    "research.sparse_solvers.contact_window.locate",
+                    side_effect=ArithmeticError("missing peak"),
+                ),
+            ):
+                with self.assertRaisesRegex(ArithmeticError, "missing peak"):
+                    screen(Path(tmp), case, targets=targets)
+                with (Path(tmp) / "screen.csv").open() as f:
+                    rows = list(csv.DictReader(f))
+                if targets:
+                    self.assertEqual([float(r["k"]) for r in rows], list(targets))
+                else:
+                    self.assertEqual([float(r["offset"]) for r in rows], [3.5e-4, 1e-4, 1.5e-5])
+                    self.assertTrue(all(not r["k"] for r in rows))
+                self.assertTrue(all(r["side"] == "unresolved" and not r["order"] for r in rows))
+                self.assertTrue(all(r["error"] == "missing peak" for r in rows))

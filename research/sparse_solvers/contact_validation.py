@@ -20,11 +20,12 @@ from research.sparse_solvers.run import record
 FAILURES = (ArithmeticError, ValueError, SolverError, np.linalg.LinAlgError)
 
 
-def locate(solver, case, bounds, limit, offsets):
+def locate(solver, case, bounds, limit, offsets=()):
     """Follow a rising branch across its first maximum at H95, H127 and H159.
 
     Offsets are relative to H159. Continue on the descending side before
-    counting intersections. A failed bracket raises instead of returning zero.
+    counting intersections. Omit offsets to trace the maximum alone, without
+    imposing a crossing range for a different set of targets.
     """
     points = []
     lower = None
@@ -42,7 +43,7 @@ def locate(solver, case, bounds, limit, offsets):
     fine, path = arcs[-1]
     peak = next(p for p in path if p.turn)
     targets = [peak.k * (1 - x) for x in offsets]
-    if not min(targets) > max(max(p[-1].k, p[0].k) for _, p in arcs):
+    if targets and min(targets) <= max(max(p[-1].k, p[0].k) for _, p in arcs):
         raise ArithmeticError("Target below the return range")
     return arcs, fine, peak, targets
 
@@ -152,7 +153,27 @@ def validate(
     policy = AdaptiveContact(tuple(range(159, ceiling + 1, 32)), probe=probe)
     model = chain(4)
     solver = ContactHarmonics(*model)
-    arcs, fine, peak, targets = locate(solver, case, bounds, limit, offsets)
+    try:
+        arcs, fine, peak, targets = locate(solver, case, bounds, limit, offsets)
+    except FAILURES as exc:
+        # H159 未夹住时只有相对偏移量。Keep every request, without inventing k.
+        write_csv(
+            folder / "coverage.csv",
+            [
+                dict(
+                    offset=x,
+                    k=None,
+                    expected=2,
+                    found=None,
+                    search_error=str(exc),
+                    accepted=0,
+                    replayed=0,
+                    verified=0,
+                )
+                for x in offsets
+            ],
+        )
+        raise
     counts, paths, history, decisions = [], [], [], []
     for k in targets:
         for level, points in arcs:
@@ -177,13 +198,14 @@ def validate(
 
     # 先写完所有频域结论。每个目标独立核验，缺根和缺参照保留在分母中。
     from_time, coverage = [], []
-    for k in targets:
+    for offset, k in zip(offsets, targets, strict=True):
         group = [d for d in decisions if d[0]["k"] == k]
         rows = _recheck(fine, group, policy, difference)
         from_time.extend(rows)
         search = next(c for c in counts if c["k"] == k and c["order"] == fine.order)
         coverage.append(
             dict(
+                offset=offset,
                 k=k,
                 expected=2,
                 found=search["count"],

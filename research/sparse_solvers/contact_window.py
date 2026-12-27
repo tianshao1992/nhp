@@ -66,9 +66,29 @@ def screen(folder, case, *, targets=None, ceiling=319):
         ):
             raise ValueError("Need distinct positive finite targets")
     model = ContactHarmonics(*chain(4))
-    arcs, fine, peak, default = locate(model, case, (177.83, 2500), 900, OFFSETS)
+    try:
+        arcs, fine, peak, _ = locate(model, case, (177.83, 2500), 900)
+    except FAILURES as exc:
+        # 还没有 H159 峰，不能凭空给出刚度或失败阶次。
+        requests = [(k, None) for k in targets] if targets else [(None, x) for x in OFFSETS]
+        write_csv(
+            folder / "screen.csv",
+            [
+                dict(
+                    order=None,
+                    k=k,
+                    side="unresolved",
+                    lower=None,
+                    upper=None,
+                    error=str(exc),
+                    offset=x,
+                )
+                for k, x in requests
+            ],
+        )
+        raise
     if targets is None:
-        targets = tuple(default)
+        targets = tuple(peak.k * (1 - x) for x in OFFSETS)
     write_csv(folder / "targets.csv", [dict(k=k, initial_peak=peak.k) for k in targets])
     history, turns, rows = [], [], []
     orders = range(191, ceiling + 1, 32)

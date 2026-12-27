@@ -202,6 +202,20 @@ class ContactDiscoveryTests(unittest.TestCase):
                 for name in ("displacement", "once", "twice", "last"):
                     self.assertFalse(row[name + "_match"])
 
+    def test_no_initial_bracket_preserves_the_requested_denominator(self):
+        case = replace(CASES[31], order=95)
+        with TemporaryDirectory() as tmp:
+            with self.assertRaisesRegex(ArithmeticError, "Incomplete bracket"):
+                with patch("research.sparse_solvers.contact_validation.scan", return_value=[]):
+                    validate(Path(tmp), case, offsets=(2e-4, 1e-4))
+            with (Path(tmp) / "coverage.csv").open() as f:
+                rows = list(csv.DictReader(f))
+            self.assertEqual([float(r["offset"]) for r in rows], [2e-4, 1e-4])
+            self.assertEqual(sum(int(r["expected"]) for r in rows), 4)
+            self.assertTrue(
+                all(not r["k"] and not r["found"] and r["verified"] == "0" for r in rows)
+            )
+
     def test_failed_search_does_not_disappear_from_coverage(self):
         case = replace(CASES[31], order=95)
         fine = replace(case, order=159)
