@@ -17,6 +17,19 @@ def shifted_cosine(h, width):
 
 
 class BracketTests(unittest.TestCase):
+    def test_moderate_order_uses_bounds_but_reverts_at_grazing(self):
+        for h in (12, 15, 31, 47):
+            q = shifted_cosine(h, 0.11)
+            with patch.object(events, "_bounded_cuts", return_value=None):
+                ref, _ = events.closed_windows(q)
+            with patch.object(np, "roots", side_effect=AssertionError("unexpected fallback")):
+                actual, _ = events.closed_windows(q)
+            np.testing.assert_allclose(actual, ref, rtol=0, atol=1e-12)
+            q = shifted_cosine(h, 0.0)
+            with patch.object(np, "roots", wraps=np.roots) as roots:
+                events.find_crossings(q)
+                roots.assert_called_once()
+
     def test_a_single_thin_pulse_needs_only_local_bisection(self):
         center, width = 3.0307, 1e-5
         q = np.zeros((129, 2))

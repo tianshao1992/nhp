@@ -103,7 +103,8 @@ def find_crossings(pairs, *, slip_rate=False):
     derivative = 0.5j * orders * (a - 1j * b)
     if not np.any(derivative):
         return np.array([0.0, math.tau]), np.array([False, False]), np.array([pairs[0, 0] > 0])
-    cuts = _bounded_cuts(pairs, orders) if len(orders) >= 64 and pairs.dtype == np.float64 else None
+    # A cost crossover only. Near grazing or an ambiguous sign, retain the extrema search.
+    cuts = _bounded_cuts(pairs, orders) if len(orders) >= 12 and pairs.dtype == np.float64 else None
     if cuts is None:
         scale = np.max(np.abs(derivative))
         last = np.flatnonzero(np.abs(derivative) > 4 * np.finfo(float).eps * scale)[-1]
