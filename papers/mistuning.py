@@ -1,6 +1,7 @@
 """整盘预压离散 / EO4, eight compliant joints. Blade matrices remain identical."""
 
 from dataclasses import dataclass
+from functools import lru_cache
 from math import tau
 
 import numpy as np
@@ -10,17 +11,15 @@ from scipy.sparse.linalg import splu
 
 from nhp.forces import Friction
 from nhp.forces.analytic.friction import prepare
-from nhp.models.ndcsi4 import PITCH
+from nhp.models.ndcsi4 import PITCH, shroud_map
 from papers.disk import ALPHA, BETA, geometry, modes
 
 # 接头 j 跨叶片 j 与 j+1 / p_j = p0 (1 + s d_j / 100), s in percentage points.
 DIRECTION = np.array([1.0, -0.4, 0.6, -1.0, 0.2, -0.8, 0.5, -0.1])
 
 
-def kernels(hz, order=3):
-    """Load columns [axial pair, normal pair, drive], rows [axial jump, compression, axial motion]."""
-    if not 0 < hz < np.inf or order < 1:
-        raise ValueError("expected positive frequency and harmonic order")
+def _direct(hz, order):
+    """原八个节径独立分解 / Reference with separate load and observation rows."""
     x, _, _, _, t0, t1, crown, weights = geometry()
     axial = np.zeros_like(x)
     for side in crown:
@@ -35,6 +34,56 @@ def kernels(hz, order=3):
             w = tau * hz * h
             z = (1 + 1j * BETA * w) * m.stiffness + (1j * ALPHA * w - w * w) * m.mass
             out[h, nd] = 1e6 * observe @ splu(z.tocsc()).solve(m.ports.conj().T)
+    return out
+
+
+def _transfer(mass, stiffness, ports, w):
+    """Joint, drive and measurement ports in µm/N. No modal truncation."""
+    z = (1 + 1j * BETA * w) * stiffness + (1j * ALPHA * w - w * w) * mass
+    return 1e6 * ports @ splu(z.tocsc()).solve(ports.conj().T)
+
+
+@lru_cache(maxsize=1)
+def _sectors():
+    """固定网格、静止结构 / Assemble the five independent waves and their DC blocks once."""
+    x, _, _, fe, t0, t1, crown, weights = geometry(backend="skfem", device=None, split=1)
+    load, axial = np.zeros_like(x), np.zeros_like(x)
+    for side in crown:
+        load[side] += weights[:, None] * [0.2, 0, 0.5]
+        axial[side, 2] = weights / 2
+    sectors = []
+    for nd in range(5):
+        phase = nd * PITCH
+        t = t0 + np.exp(-1j * phase) * t1
+        jump = np.kron(weights, np.eye(3)) @ shroud_map(len(x), crown, phase)
+        # Include the observation as a fourth load so reciprocity swaps both port sets.
+        ports = np.vstack([jump[[2, 0]], load.ravel(), axial.ravel()]) @ t
+        if nd in (0, 4):
+            t, ports = t.real, ports.real
+        mass, stiffness = (t.conj().T @ a @ t for a in (fe.M, fe.K))
+        dc = _transfer(mass, stiffness, ports, 0)
+        sectors.append((mass, stiffness, ports, dc))
+    return sectors
+
+
+def kernels(hz, order=3, *, reciprocal=True):
+    """Rows [axial jump, compression, axial motion], columns [axial pair, normal pair, drive].
+
+    The tuned structure is reciprocal. Its eight joint preloads can still be unequal.
+    Set reciprocal=False to factor all eight nodal diameters independently.
+    """
+    if not 0 < hz < np.inf or not isinstance(order, (int, np.integer)) or order < 1:
+        raise ValueError("expected positive frequency and harmonic order")
+    if not reciprocal:
+        return _direct(hz, order)
+    out = np.empty((order + 1, 8, 3, 3), complex)
+    for nd, (mass, stiffness, ports, dc) in enumerate(_sectors()):
+        for h in range(order + 1):
+            g = dc if h == 0 else _transfer(mass, stiffness, ports, tau * hz * h)
+            out[h, nd] = g[[0, 1, 3], :3]
+            if nd not in (0, 4):
+                # 有阻尼时是转置 / Z_{8−nd}(ω) = Z_nd(ω)ᵀ, not its conjugate transpose.
+                out[h, 8 - nd] = g.T[[0, 1, 3], :3]
     return out
 
 
@@ -125,9 +174,9 @@ class Ring:
         return State(q.reshape(self.shape), a, da, error)
 
 
-def compare(hz, mean=0.5):
+def compare(hz, mean=0.5, *, reciprocal=True):
     """逐叶对比 / Fixed-frequency ratios, with an independent tuned sector solve."""
-    kernel = kernels(hz)
+    kernel = kernels(hz, reciprocal=reciprocal)
     single = Ring(kernel, single=True).solve([mean])
     ring = Ring(kernel)
     p = np.full(8, mean, dtype=float)
