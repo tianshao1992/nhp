@@ -56,7 +56,7 @@ $$
 
 ## 2　双燕尾试件能验证什么
 
-[原始数据及说明](https://data.mendeley.com/datasets/xkssd7gr92/1) · [完整 ZIP，约 2.43 GB](https://data.mendeley.com/public-api/zip/xkssd7gr92/download/1) · 许可 CC BY 4.0。数据集登记人为 Daniele Botto，试验工作见该页所列 Glorioso 与 Botto 文献。下载包中已核验 `FE_Reduced_Model.mat`、作者示例脚本与表格。没有处理完整试验时程。
+[原始数据及说明](https://data.mendeley.com/datasets/xkssd7gr92/1) · [完整 ZIP，约 2.43 GB](https://data.mendeley.com/public-api/zip/xkssd7gr92/download/1) · 许可 CC BY 4.0。数据集登记人为 Daniele Botto，试验工作见该页所列 Glorioso 与 Botto 文献。下载包中已核验 `FE_Reduced_Model.mat`、作者示例脚本与表格。本节只核验全粘模型。另见[74 条原始衰减的时间配准与损耗辨识](../mistuning/botto.md)和[16 档有限元与两种约束](../mistuning/botto_fe.md)。
 
 试件两端都有燕尾槽。全局顺序是负 X 槽座、叶片、正 X 槽座，维数为 $673+622+673=1968$。依据 `View_FE_reduced_Model.m` 固定两底座共 702 个坐标后余 1266 个。`CONNECTIVITY` 提供四面各 33 对三向平移。再作刚性全粘绑定，余 870 个坐标。轴向载荷为 1 N 及 2 至 30 kN、每档 2 kN。轴向总载荷不能直接当作每点法向预载。
 
