@@ -34,6 +34,19 @@ python -m docs.build_pages
 
 </details>
 
+## 2026-12-29 · 大预载下的反力增量、预应力模态与台架对照
+
+**影响** [分布接触](docs/distributed_balance.md)在整周闭合时直接保留法向增量，先合并各点静载再叠加位移。显式指定差分回退且有偏置时，按有效预载分组，避免差分步被较大静载吞掉。同步 [TD-45 单扇区](research/mistuning/rotor_steady.md)、[双侧叶冠台架](research/mistuning/ahmed.md)和相关复核说明。刷新合集及低压汽轮机公式。
+
+**复核** 三个原本失败的回归均已通过。先执行接触、切线、叶冠和 Warp 主机路径 66 项，补入差分回退后复测 `python -m unittest tests.test_distributed_balance tests.test_warp_distributed` 共 24 项。配置已校验的 TD-45 数据包、单线程 PARDISO、`NHP_TD45_STEADY=1` 和 `NHP_TD45_SOLVER=pardiso`，运行 `python -m unittest tests.test_spin_batch tests.test_rotor_steady tests.test_finite_spin` 共 14 项通过。使用已校验的论文及 pypdf 运行 `python -m unittest tests.test_ahmed` 共 5 项通过。单扇区的频率核验针对指定模型。图中提取的谐波不能代替独立整机实测。
+
+- [7bccd61](https://github.com/tianshao1992/nhp/commit/7bccd61b7ba81ecc505ae6fa19f4a151f67d29dc) Merge main through 6394f85 and replay the bidirectional shroud signal checks
+- [a1bd88e](https://github.com/tianshao1992/nhp/commit/a1bd88e0488f9c1c3dad0d8287e90982aa94f899) Merge main through 975ebb5 and verify the TD45 single-sector prestressed EO2 mode
+- [6394f85](https://github.com/tianshao1992/nhp/commit/6394f853d19cfc31cc4f66080098a759a32c0d43) Check bidirectional shroud loads and harmonic sufficiency on the dual-contact rig
+- [8ecf6bb](https://github.com/tianshao1992/nhp/commit/8ecf6bbc751f5ea846f2af66f1a0213a64f3159a) Retain fully closed Jenkins increments and combine local preload before projection
+- [975ebb5](https://github.com/tianshao1992/nhp/commit/975ebb5500d7eaad325de6e984c8e5371fb65548) Resolve EO2 prestress bias with solid interpolation and batched spatial tangents
+- [ef2d0cd](https://github.com/tianshao1992/nhp/commit/ef2d0cd7ccc46e07e03dda8fbeaceb30b08d5e67) Merge main through 56cb4f5, refresh the layer guide and render turbine equations
+
 ## 2026-12-29 · 分层导热的镜像热源和常量模态
 
 **影响** [层间耦合与温度误差](docs/reuse_and_checks.md)增加七层反例。截面与耦合沿轴向恒定，且热源逐节点严格对称或反对称时，三种后端只分解对应奇偶性的模态。反对称时跳过常量模态，避免变换舍入值除以微弱的横向散热。普通热源保留原路径。
