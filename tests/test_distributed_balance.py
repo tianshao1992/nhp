@@ -84,6 +84,35 @@ class DistributedBalanceTests(unittest.TestCase):
         with self.assertRaises(AttributeError):
             eq.g = alias
 
+    def test_reusing_load_or_area_buffers_cannot_change_an_existing_model(self):
+        g = np.zeros((2, 6, 6))
+        g[0] = np.eye(6) / 8
+        q = np.zeros((2, 3, 3))
+        q[:, 0, 0] = 0.5
+        law = Law(1, 1, 1, 0, 32)
+        for field, change in (("free", 0.125), ("area", 0.03125)):
+            with self.subTest(field=field):
+                free = np.zeros((2, 6))
+                free[0, ::3] = [0.515625, 0.546875]
+                area = np.array([0.25, 0.75])
+                eq = JenkinsBalance(g, free, area, law)
+                first = eq.linearize(q)
+                np.testing.assert_allclose(first.residual, 0, atol=1e-14)
+                if field == "free":
+                    free[0, 0] += change
+                else:
+                    area[:] = [0.75, 0.25]
+                # A new frequency or load case must see the new inputs.
+                updated = JenkinsBalance(eq.g, free, area, law)
+                self.assertAlmostEqual(np.max(abs(updated.residual(q))), change)
+                np.testing.assert_allclose(eq.residual(q), 0, atol=1e-14)
+                other = JenkinsBalance(eq.g, eq.free, eq.area, law, fast_windows=True)
+                for name in ("g", "free", "area"):
+                    self.assertIs(getattr(eq, name), getattr(other, name))
+                    self.assertFalse(getattr(eq, name).flags.writeable)
+                for lin in (first, eq.linearize(q), other.linearize(q)):
+                    np.testing.assert_allclose(lin.partials["kn"][:, 0, 0], [1 / 64, 3 / 64])
+
     def test_scaled_tangent_and_adjoint_residuals(self):
         data = problem()
         q = pairs(data[1])

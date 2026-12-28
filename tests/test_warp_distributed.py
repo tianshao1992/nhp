@@ -115,6 +115,8 @@ class WarpDistributedTests(unittest.TestCase):
                 ref = JenkinsBalance(g.copy(), free, area, law).linearize(q)
                 eq = self.model(g, free, area, law, device=device)
                 lin = eq.linearize(q)
+                free[:] = 0
+                area[:] = area[::-1]
                 alias[:] = 0
                 np.testing.assert_allclose(eq.residual(q), ref.residual, atol=1e-12)
                 for op in (lin.jacobian, lin._host.jacobian):

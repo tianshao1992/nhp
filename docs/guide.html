@@ -12125,6 +12125,41 @@ J_{nn}=1.125,\qquad \partial_{k_n}R_n=G_{nn}q_n=0.0625 .
 </table>
 <p>恒定压缩没有相位离散误差或分支切换。另用非对称复柔度、开离与滑移并存的三点工况逐列核对主机和设备。快照的代价是普通只读输入也要在构造时复制一次，不增加每次线性化的柔度副本。</p>
 <pre class="bash"><code>python -m unittest tests.test_distributed_balance tests.test_warp_distributed tests.test_shroud_peaks</code></pre>
+<h2>扫频时能否复用输入数组？</h2>
+<p>可以复用调用者的工作数组。每次构造 <code>JenkinsBalance</code> 或 <code>WarpJenkinsBalance</code> 时，模型固定当次的柔度、自由响应和面积份额。后续频点要构造新模型。原地修改传入数组不会改变旧模型，模型内部的 <code>eq.free</code> 和 <code>eq.area</code> 以只读数组提供。相同工况的其他模式可直接复用这三份快照。</p>
+<p>取两个完全闭合的点，法向位移都是 0.5，刚度和预载均为 1，摩擦系数为 0。面积份额为 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="false" form="prefix">(</mo><mn>1</mn><mi>/</mi><mn>4</mn><mo>,</mo><mn>3</mn><mi>/</mi><mn>4</mn><mo stretchy="false" form="postfix">)</mo></mrow><annotation encoding="application/x-tex">(1/4,3/4)</annotation></semantics></math>，法向柔度为 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>I</mi><mi>/</mi><mn>8</mn></mrow><annotation encoding="application/x-tex">I/8</annotation></semantics></math>。静态增量反力为 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="false" form="prefix">(</mo><mn>1</mn><mi>/</mi><mn>8</mn><mo>,</mo><mn>3</mn><mi>/</mi><mn>8</mn><mo stretchy="false" form="postfix">)</mo></mrow><annotation encoding="application/x-tex">(1/8,3/8)</annotation></semantics></math>，对应的自由位移为 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="false" form="prefix">(</mo><mn>0.515625</mn><mo>,</mo><mn>0.546875</mn><mo stretchy="false" form="postfix">)</mo></mrow><annotation encoding="application/x-tex">(0.515625,0.546875)</annotation></semantics></math>。保留直流及一阶，动态项均为零。每次试验都从同一个零残差平衡重新开始，在建立模型后只改一组输入。</p>
+<table>
+<colgroup>
+<col style="width: 20%" />
+<col style="width: 26%" />
+<col style="width: 26%" />
+<col style="width: 26%" />
+</colgroup>
+<thead>
+<tr>
+<th>调用者对数组的操作</th>
+<th style="text-align: right;">借用外部数组时旧模型的最大绝对残差</th>
+<th style="text-align: right;">快照下旧模型的最大绝对残差</th>
+<th style="text-align: right;">用新输入重建后在原位移处的最大绝对残差</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>第一点的自由位移增加 0.125</td>
+<td style="text-align: right;">0.125</td>
+<td style="text-align: right;">0</td>
+<td style="text-align: right;">0.125</td>
+</tr>
+<tr>
+<td>交换两点面积</td>
+<td style="text-align: right;">0.03125</td>
+<td style="text-align: right;">0</td>
+<td style="text-align: right;">0.03125</td>
+</tr>
+</tbody>
+</table>
+<p>面积交换后，法向刚度偏导列的两个分量也会交换。旧模型在原工况下应保留 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="false" form="prefix">(</mo><mn>1</mn><mi>/</mi><mn>64</mn><mo>,</mo><mn>3</mn><mi>/</mi><mn>64</mn><mo stretchy="false" form="postfix">)</mo></mrow><annotation encoding="application/x-tex">(1/64,3/64)</annotation></semantics></math>。这是静态闭合区的解析检查，不涉及时间离散和跳支。对于 384 点三阶模型，固定复双精度自由响应和双精度面积共需 75 KiB，构造同工况其他模式时可共享。用以下测试同时核对输入复用、重新构造和设备端重放。</p>
+<pre class="bash"><code>python -m unittest tests.test_distributed_balance tests.test_warp_distributed</code></pre>
 <h2>4　可直接运行的例子</h2>
 <p>一个接头，两阶谐波，外力只激励基波。以下示范面平均轴向相对位移的模。叶冠 EO4 中两侧反相，单叶轴向振幅还需除二。</p>
 <pre class="python"><code>import numpy as np

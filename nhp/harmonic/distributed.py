@@ -83,6 +83,14 @@ class PhaseGrid:
         return phasors(area[:, None, None] * rotate(f, -angle))
 
 
+def _snapshot(values):
+    """Borrow immutable storage across modes, never a caller's reusable work array."""
+    # A read-only NumPy owner may still have writable views created earlier.
+    if isinstance(values.base, bytes):
+        return values
+    return np.ndarray(values.shape, dtype=values.dtype, buffer=values.tobytes())
+
+
 def _transfer(g, v):
     y = phasors(v).reshape(g.shape[:2])
     return pairs((g @ y[..., None])[..., 0])
@@ -166,6 +174,7 @@ class JenkinsBalance:
     contact forces once. All derivatives act on the physical displacement.
     Optional preload_offset[j] adds to the reference preload before area
     weighting. The static reaction is balanced separately at each point.
+    The model snapshots g, free and area. Construct a new balance for changed inputs.
     """
 
     _backend = None
@@ -176,12 +185,8 @@ class JenkinsBalance:
         if not isinstance(fast_windows, bool):
             raise ValueError("Use a boolean fast_windows option")
         self.fast_windows = fast_windows
-        g, self.free, self.area = _system(g, free, area)
-        # A read-only owner can still have writable views created earlier.
-        # Reuse the immutable buffer when constructing other modes from eq.g.
-        if not isinstance(g.base, bytes):
-            g = np.ndarray(g.shape, dtype=g.dtype, buffer=g.tobytes())
-        self._g = g
+        g, free, area = _system(g, free, area)
+        self._g, self.free, self.area = _snapshot(g), _snapshot(free), _snapshot(area)
         self.law, self.grid = law, grid
         self.shape = len(self.area), 3, 2 * len(self.free) - 1
         self.k = _stiffness(law)
