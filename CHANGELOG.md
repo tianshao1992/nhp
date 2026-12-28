@@ -34,6 +34,27 @@ python -m docs.build_pages
 
 </details>
 
+## 2026-12-29 · 叶冠伴随的按需参数列与失谐实测核验
+
+**影响** 分布接触的 `lin.partials` 首次读取时才传递各参数列。CPU 与 Warp 共享只读柔度时可复用存储，可写输入会在模型构造时复制。[峰值求导](docs/distributed_balance.md)复用一次反力伴随，单列处理频率。并入[十三叶轮盘](research/mistuning/wheel.md)与[径流涡轮](research/mistuning/radial.md)的试验数据核验。原始输入独立缓存。
+
+**复核** 本机运行分布平衡、叶冠峰值、连续变分与设备投影等 38 项，另运行 `python -m unittest tests.test_wheel tests.test_radial` 共 9 项，含缓存实测。三阶制造解在 128 和 384 点各交替测十对，384 点只线性化时两个后端均改善，取全部列时四分位区间重叠。不能据此推算整场求解时间。
+
+- [210db50](https://github.com/tianshao1992/nhp/commit/210db50f6ce5d5a5b30f9d2bd54e36874f4f6cd1) Merge main through bbd4a23 with wheel and radial turbine measurement checks
+- [2c94fe8](https://github.com/tianshao1992/nhp/commit/2c94fe806d97fe6a9e2f2904f55cdb4716aadf64) Defer distributed parameter transfers and reuse one reaction dual for contact sensitivities
+- [bbd4a23](https://github.com/tianshao1992/nhp/commit/bbd4a234f79bba9a9f1c9ed4541711bd3174c05d) Cross-validate measured radial turbine mobility on held-out impacts
+- [19e4999](https://github.com/tianshao1992/nhp/commit/19e4999844f0dfa29574a40d0613609bdf7934ab) Verify measured rotor scatter and replay thirteen manual impact tests
+
+## 2026-12-29 · 逐点预载、设备轨道与互易波传递
+
+**影响** 合并主线分布接触与 Warp 求解。[逐点预载](docs/warp_distributed.md)进入法向直流，回传增量力时扣除静态参考。带切线的求解保留同一次投影的轨道和开离状态。并入[失谐柔度](docs/mistuning_transfer.md)的互易关系和静态块复用。
+
+**复核** 本机 `python -m unittest discover -s tests -p "test_*distributed*.py"` 通过 21 项，含两点开离反例、移动相位和伴随。失谐叶盘专项 5 项通过，检验阻尼波的普通转置及驱动与观测端口顺序。Warp 路径限采样返回映射。
+
+- [db64d70](https://github.com/tianshao1992/nhp/commit/db64d70b2becd050902259f7a441a621d1a75980) Merge main through b8a4885 and rebuild the integrated methods guide
+- [d44e612](https://github.com/tianshao1992/nhp/commit/d44e612b81589f9ec7fe5eaa80516eb9d73b6b2b) Merge main through 81e81ac and retain point preload, orbit and adjoint in Warp solves
+- [b8a4885](https://github.com/tianshao1992/nhp/commit/b8a4885be4beb572ea322b21a6d73e6a277c3b10) Reuse reciprocal wave transfers and static blocks in mistuned shroud solves
+
 ## 2026-12-28 · 割线探点的频率权重与分块求解计数
 
 **影响** `FrequencySweep(secant=True)` 限制频率权重对探点校正半径的贡献，合并末段短步，不放宽精度或尝试次数。无效权重即使在探点结束也会被拒绝。`Batch-*` 发生短基回退时，`steps` 按已完成的回代统计，当前场实际采用的维数另见 `field_dimension`。见[割线探点与解支校验](docs/algorithms.md)和[计数反例](research/sparse_solvers/README.md)。
