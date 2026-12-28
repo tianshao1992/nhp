@@ -34,6 +34,15 @@ python -m docs.build_pages
 
 </details>
 
+## 2026-12-29 · 有限扫速、应变和叶尖信号的独立对照
+
+**影响** 合入主线的 [Diamond 变速穿越共振研究](docs/diamond.md)。在独立编码器与应变、叶尖通道上区分扫频滞后与峰位差。同步更新高阶接触、事件限位和变速试验的阅读入口与离线合集。
+
+**复核** 合并后已执行 `tests.test_diamond`、`tests.test_gap_krylov`、`tests.test_gap_first_harmonic`、`tests.test_contact_harmonics` 和 `tests.test_receptance`，共 45 项通过。新增 6 项使用合成数据。合并验证未重跑 252 次公开台架记录，真实试验复算需要 DuckDB 和原始数据库。
+
+- [d819d97](https://github.com/tianshao1992/nhp/commit/d819d971dfdd6405e782e1ab3ccd7d7efc1efdfc) Merge main through f2d9607 and verify finite ramp and event contact regressions
+- [f2d9607](https://github.com/tianshao1992/nhp/commit/f2d9607fb222f324b29372f5e86711ca70a8b7ef) Test finite ramp effects on 252 public blisk resonance passages and align independent tip signals
+
 ## 2026-12-29 · 限位端口的高阶力和切线乘积
 
 **影响** [Newton–GMRES](docs/contact_krylov.md) 现在支持解析事件积分的 `Gap` 与 `DoubleGap`。通过 `krylov_order=0` 启用无预条件校正，或选正的低阶预条件。闭合弧按侧累加谱，作用于全部保留阶次，允许端口子集和乱序力元。默认稠密路径及 Warp 入口保持原样。
