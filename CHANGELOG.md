@@ -34,6 +34,16 @@ python -m docs.build_pages
 
 </details>
 
+## 2026-12-29 · 整盘换位的峰值预测与双燕尾跨载荷复核
+
+**影响** 新增窄频带动态凝聚、逐叶峰值和频率导数。Rotor 67 在相同工作点对同一批偏差比较解析梯度、自动微分和重新寻峰。双燕尾试验从原始速度识别衰减，再按轴载分组留出，比较单滑块与并联微滑的频移和损耗。
+
+**复核** 运行 `python -m unittest tests.test_condensed_band tests.test_wave_mistuning tests.test_botto tests.test_botto_fe tests.test_botto_friction` 涉及的测试及 `research.mistuning.peak_gradient` 和 `research.mistuning.botto_friction` 实例。627 组换位或部分换位用完整投影矩阵逐峰复查。局部梯度不能预测所有控制叶片更换，双燕尾仅对已发表刚度区间内的记录比较，不作整盘耗能标定。
+
+- [cb4486a](https://github.com/tianshao1992/nhp/commit/cb4486a955af1a69f28e04f16d07eacf4d1106fd) Check analytical sliding harmonics against event projection and held-out dovetail loads
+- [2242f95](https://github.com/tianshao1992/nhp/commit/2242f95f17680688392276d56efd52c5232d3d99) Condense off-resonant waves and check blade peak gradients against autograd and permutations
+- [96712de](https://github.com/tianshao1992/nhp/commit/96712deef15d98b1bd5e9f1b9310e6b8644ffac1) Resolve 74 dovetail decay records and test closed-interface modal limits
+
 ## 2026-12-29 · 叶根绑定、叶冠台架和表面压力
 
 **影响** 固定同一份 Rotor 67 原包，在热态工作点加入体插值、分块应力切线和面质心载荷。保留原总拉格朗日基线及独立的单叶气动对照。双侧叶冠台架用于验证谐波需求与载荷漂移。

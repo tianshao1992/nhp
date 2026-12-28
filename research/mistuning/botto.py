@@ -40,6 +40,7 @@ class Trial:
     template: np.ndarray  # published filtered velocity on the raw time grid
     time: np.ndarray  # processed time [s], relative to template start
     reference: np.ndarray  # frequency [Hz], dimensionless loss factor
+    amplitude: np.ndarray  # published antinode displacement [micrometres]
 
 
 def _last_switch(current):
@@ -71,11 +72,14 @@ def _trial(mode, index, measured, processed):
     time = time - time[0]
     y = field(processed, "FreeDecay_FilteredVelocity/value")
     ref = np.column_stack([field(processed, key) for key in ("NaturalFrequency", "LossFactor")])
+    amplitude = field(processed, "FreeDecay_DisplacementAmplitude")
+    if amplitude.shape != time.shape or not np.isfinite(amplitude).all() or np.any(amplitude <= 0):
+        raise ValueError("Invalid displacement amplitude")
     if len(ref) != len(time) or np.any(np.diff(time) <= 0) or not np.isfinite(ref).all():
         raise ValueError("Invalid processed time or reference")
     # 一弯处理结果的时间步长随记录变化 / Do not assume equal sample rates.
     template = np.interp(np.arange(0, time[-1], 1 / FS), time, y)
-    return Trial(mode, index, load, raw, _last_switch(current), template, time, ref)
+    return Trial(mode, index, load, raw, _last_switch(current), template, time, ref, amplitude)
 
 
 def trials(path=ARCHIVE):
