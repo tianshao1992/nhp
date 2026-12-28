@@ -41,6 +41,13 @@ python -m docs.build_pages
 **复核** 合并后已执行 `tests.test_diamond`、`tests.test_gap_krylov`、`tests.test_gap_first_harmonic`、`tests.test_contact_harmonics` 和 `tests.test_receptance`，共 45 项通过。新增 6 项使用合成数据。合并验证未重跑 252 次公开台架记录，真实试验复算需要 DuckDB 和原始数据库。
 
 - [d819d97](https://github.com/tianshao1992/nhp/commit/d819d971dfdd6405e782e1ab3ccd7d7efc1efdfc) Merge main through f2d9607 and verify finite ramp and event contact regressions
+
+## 2026-12-29 · 升降速穿越共振与叶尖定时
+
+**影响** 增加五叶盘台架应变包络、恒频与变速单极点模型、跨每转基准的探头配对。按扫速分组比较频率，绝对位移仍缺标定。
+
+**复核** 运行 `python -m unittest tests.test_diamond`。按 `docs/diamond.md` 用公开数据库复算 252 段，比较三档窗宽。双探头独立核对第 5 片的叶位。
+
 - [f2d9607](https://github.com/tianshao1992/nhp/commit/f2d9607fb222f324b29372f5e86711ca70a8b7ef) Test finite ramp effects on 252 public blisk resonance passages and align independent tip signals
 
 ## 2026-12-29 · 限位端口的高阶力和切线乘积
