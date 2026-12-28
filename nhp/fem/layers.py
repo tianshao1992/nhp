@@ -1,6 +1,7 @@
 """等截面分层系统 / Cosine diagonalization of a uniform free-ended chain."""
 
 from contextlib import nullcontext
+from math import fsum, sqrt
 
 import numpy as np
 from scipy import sparse
@@ -35,6 +36,29 @@ def _active_modes(b):
     return range(n)
 
 
+def _restore_constant_mode(dc, b):
+    """Project signed sources onto the constant mode before a weak solve."""
+    if b.dtype.kind == "u":
+        return
+    low = b.min(axis=0)
+    if not (low < 0).any():
+        return
+    mixed = np.flatnonzero((low < 0) & (b.max(axis=0) > 0))
+    if not mixed.size:
+        return
+    # Work from the original columns. Never threshold a genuine net source,
+    # even below one ulp of the larger positive and negative loads.
+    # Convert in small panels to avoid allocating Python objects for the
+    # entire mesh. tolist preserves signed integer values as Python ints.
+    add = sum if b.dtype.kind == "i" else fsum
+    width = max(1, 8192 // len(b))
+    scale = sqrt(len(b))
+    for start in range(0, len(mixed), width):
+        cols = mixed[start : start + width]
+        totals = map(add, b[:, cols].T.tolist())
+        dc[cols] = np.fromiter(totals, dtype=float, count=len(cols)) / scale
+
+
 def solve_layers(a, coupling, loads, *, pardiso_threads=None, cuda=False, superlu_order=None):
     """Solve A xᵢ + D Σⱼ(xᵢ − xⱼ) = bᵢ over adjacent layers with insulated ends.
 
@@ -45,6 +69,7 @@ def solve_layers(a, coupling, loads, *, pardiso_threads=None, cuda=False, superl
     Both alternatives reuse symbolic analysis across cosine modes.
     Exactly symmetric or antisymmetric loads about the layer midpoint
     excite only even or odd modes respectively. No tolerance is applied.
+    For mixed-sign columns, sum the original loads for the constant mode.
     With SuperLU, the default column ordering is MMD_AT_PLUS_A. To compare
     fill and time on a new mesh, try superlu_order="COLAMD" on the same inputs.
     仅适用于截面和层间耦合不随轴向变化的模型，首尾各只有一个邻层。
@@ -113,6 +138,8 @@ def solve_layers(a, coupling, loads, *, pardiso_threads=None, cuda=False, superl
     # L = Qᵀ diag(λ) Q with Q the orthonormal DCT-II on cell centers.
     rhs = dct(b.astype(float, copy=False), axis=0, norm="ortho")
     modes = _active_modes(b)
+    if modes.start == 0:
+        _restore_constant_mode(rhs[0], b)
     if modes.step == 2:
         # Never divide roundoff in a forbidden DC component by a weak
         # section stiffness. Keep the unused modes zero through the IDCT.

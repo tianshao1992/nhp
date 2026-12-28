@@ -3,6 +3,7 @@
 import os
 import unittest
 from contextlib import contextmanager
+from fractions import Fraction
 from importlib.util import find_spec
 from unittest.mock import patch
 
@@ -83,6 +84,66 @@ class CoupledTests(unittest.TestCase):
             x = solve_layers(a, [1.0], b, pardiso_threads=threads)
             assert_allclose(full @ x, b, atol=1e-14, rtol=0)
             assert_allclose(x, expected, atol=1e-14, rtol=0)
+
+    @staticmethod
+    def check_net_load(**options):
+        # Sum the original equations along each column. Replace the last row
+        # by that exact mean constraint for an independent, well-scaled solve.
+        k = 2.0**-44
+        b = np.array(
+            [
+                [0.1, 0.2, 0.3, -0.1, -0.2, -0.3, 0.0],
+                [0.1, 0.2, 0.3, -0.1, -0.2, -0.3, 2.0**-57],
+                [0.1, 0.2, -0.3, 0, -0.3, 0.2, 0.1],
+                [1, 2, 3, 4, 5, 6, 7],
+            ]
+        ).T
+        a = sparse.diags([k, k, k, 1.0])
+        x = solve_layers(a, np.ones(4), b, **options)
+        for j, loss in enumerate(a.diagonal()):
+            full = coupled(sparse.eye(1) * loss, [1.0], len(b)).toarray()
+            assert_allclose(full @ x[:, j], b[:, j], atol=2e-14, rtol=0)
+            total = sum(map(Fraction, b[:, j]))
+            full[-1] = 1.0
+            rhs = b[:, j].copy()
+            rhs[-1] = float(total / Fraction(loss))
+            expected = np.linalg.solve(full, rhs)
+            assert_allclose(x[:, j], expected, atol=2e-14, rtol=0)
+        # Even reflection still retains a genuine, tiny constant load.
+        mirror = solve_layers(sparse.eye(1) * k, [1.0], b[:, 2:3], **options)
+        assert_allclose(mirror[:, 0], x[:, 2], atol=2e-14, rtol=0)
+
+    def test_signed_loads_preserve_the_net_heat_without_clipping(self):
+        self.check_net_load()
+        if os.getenv("MKL_RT"):
+            self.check_net_load(pardiso_threads=1)
+
+    def test_signed_projection_across_panels_keeps_original_column_order(self):
+        from math import fsum
+
+        from nhp.fem.layers import _restore_constant_mode
+
+        rng = np.random.default_rng(1024)
+        b = rng.normal(size=(7, 3203))
+        b[3] = 0
+        b[4:] = -b[:3]
+        b[:, ::5] = 1.0
+        b[:, 2::5] = -1.0
+        b[3, 3::5] += 1e-14
+        dc = np.full(b.shape[1], -99.0)
+        _restore_constant_mode(dc, b)
+        expected = [
+            fsum(col) / np.sqrt(len(b)) if min(col) < 0 < max(col) else -99.0 for col in b.T
+        ]
+        assert_array_equal(dc, expected)
+
+    def test_signed_int64_net_load_precedes_conversion_to_float(self):
+        # Conversion to float loses one unit in the middle layer. The exact
+        # mean remains large enough to observe because the section is weak.
+        b = np.array([2**60, -(2**60) + 1, 0], dtype=np.int64)
+        k = 2.0**-62
+        x = solve_layers(sparse.eye(1) * k, [1.0], b[:, None])
+        assert_allclose(x.mean(), 1.0 / (3 * k), rtol=2e-15)
 
     def test_only_exact_reflections_remove_layer_factors(self):
         for n in (2, 5, 6, 7):
@@ -237,6 +298,7 @@ class CoupledTests(unittest.TestCase):
 
         if not cp.is_available():
             self.skipTest("a CUDA device is required")
+        self.check_net_load(cuda=True)
         for d, b, factors, solves in (
             (self.d, self.b, 5, 5),
             (self.d, np.vstack([self.b[:2], [0, 0], -self.b[1::-1]]), 2, 2),
