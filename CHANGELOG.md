@@ -34,6 +34,15 @@ python -m docs.build_pages
 
 </details>
 
+## 2026-12-29 · TD-13 曲边四面体与汽轮机激振交点
+
+**影响** 同步[曲边 T10 积分](research/mistuning/t10.md)、[叶轮独立网格](research/mistuning/impeller.md)和[Campbell 图表复算](research/mistuning/campbell.md)。保留扇区与整环各自的网格、单位和测点定义。
+
+**复核** 本机执行 `python -m unittest tests.test_campbell tests.test_impeller tests.test_t10`，17 项通过。使用缓存的表格和网格，核对压力合力、节点匹配、积分和交点，未执行外部求解器或重做整环非线性响应。
+
+- [f455bbe](https://github.com/tianshao1992/nhp/commit/f455bbea3bdc84099fd4ffd9f542aaa94770c629) Merge main through f76f418 and verify the TD-13 and Campbell checks
+- [f76f418](https://github.com/tianshao1992/nhp/commit/f76f418fb5255a1953ab8dc6f198c0a3abb73659) Audit TD-13 curved elements and recover steam blade Campbell intersections
+
 ## 2026-12-29 · 二十节点单元的材料参数与装配复核
 
 **影响** 同步[二十叶整体叶盘](research/mistuning/blisk20.md)的预应力计算与材料接口。单独检出 `9142bdb` 时，H20 装配尚不接受材料关键字，需一并采用 `b1ce31f` 中的装配实现。
