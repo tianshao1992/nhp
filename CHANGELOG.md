@@ -34,6 +34,14 @@ python -m docs.build_pages
 
 </details>
 
+## 2026-12-29 · 接触导数的柔度快照
+
+**影响** [分布接触平衡](docs/distributed_balance.md)的 `JenkinsBalance.g` 改为只读属性。已有可写视图能改写标为只读的原数组，使主机切线、设备副本和延迟参数列不一致。构造模型时固定缓冲区，跨模式可传入 `eq.g` 复用。改变柔度需重新构造模型。
+
+**复核** 修复前新增两项回归均失败。修复后在 CPU 和 Warp 的 CPU 设备上运行 `python -m unittest tests.test_distributed_balance tests.test_warp_distributed tests.test_shroud_peaks`，29 项通过。核对单点闭合解的残差、正反向切线、两次读列和三点混合状态，并运行文档中的伴随示例。
+
+- [64b73f8](https://github.com/tianshao1992/nhp/commit/64b73f8c2b9816a24c9cb3b20ded65004cb7be1c) Freeze distributed receptance across cached columns and Warp tangent products
+
 ## 2026-12-29 · 气动激励方向与行波
 
 **影响** 合入[外部压力映射](research/mistuning/pressure.md)和[叶片气动系数](research/mistuning/aero.md)，区分外部激励、行波阶次和运动相关的气动力。
