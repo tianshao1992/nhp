@@ -34,6 +34,14 @@ python -m docs.build_pages
 
 </details>
 
+## 2026-12-29 · 限位端口的高阶力和切线乘积
+
+**影响** [Newton–GMRES](docs/contact_krylov.md) 现在支持解析事件积分的 `Gap` 与 `DoubleGap`。通过 `krylov_order=0` 启用无预条件校正，或选正的低阶预条件。闭合弧按侧累加谱，作用于全部保留阶次，允许端口子集和乱序力元。默认稠密路径及 Warp 入口保持原样。
+
+**复核** 已执行 `tests.test_gap_krylov`、`tests.test_receptance`、`tests.test_contact_harmonics` 等 23 个模块的 175 项测试和 129 阶示例。低阶截断可能令预条件器奇异而全阶系统仍可求解，程序保留失败原因。未把迭代收敛当作升阶收敛或稳定性判断。
+
+- [8949db5](https://github.com/tianshao1992/nhp/commit/8949db541ff68a3d737069a5215bb58733283015) Apply event stop tangents by convolution in full-band Newton-GMRES
+
 ## 2026-12-29 · 单谐波擦边的小弧积分
 
 **影响** [单侧与双侧限位](docs/algorithms.md) 的事件法在只保留直流和基波时直接对较短的活动弧或开弧积分。临界处从原始输入判断接触，解析与自动微分均保留切线变化。默认采样法及更高阶求根路径不变。
