@@ -90,13 +90,20 @@ def inputs(path=td45.DEFAULT):
 def sector(path=td45.DEFAULT, *, neighbors=4, order=3):
     """静止结构 / No centrifugal or aero feedback in the baseline."""
     x, cells, faces, groups, panels, samples, tip, delta = inputs(path)
-    t0, t1 = constraints(x, faces[0], faces[2], *groups)
     load, distances = pressure(x, panels, samples, neighbors=neighbors, order=order)
     print(
         f"Nearest pressure point [mm] p50/p95/max: {1e3 * np.percentile(distances, [50, 95, 100])}"
     )
     print(f"Resultant [N]: {load.reshape(-1, 3).sum(0)}")
+    model = assemble(x, cells, faces, groups, load, tip)
+    size = model.t0.shape[1]
+    print(f"Free DOFs: {size} per sector, {len(delta) * size} in the ring")
+    return model, delta
+
+
+def assemble(x, cells, faces, groups, load, tip):
+    """Assemble the two materials and periodic traces with a supplied pressure load."""
+    t0, t1 = constraints(x, faces[0], faces[2], *groups)
     blade = assemble_h20(x, cells[:1140], young=220e9, density=7840)
     disk = assemble_h20(x, cells[1140:], young=220e9, density=7840)
-    print(f"Free DOFs: {t0.shape[1]} per sector, {len(delta) * t0.shape[1]} in the ring")
-    return Sector(blade.K + disk.K, blade.M + disk.M, blade.K, t0, t1, load, tip), delta
+    return Sector(blade.K + disk.K, blade.M + disk.M, blade.K, t0, t1, load, tip)

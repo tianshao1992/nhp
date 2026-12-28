@@ -2,6 +2,7 @@
 
 from dataclasses import dataclass
 from numbers import Integral
+from warnings import warn
 
 import numpy as np
 
@@ -83,12 +84,12 @@ class WaveBasis:
         return stiffness, drive.ravel(), output
 
 
-def sweep(stiffness, drive, output, hz, loss, *, direct=False):
+def sweep(stiffness, drive, output, hz, loss, *, feedback=None, direct=False):
     """频响 [Hz index, output] / Unit modal mass, constant structural loss and load.
 
-    Solve ((1 + i loss) K − ω² I) q = drive. The direct path is an independent
-    dense solve at each frequency. Use only for positive definite Hermitian systems.
-    The direct diagnostic does not compute or check the eigenvalues.
+    Solve ((1 + i loss) K + A − ω² I) q = drive, K Hermitian positive definite.
+    A is an optional *constant* complex feedback. For a nearly defective pencil
+    use the direct path, which does not compute or check eigenvalues.
     """
     k = np.asarray(stiffness)
     f, b = np.asarray(drive), np.asarray(output)
@@ -102,8 +103,25 @@ def sweep(stiffness, drive, output, hz, loss, *, direct=False):
     k = _hermitian(k)
     w2 = (2 * np.pi * hz) ** 2
     z = 1 + 1j * loss
+    dynamic = z * k
+    if feedback is not None:
+        a = np.asarray(feedback)
+        if a.shape != k.shape or not np.isfinite(a).all():
+            raise ValueError("Expected a finite constant feedback matrix matching K")
+        dynamic += a
+        if not direct:
+            # 非正规系统的左投影 / V⁻¹ f, not Vᴴ f.
+            poles, v = np.linalg.eig(dynamic)
+            if np.linalg.cond(v) > 1e6:
+                warn(
+                    "Ill-conditioned eigenvectors, using direct solves",
+                    RuntimeWarning,
+                    stacklevel=2,
+                )
+                direct = True
+            else:
+                residues = (b @ v) * np.linalg.solve(v, f)
     if direct:
-        dynamic = z * k
         diagonal = dynamic.diagonal().copy()
         y = np.empty((len(hz), len(b)), complex)
         for i, shift in enumerate(w2):
@@ -111,8 +129,13 @@ def sweep(stiffness, drive, output, hz, loss, *, direct=False):
             y[i] = b @ np.linalg.solve(dynamic, f)
         return y
 
-    lam, v = np.linalg.eigh(k)
-    if lam[0] <= 0:
-        raise ValueError("Expected a positive definite stiffness")
-    residues = (b @ v) * (v.conj().T @ f)
-    return (1 / (z * lam - w2[:, None])) @ residues.T
+    if feedback is None:
+        lam, v = np.linalg.eigh(k)
+        if lam[0] <= 0:
+            raise ValueError("Expected a positive definite stiffness")
+        poles = z * lam
+        residues = (b @ v) * (v.conj().T @ f)
+    denominator = poles - w2[:, None]
+    if np.any(denominator == 0):
+        raise np.linalg.LinAlgError("Frequency on an undamped pole")
+    return (1 / denominator) @ residues.T

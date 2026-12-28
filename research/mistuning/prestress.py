@@ -76,41 +76,55 @@ def stress(gradient, young, poisson):
     return lam * volume[..., None, None] * np.eye(3) + 2 * mu * strain
 
 
+def gradients(x, cells):
+    """Reference gradients for H20/H8 or four-point T10, matching the elastic rules."""
+    width = cells.shape[1]
+    if width == 10:
+        from research.sector_mesh.t10 import _solid_rule
+
+        _, derivatives = _solid_rule()
+        weights = np.full(4, 1 / 24)
+        nodes = cells
+    elif width in (8, 20):
+        from skfem import ElementHex1, ElementHexS2
+        from skfem.quadrature import get_quadrature
+
+        element = ElementHex1() if width == 8 else ElementHexS2()
+        order = [6, 2, 5, 7, 1, 3, 4, 0, 18, 13, 14, 9, 10, 17, 12, 19, 15, 8, 11, 16]
+        nodes = cells[:, order[:width]]
+        points, weights = get_quadrature(element, 3)
+        derivatives = np.stack([element.lbasis(points, i)[1].T for i in range(width)], axis=1)
+    else:
+        raise ValueError("Expected H8, H20 or T10 cells")
+    vertices = x[nodes].transpose(0, 2, 1)
+    for grad, weight in zip(derivatives, weights, strict=True):
+        jac = vertices @ grad
+        det = np.linalg.det(jac)
+        if not np.all(det > 0):
+            raise ValueError("Nonpositive reference Jacobian")
+        yield nodes, grad @ np.linalg.inv(jac), det * weight
+
+
 def geometric(x, cells, u, *, young, poisson, return_force=False):
-    """初应力刚度 / ∫ (∇N_a)ᵀ σ ∇N_b dV times I₃ on zero-based H8 or H20.
+    """初应力刚度 / ∫ (∇N_a)ᵀ σ ∇N_b dV times I₃ on zero-based H8, H20 or T10.
 
     Use 2×2×2 points, matching the elastic stiffness in nhp and the H20 study.
     With return_force=True also recover ∫ σ ∇N_a dV [N] for comparison with K u.
     """
-    from skfem import ElementHex1, ElementHexS2
-    from skfem.quadrature import get_quadrature
-
     x, cells, u = map(np.asarray, (x, cells, u))
     if x.ndim != 2 or x.shape[1] != 3 or x.shape != u.shape or np.iscomplexobj(u):
         raise ValueError("expected equally shaped real xyz and static displacements")
-    if cells.ndim != 2 or not len(cells) or cells.shape[1] not in (8, 20):
-        raise ValueError("expected nonempty C3D8 or SOLID186 connectivity")
+    if cells.ndim != 2 or not len(cells) or cells.shape[1] not in (8, 10, 20):
+        raise ValueError("expected nonempty C3D8, SOLID186 or SOLID187 connectivity")
     if cells.dtype.kind not in "iu" or cells.min() < 0 or cells.max() >= len(x):
         raise ValueError("expected zero-based cell indices")
     if not np.isfinite(x).all() or not np.isfinite(u).all():
         raise ValueError("nonfinite coordinates or displacements")
-    # Match nhp.fem.assemble_h8 and research.sector_mesh.h20.assemble_h20.
-    order = [6, 2, 5, 7, 1, 3, 4, 0, 18, 13, 14, 9, 10, 17, 12, 19, 15, 8, 11, 16]
     width = cells.shape[1]
-    element = ElementHex1() if width == 8 else ElementHexS2()
-    nodes = cells[:, order[:width]]
-    points, weights = get_quadrature(element, 3)
-    gradients = np.stack([element.lbasis(points, i)[1] for i in range(width)], axis=0)
-    vertices = x[nodes].transpose(0, 2, 1)
-    displacement = u[nodes].transpose(0, 2, 1)
     local = np.zeros((len(cells), width, width))
     force = np.zeros_like(x, dtype=float) if return_force else None
-    for grad, weight in zip(gradients.transpose(2, 0, 1), weights):
-        jac = vertices @ grad
-        dv = np.linalg.det(jac) * weight
-        if not np.all(dv > 0):
-            raise ValueError("nonpositive Jacobian at a Gauss point")
-        g = grad @ np.linalg.inv(jac)
+    for nodes, g, dv in gradients(x, cells):
+        displacement = u[nodes].transpose(0, 2, 1)
         sigma = stress(displacement @ g, young, poisson)
         traction = (g @ sigma) * dv[:, None, None]
         local += traction @ g.transpose(0, 2, 1)
