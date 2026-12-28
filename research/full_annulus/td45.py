@@ -16,6 +16,17 @@ SECTORS = 22
 PITCH = 2 * np.pi / SECTORS
 
 
+def read_member(archive, name):
+    """Read a unique TD-45 member by ZipInfo, including literal Windows separators."""
+    target = "td-45/" + name
+    matches = [i for i in archive.infolist() if i.filename.replace("\\", "/") == target]
+    if not matches:
+        raise KeyError(target)
+    if len(matches) != 1:
+        raise ValueError(f"Ambiguous archive member {target}")
+    return archive.read(matches[0])
+
+
 def read_mesh(deck, count):
     """只读固定版本的节点与连接表 / Parse numeric blocks without running MAPDL commands."""
     table = deck.split("nblock,3\n")[1].split("\n-1")[0].split("\n", 1)[1]
@@ -165,8 +176,8 @@ def check(path=DEFAULT):
         if hashlib.file_digest(source, "sha256").hexdigest() != ARCHIVE_SHA:
             raise ValueError("Expected the ANSYS 2025 R1 TD-45 archive")
         with ZipFile(source) as archive:
-            sector = archive.read("td-45/sector_FE_model.dat").decode("latin1")
-            full = archive.read("td-45/full_360_FE_model.dat").decode("latin1")
+            sector = read_member(archive, "sector_FE_model.dat").decode("latin1")
+            full = read_member(archive, "full_360_FE_model.dat").decode("latin1")
     check_interface(*compare_ring(sector, full))
 
 

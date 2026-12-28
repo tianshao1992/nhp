@@ -10,7 +10,7 @@ import numpy as np
 from matplotlib.collections import PolyCollection
 from matplotlib.colors import to_rgb
 
-from .td45 import ARCHIVE_SHA, DEFAULT, SECTORS, compare_ring, project, read_mesh
+from .td45 import ARCHIVE_SHA, DEFAULT, SECTORS, compare_ring, project, read_member, read_mesh
 
 INK, BLUE, TEAL, ORANGE = "#153044", "#53718b", "#006d79", "#c24b20"
 
@@ -99,8 +99,8 @@ def plot(path=DEFAULT):
         if hashlib.file_digest(source, "sha256").hexdigest() != ARCHIVE_SHA:
             raise ValueError("Expected the ANSYS 2025 R1 TD-45 archive")
         with ZipFile(source) as archive:
-            sector = archive.read("td-45/sector_FE_model.dat").decode("latin1")
-            full = archive.read("td-45/full_360_FE_model.dat").decode("latin1")
+            sector = read_member(archive, "sector_FE_model.dat").decode("latin1")
+            full = read_member(archive, "full_360_FE_model.dat").decode("latin1")
     geometry = compare_ring(sector, full)
     fig = plt.figure(figsize=(14, 7.8), facecolor="white")
 

@@ -23,7 +23,7 @@ METHODS = {"nearest": (1, None), "IDW4": (4, None), "skin": (4, 1e-8), "shared":
 def check_sectors(path, xyz, panels):
     """Verify NBF1 through NBF22 against positive rotations of all sector surface nodes."""
     with ZipFile(path) as archive:
-        full = archive.read("td-45/full_360_FE_model.dat").decode("latin1").replace("\r", "")
+        full = td45.read_member(archive, "full_360_FE_model.dat").decode("latin1").replace("\r", "")
     ids, ring, *_ = td45.read_mesh(full, td45.SECTORS)
     original = xyz[np.unique(panels)]
     worst = 0.0

@@ -65,7 +65,7 @@ def inputs(path=td45.DEFAULT):
         with ZipFile(source) as archive:
 
             def read(name):
-                return archive.read("td-45/" + name).decode("latin1").replace("\r", "")
+                return td45.read_member(archive, name).decode("latin1").replace("\r", "")
 
             deck = read("sector_FE_model.dat")
             case = read("cyc_pre_mis_resp_analysis.dat")

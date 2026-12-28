@@ -1,13 +1,42 @@
 """TD-45 曲面映射回归 / Synthetic Q8 faces only, no vendor files required."""
 
 import unittest
+from io import BytesIO
+from zipfile import ZipFile, ZipInfo
 
 import numpy as np
 
+from research.full_annulus import td45
 from research.full_annulus.td45 import project, surface
 
 UV = np.array([[-1, -1], [1, -1], [1, 1], [-1, 1], [0, -1], [1, 0], [0, 1], [-1, 0]])
 PLANE = np.column_stack((UV, np.zeros(8)))
+
+
+class ArchiveTests(unittest.TestCase):
+    @staticmethod
+    def member(separator):
+        # Windows ZipInfo normalizes the display name. Write the same raw
+        # separator to the directory and the local header on both platforms.
+        info = ZipInfo("td-45" + separator + "ND_0.csv")
+        info.filename = info.orig_filename
+        return info
+
+    def test_read_exact_member_with_either_separator(self):
+        for sep in ("/", "\\"):
+            with self.subTest(sep=sep), ZipFile(BytesIO(), "w") as archive:
+                archive.writestr("other/ND_0.csv", b"wrong")
+                archive.writestr(self.member(sep), b"pressure")
+                self.assertEqual(td45.read_member(archive, "ND_0.csv"), b"pressure")
+                with self.assertRaises(KeyError):
+                    td45.read_member(archive, "nd_0.csv")
+
+    def test_separator_collision_is_ambiguous(self):
+        with ZipFile(BytesIO(), "w") as archive:
+            archive.writestr(self.member("/"), b"first")
+            archive.writestr(self.member("\\"), b"second")
+            with self.assertRaisesRegex(ValueError, "Ambiguous"):
+                td45.read_member(archive, "ND_0.csv")
 
 
 class FaceProjectionTests(unittest.TestCase):
