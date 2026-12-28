@@ -75,6 +75,35 @@ class BatchBandTests(unittest.TestCase):
         self.assertLess(errors[0], 1e-4)
         self.assertLess(errors[-1], errors[0])
 
+    def test_peak_filter_keeps_large_interpolation_gains(self):
+        # The sampled edge is highest. A cutoff of 96% would miss
+        # the higher interior peak even with the concavity guard.
+        p = 0.95606
+        amp = np.array([1, 0, 0, p * np.sqrt(0.5), p, p * np.sqrt(1 - 1e-6), 0])
+        x = np.arange(-2, 3)
+        coeff = np.polynomial.Polynomial.fit(x, amp[-5:] ** 2, 4)
+        roots = [r.real for r in coeff.deriv().roots() if np.isreal(r) and abs(r) < 1]
+        self.assertEqual(len(roots), 1)
+        t = roots[0]
+        self.assertLess(coeff.deriv(2)(t), 0)
+        self.assertGreater(coeff(t), 1)
+        for scale in (1.0, 1e180, 1e-180):
+            data = np.stack([amp, amp[::-1]], axis=1)[None] * scale
+            f, y = grid_peaks(np.arange(7), data)
+            np.testing.assert_allclose(f, [[4 + t, 2 - t]], atol=1e-10, rtol=0)
+            np.testing.assert_allclose(y / scale, np.sqrt(coeff(t)), rtol=3e-15)
+
+    def test_close_power_values_retain_double_precision_and_channel_order(self):
+        x = np.arange(11)
+        powers = [
+            np.maximum(64 - (x - 2.375) ** 2, 64 + delta - (x - 8.375) ** 2)
+            for delta in (-2e-9, 0, 2e-9)
+        ]
+        data = np.sqrt(np.stack(powers, axis=1))[None]
+        f, amp = grid_peaks(x, data)
+        np.testing.assert_allclose(f, [[2.375, 2.375, 8.375]], atol=1e-12, rtol=0)
+        np.testing.assert_allclose(amp**2, [[64, 64, 64 + 2e-9]], atol=1e-12, rtol=0)
+
     def test_quartic_power_and_nonconcave_fallback(self):
         t = np.arange(-2, 3, dtype=float)
         q = t - 0.37
