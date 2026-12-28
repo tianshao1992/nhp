@@ -34,6 +34,14 @@ python -m docs.build_pages
 
 </details>
 
+## 2026-12-29 · 弱散热长行的稀疏残差验收
+
+**影响** [主机逐列复核](docs/fem.md)同时考虑 CSR 行长、绝对项和、对角尺度与通过边界的距离。PCG、块 PCG 与 Schur PCG 共用两个预估系数，必要时逐项补偿。原有迭代乘法、默认容差和返回接口不变。
+
+**复核** `python -m unittest tests.test_residual tests.test_pcg tests.test_block_pcg tests.test_schur` 覆盖冷启动、均温热启动、线性相关列、零列、一步预算和短行临界舍入。以有理数逐项重算 129 节点热网，修复后通过的原始相对残差均小于 2.12 × 10⁻⁹。扩大组首轮 136 项通过，9 项 CUDA 另测通过。79,841 阶钢轨的单列和四列对照均未触发补偿，筛选与复核有额外成本。
+
+- [7d84561](https://github.com/tianshao1992/nhp/commit/7d84561252c998fcbd124d16179734f9c23be1c5) Recheck PCG and Schur residuals when CSR row accumulation can change acceptance
+
 ## 2026-12-29 · 双切向小力闭合、摩擦圆与直流偏置
 
 **影响** [离散返回和解析切线](docs/jenkins_tangent.md)按点或闭合弧缩放微小切向力，分开检查法向擦边、滑移和闭合。切向直流先留作粘着投影的目标，周期滑动和重接使用去直流的振荡量。[双圆盘初值](docs/jenkins_closure.md)的旧偏置对照按新坐标复算。法向幅值由 `hypot` 计算。接口保持不变，连续积分未应用分点缩放。
@@ -50,11 +58,20 @@ python -m docs.build_pages
 **复核** 启用公开 H8 网格与双燕尾原始输入。`python -m unittest tests.test_botto_path tests.test_botto_ritz tests.test_botto_static tests.test_botto_friction` 通过 20 项。`python -m unittest tests.test_material_tangent tests.test_contact_window_rotor tests.test_contact_return_rotor tests.test_contact_survey_rotor tests.test_mistuned_contact tests.test_contact_path` 通过 47 项。材料切线中的合成算例验证离散实现，未独立重算全部热态与周期支研究数据。
 
 - [c8edafc](https://github.com/tianshao1992/nhp/commit/c8edafc452d804f8990e8ef89c4f53e53bffdb0d) Merge main through 81829de and verify hot rotor material sensitivity and shroud event windows
+- [3ad55dd](https://github.com/tianshao1992/nhp/commit/3ad55dd6856be49434a22d0f71499ed02374148c) Merge main through 2b482e5 and check dovetail reopening paths and Ritz correction
+
+## 2026-12-29 · 失谐叶冠的逐根判稳与热态材料方向
+
+**影响** 接触分段追踪在擦边处拆段。打靶允许固定永久粘着记忆并保留相应的中性乘子，独立时域回放在统一激振相位上比较解支。Rotor 67 加入材料扰动后静力重平衡、单片导数卷积和固定阶数的降阶基修正。双燕尾新增单侧就位路径、模态校正以及全载荷复核。TD‑45 读取兼容包内两种路径分隔符。
+
+**复核** 主线记录的复核范围如下。 `tests.test_contact_window_rotor`、`tests.test_material_tangent`、`tests.test_botto_ritz` 与 TD‑45 读入相关测试通过。八叶盘 3228 Hz 的 27 个初值分别在三档模态数复核，较高两档另做每周期 32768 步的逐根配对。双燕尾 278 个接触集合与直接模态解比较。Rotor 67 五个频点以整环平衡检验同阶换基，两种刚度定义各筛选 209 对换位。全阶动力验证限于指定频点，公开网格和附加散差不代表在役试验。
+
 - [81829de](https://github.com/tianshao1992/nhp/commit/81829dedc511efe3581fb0a6f9eea17a4bfbb981) Rebalance hot Rotor 67 blade materials and enrich wave bases at fixed rank
 - [84785e2](https://github.com/tianshao1992/nhp/commit/84785e2eb6326a54bcbd2f1bbd8cef665d8a64f9) Resolve short shroud openings and verify 27 phase-aligned orbits with stick memory
-- [3ad55dd](https://github.com/tianshao1992/nhp/commit/3ad55dd6856be49434a22d0f71499ed02374148c) Merge main through 2b482e5 and check dovetail reopening paths and Ritz correction
 - [2b482e5](https://github.com/tianshao1992/nhp/commit/2b482e5082aa33796ff44c0d8c457d19a5e69736) Track seating changes and correct dovetail modes against all 278 active sets
 - [55c62b8](https://github.com/tianshao1992/nhp/commit/55c62b8df4c35e1db84aac3de50de679f13cfa3e) Read TD-45 ZIP members consistently on Linux and Windows and reject ambiguous matches
+- [4cdc166](https://github.com/tianshao1992/nhp/commit/4cdc16604cdff26234c6a51d56ac6bc117c27ad3) Redistribute unilateral seating forces with a reusable dovetail contact compliance
+- [9140e46](https://github.com/tianshao1992/nhp/commit/9140e468f1f5ec15d3241b082dd9c338219d3d72) Resolve paired grazing folds and multiple periodic branches on the mistuned shroud ring
 
 ## 2026-12-29 · 弱散热下的分层净热量与均温
 
@@ -72,9 +89,7 @@ python -m docs.build_pages
 
 - [93414dc](https://github.com/tianshao1992/nhp/commit/93414dcc9c6a3e027a1b1077a8f4f99fffdc6574) Merge main through 4cdc166 and verify unilateral dovetail seating and contact compliance
 - [5822f7a](https://github.com/tianshao1992/nhp/commit/5822f7ade9faff6113a348a3c2215ad851a4fac9) Merge main through 9140e46 and replay mistuned contact folds and periodic branch controls
-- [4cdc166](https://github.com/tianshao1992/nhp/commit/4cdc16604cdff26234c6a51d56ac6bc117c27ad3) Redistribute unilateral seating forces with a reusable dovetail contact compliance
 - [4e1dc8d](https://github.com/tianshao1992/nhp/commit/4e1dc8d7689354a3a9146bf99580b3a878a0479b) Merge main through 3a899db and verify the held-out dovetail friction controls
-- [9140e46](https://github.com/tianshao1992/nhp/commit/9140e468f1f5ec15d3241b082dd9c338219d3d72) Resolve paired grazing folds and multiple periodic branches on the mistuned shroud ring
 
 ## 2026-12-29 · 基波锁相、TD-45 跨平台复算与主线对照
 
