@@ -34,6 +34,14 @@ python -m docs.build_pages
 
 </details>
 
+## 2026-12-29 · 升降速穿越共振与叶尖定时
+
+**影响** 增加五叶盘台架应变包络、恒频与变速单极点模型、跨每转基准的探头配对。按扫速分组比较频率，绝对位移仍缺标定。
+
+**复核** 运行 `python -m unittest tests.test_diamond`。按 `docs/diamond.md` 用公开数据库复算 252 段，比较三档窗宽。双探头独立核对第 5 片的叶位。
+
+- [f2d9607](https://github.com/tianshao1992/nhp/commit/f2d9607fb222f324b29372f5e86711ca70a8b7ef) Test finite ramp effects on 252 public blisk resonance passages and align independent tip signals
+
 ## 2026-12-29 · 航空燃机叶轮与失谐叶冠时域复核
 
 **影响** TD-13 扇区新增曲边网格检查、两种绑定和移位频响对照。八叶盘按接头记录漏检，显式启用步数加密时在首次错序后要求连续两档同序。
