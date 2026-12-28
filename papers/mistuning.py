@@ -104,9 +104,14 @@ class State:
 class Ring:
     """q + G F(q,p) = q₀. Use one axial Jenkins slider and one normal per joint."""
 
-    def __init__(self, kernel, *, single=False):
+    def __init__(self, kernel, *, single=False, drive=None):
+        """Accept wave blocks or physical [h, joint, row, joint, column] blocks."""
         nh = len(kernel)
-        if single:
+        if kernel.ndim == 5:
+            if single or kernel.shape[1:] != (8, 3, 8, 3):
+                raise ValueError("physical flexibility requires the full eight-joint ring")
+            a = kernel
+        elif single:
             # EO4 tuned control. Mean and even time harmonics use spatial order 0.
             a = kernel[np.arange(nh), 4 * (np.arange(nh) % 2)][:, None, :, None, :]
         else:
@@ -123,7 +128,10 @@ class Ring:
                 g[:, h, 1, :, :, h, 0, :] = -m.imag
                 g[:, h, 1, :, :, h, 1, :] = m.real
         self.g = g.reshape(4 * n * nh, -1)
-        forced = a[1, :, :, :, 2] @ ((-1.0) ** np.arange(n))
+        drive = (-1.0) ** np.arange(n) if drive is None else np.asarray(drive)
+        if drive.shape != (n,) or drive.dtype.kind not in "iufc" or not np.isfinite(drive).all():
+            raise ValueError("expected one complex excitation amplitude per sector")
+        forced = a[1, :, :, :, 2] @ drive
         q0 = np.zeros(self.shape)
         q0[:, 1, 0, :], q0[:, 1, 1, :] = forced[:, :2].real, -forced[:, :2].imag
         self.q0 = q0.ravel()
