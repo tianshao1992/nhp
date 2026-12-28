@@ -19,6 +19,8 @@
 
 ## 从一个问题开始
 
+**失谐叶盘**　[13 叶涡轮实测与原始锤击重放](mistuning/wheel.md)逐片比较两种测量方法。[径流涡轮的 100 次冲击](mistuning/radial.md)用一半试验预测另一半的复速度谱。[八叶盘预压离散](../docs/mistuning_transfer.md)核对反向行波复用与非线性接头的灵敏度。
+
 **工业基准**　[下载与测试方案](benchmarks/industrial/README.md)提供 15 个公开结构与传热系统的下载、离线校验、静态分组、复频响与时程核对方法。
 
 **稀疏求解器怎样选**　[PCG 与稀疏直接法](sparse_solvers/README.md)从可控谱算例到叶冠与整盘，检查预条件、真实残差、弱模态响应、罚刚度、线程与批量回代。包含可选 PARDISO、cuDSS 和 CUDA Graph 路径。
