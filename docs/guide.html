@@ -12000,7 +12000,90 @@ F_t(E,N,\mu)=\mu F_t(E/\mu,N,1),\qquad
 </tbody>
 </table>
 <p>表中 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>μ</mi><mo>&gt;</mo><mn>0</mn></mrow><annotation encoding="application/x-tex">\mu&gt;0</annotation></semantics></math>，不含残差、频率列和 Krylov 乘法。平衡残差、正反向切线和延迟读取的参数列必须使用同一份柔度。模型构造时将外部数组复制到不可写的字节缓冲区。已有同类缓冲区时直接复用，例如以 <code>eq.g</code> 构造其他求解模式。更换频率或柔度要重建模型，不能给 <code>eq.g</code> 重新赋值。 以 384 点、三阶、复双精度为例，每份柔度约 81 MiB，首次取列前另存四组局部力偏导约 0.25 MiB。若始终要全部显式列，这项改动没有减少矩阵乘法。</p>
-<p>用<a href="../research/cuda_fem/warp_distributed_scale.py">制造解</a>的 <code>problem(384)</code> 固定三阶、128 个相位区间和同一条轨道。对照 <code>db64d70</code>，在 Core Ultra 9 290HX Plus 和 RTX 5090 Laptop 上各预热一次，同一进程交替顺序测十对，BLAS 单线程，CUDA 在计时两端同步。仅计 <code>linearize(q)</code>，CPU 中位数从 166.64 降至 136.81 ms，Warp CUDA 从 138.61 降至 116.97 ms。若再读取全部四列，CPU 为 167.57 与 166.33 ms，CUDA 为 144.46 与 142.67 ms，四分位区间均有重叠。 384 点的最大位移残差为 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>2.23</mn><mo>×</mo><msup><mn>10</mn><mrow><mi>−</mi><mn>16</mn></mrow></msup></mrow><annotation encoding="application/x-tex">2.23\times10^{-16}</annotation></semantics></math> µm 以内，四个导数与逐列收缩之差均小于 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msup><mn>10</mn><mrow><mi>−</mi><mn>15</mn></mrow></msup><annotation encoding="application/x-tex">10^{-15}</annotation></semantics></math>。同期还有其他测试负载，计时不含模型构造、完整 Newton 或有限元分解。128 点的 CUDA 线性化仅有 6 对改善，不能外推固定加速比。</p>
+<h2>什么时候能省下这四次乘法？</h2>
+<p>用<a href="../research/cuda_fem/warp_distributed_scale.py">制造解</a>固定三阶、128 个相位区间和同一条已知轨道，对照 <code>db64d70</code> 与 <code>2c94fe8</code>。384 个接触点对应 8064 个实未知量，128 点开离，256 点滑移。各组按原实现、按需计算的顺序列出中位耗时，单位为毫秒。仅线性化的两列还给出第 25 至 75 百分位。</p>
+<table>
+<colgroup>
+<col style="width: 15%" />
+<col style="width: 21%" />
+<col style="width: 21%" />
+<col style="width: 21%" />
+<col style="width: 21%" />
+</colgroup>
+<thead>
+<tr>
+<th>主机与路径</th>
+<th style="text-align: right;">仅线性化，原实现</th>
+<th style="text-align: right;">仅线性化，按需</th>
+<th style="text-align: right;">线性化并取四列，原 → 按需</th>
+<th style="text-align: right;">线性化并算逐点梯度，原 → 按需</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Core Ultra 9 290HX Plus</td>
+<td style="text-align: right;">166.64 (157.78–170.85)</td>
+<td style="text-align: right;">136.81 (127.75–142.52)</td>
+<td style="text-align: right;">167.57 → 166.33</td>
+<td style="text-align: right;">174.60 → 145.43</td>
+</tr>
+<tr>
+<td>同机 RTX 5090 Laptop</td>
+<td style="text-align: right;">138.61 (133.93–142.13)</td>
+<td style="text-align: right;">116.97 (113.20–118.47)</td>
+<td style="text-align: right;">144.46 → 142.67</td>
+<td style="text-align: right;">153.12 → 121.24</td>
+</tr>
+<tr>
+<td>EPYC 7642</td>
+<td style="text-align: right;">154.88 (154.73–154.96)</td>
+<td style="text-align: right;">140.94 (140.83–141.08)</td>
+<td style="text-align: right;">154.97 → 154.79</td>
+<td style="text-align: right;">158.54 → 144.71</td>
+</tr>
+<tr>
+<td>同机 A40</td>
+<td style="text-align: right;">128.70 (128.55–128.79)</td>
+<td style="text-align: right;">114.88 (114.68–115.00)</td>
+<td style="text-align: right;">128.67 → 129.02</td>
+<td style="text-align: right;">132.32 → 118.86</td>
+</tr>
+<tr>
+<td>Ryzen 9 5900X</td>
+<td style="text-align: right;">108.17 (107.64–109.45)</td>
+<td style="text-align: right;">97.49 (96.93–98.57)</td>
+<td style="text-align: right;">108.89 → 108.26</td>
+<td style="text-align: right;">112.65 → 100.30</td>
+</tr>
+<tr>
+<td>同机 RTX 3090</td>
+<td style="text-align: right;">94.37 (93.57–94.67)</td>
+<td style="text-align: right;">83.32 (82.75–85.19)</td>
+<td style="text-align: right;">95.05 → 94.48</td>
+<td style="text-align: right;">98.91 → 86.32</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>每个规模、后端和工作量先预热一对，再在同一进程交替运行十对。BLAS 单线程，Warp 1.20.1，CUDA 在计时两端同步。Warp 路径包含主机工作。三组工作量都从新的线性化开始。模型构造、基准伴随解、核验、完整 Newton 过程与有限元分解不计时。</li>
+<li>只构造线性化时，384 点的六组都在十对中全部改善。显式读取全部四列时收益很小，A40 的中位数略有增加。点数减到 128，本机 RTX 5090 Laptop 的线性化仅有 6 对改善。运行时还有其他负载，不能外推固定加速比或用这张表推断完整求解时间。</li>
+<li>位移残差不超过 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>2.23</mn><mo>×</mo><msup><mn>10</mn><mrow><mi>−</mi><mn>16</mn></mrow></msup></mrow><annotation encoding="application/x-tex">2.23\times10^{-16}</annotation></semantics></math> µm，四个导数与逐列收缩之差均小于 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msup><mn>10</mn><mrow><mi>−</mi><mn>15</mn></mrow></msup><annotation encoding="application/x-tex">10^{-15}</annotation></semantics></math>。相同种子生成的柔度、面积和位移在三台机器上逐字节相同。自由响应的实部和虚部有末位差异。分别以 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msup><mn>2</mn><mrow><mi>−</mi><mn>42</mn></mrow></msup><annotation encoding="application/x-tex">2^{-42}</annotation></semantics></math> 和 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msup><mn>2</mn><mrow><mi>−</mi><mn>46</mn></mrow></msup><annotation encoding="application/x-tex">2^{-46}</annotation></semantics></math> µm 为步长取整后，128 点和 384 点的各分量在三台机器上一致。</li>
+</ul>
+<p>下面用 128 点复算目标量与四个梯度。目标是面积加权的轴向一阶幅值的一半。先用主机求得参考伴随，再对同一向量比较两种收缩。将点数改为 384 即可重做表中规模。计时只取 <code>linearize</code>、该行加上首次读取 <code>partials</code>、该行加上 <code>contributions</code> 与 <code>reaction_dual</code> 三种范围，每种都要从新的状态开始。</p>
+<pre class="python"><code>import numpy as np
+from research.cuda_fem.warp_distributed_scale import problem
+
+model, q, _ = problem(128)
+axial = model.area @ q[:, 2, 1:3] / 2
+rhs = np.zeros_like(q)
+rhs[:, 2, 1:3] = model.area[:, None] * axial / (2 * np.linalg.norm(axial))
+psi = model.linearize(q).solve(rhs, transpose=True, rtol=1e-10)
+
+state = model.linearize(q)
+local = state.contributions(model.reaction_dual(psi))
+assert np.max(abs(state.residual)) &lt;= 2e-10
+for name, column in state.partials.items():
+    np.testing.assert_allclose(local[name].sum(), -np.vdot(psi, column), atol=1e-10)</code></pre>
 <h2>为何只读的柔度仍可能变化？</h2>
 <p>NumPy 数组先生成可写视图，再将原数组置为只读，已有视图仍能写入。若把该数组直接交给模型，外部写入可能发生在首次读取两个参数列之间，或在向设备上传柔度之后。缓存和重新计算将使用不同的物理系统。</p>
 <p>单点、单位面积、无摩擦，取法向刚度和预载为 1。静态反力已扣去预载，故闭合区内 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>F</mi><mi>n</mi></msub><mo>=</mo><msub><mi>k</mi><mi>n</mi></msub><msub><mi>q</mi><mi>n</mi></msub></mrow><annotation encoding="application/x-tex">F_n=k_n q_n</annotation></semantics></math>。保留直流和一阶，振荡量均为零。固定 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>q</mi><mi>n</mi></msub><mo>=</mo><mn>0.5</mn></mrow><annotation encoding="application/x-tex">q_n=0.5</annotation></semantics></math>、<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>G</mi><mrow><mi>n</mi><mi>n</mi></mrow></msub><mo>=</mo><mn>0.125</mn></mrow><annotation encoding="application/x-tex">G_{nn}=0.125</annotation></semantics></math>、自由位移 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mn>0.5625</mn><annotation encoding="application/x-tex">0.5625</annotation></semantics></math>。解析解满足</p>
