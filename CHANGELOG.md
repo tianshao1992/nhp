@@ -34,6 +34,15 @@ python -m docs.build_pages
 
 </details>
 
+## 2026-12-29 · 叶身刚度和接头预压的共同失谐
+
+**影响** 将[八叶盘接触算例](research/mistuning/contact.md)合入研发分支。逐叶改变刚度时重新装配整环，结合接头张开时长与功率平衡核对非线性响应。
+
+**复核** 本机执行 `python -m unittest tests.test_mistuned_contact tests.test_shroud_mistuning`，10 项通过。给定散差的数值算例中，预压分布的相对位置影响开离。材料与预压散差为指定值，未作实测识别。
+
+- [3591180](https://github.com/tianshao1992/nhp/commit/3591180ae5f9687f43489bac5fddc4e2cf331ad3) Merge main through 630fac1 with combined material and preload mistuning verification
+- [630fac1](https://github.com/tianshao1992/nhp/commit/630fac187d69efa2206110a7d8cbbd18ab23240b) Verify joint opening and energy balance with simultaneous blade and preload mistuning
+
 ## 2026-12-29 · TD-13 曲边四面体与汽轮机激振交点
 
 **影响** 同步[曲边 T10 积分](research/mistuning/t10.md)、[叶轮独立网格](research/mistuning/impeller.md)和[Campbell 图表复算](research/mistuning/campbell.md)。保留扇区与整环各自的网格、单位和测点定义。
