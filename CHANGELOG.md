@@ -34,6 +34,16 @@ python -m docs.build_pages
 
 </details>
 
+## 2026-12-29 · 窄带频移精度与批量扫频
+
+**影响** [窄带凝聚](docs/rotor_peak.md) 在换算平方角频率前统一频点和端点的精度，拒绝平方后退化的频带。近共振时只看消去块的截断余项可能漏掉频移误差。合入[批量求解](docs/rotor_batch.md)和竞争峰细化。
+
+**复核** `python -m unittest tests.test_batch_band tests.test_condensed_band tests.test_wave_mistuning tests.test_wave_feedback` 通过 27 项。另在合入批量实现前完成含窄带在内的 51 项检查。1675 Hz 两阶例中，损耗为 10⁻⁵ 时单精度频点原复响应相对误差为 1.14%，修复后与解析值一致。受控模型不能推断实际整盘峰值变化。此处只复核批量 CPU 路径。
+
+- [882c182](https://github.com/tianshao1992/nhp/commit/882c182427b698743aeea514a488423c6f37ce2a) Merge main through 5b30e8d and verify single and batched condensed frequency solves
+- [fb5c6fa](https://github.com/tianshao1992/nhp/commit/fb5c6fa47ab85434faad4231675e775e5a82af13) Evaluate condensed frequency shifts in double precision at resonance
+- [5b30e8d](https://github.com/tianshao1992/nhp/commit/5b30e8d8ee2a1d6ce5d67cb2fdbc28843f5b1d53) Batch mistuned frequency pencils and refine competing blade peaks on CPU and GPU
+
 ## 2026-12-29 · 弱散热长行的稀疏残差验收
 
 **影响** [主机逐列复核](docs/fem.md)同时考虑 CSR 行长、绝对项和、对角尺度与通过边界的距离。PCG、块 PCG 与 Schur PCG 共用两个预估系数，必要时逐项补偿。原有迭代乘法、默认容差和返回接口不变。
