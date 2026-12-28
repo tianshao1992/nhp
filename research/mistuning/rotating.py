@@ -114,6 +114,11 @@ def main():
     parser.add_argument("--steps", type=int, default=2, help="Static load increments")
     parser.add_argument("--blocks", type=int, default=4, help="Inverse Krylov blocks per wave")
     parser.add_argument("--no-predictor", action="store_true")
+    parser.add_argument(
+        "--solid-tie",
+        action="store_true",
+        help="Use the complete TD45 solid tie, logarithmic stress and automatic integration model",
+    )
     parser.add_argument("--cold", action="store_true", help="Keep rotation but omit thermal strain")
     parser.add_argument("--legacy-load", action="store_true", help="Global IDW4 at 3×3 face points")
     parser.add_argument("--timing", action="store_true")
@@ -124,7 +129,13 @@ def main():
     args = parser.parse_args()
     start = perf_counter()
     options = dict(method="IDW4", order=3) if args.legacy_load else {}
-    part, delta = operating_point(
+    build = operating_point
+    if args.solid_tie:
+        from research.mistuning import rotor_steady
+
+        build = rotor_steady.operating_point
+    print("Prestress model", build.__module__)
+    part, delta = build(
         solver=args.solver,
         steps=args.steps,
         rise=0.0 if args.cold else 28.0,
