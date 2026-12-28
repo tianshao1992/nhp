@@ -89,9 +89,12 @@ def _first_harmonic(original, pairs, stiffness, gap):
     # Forward values use the original dyadics near grazing. Keep all first
     # and second derivatives of R + side*(dc-g) on this regular branch.
     h = height + (r - r.detach()) + side * (mean - mean.detach())
-    half = 2 * torch.asin(torch.sqrt(0.5 * (h / r)))
+    cosine = -side * mean / r
+    half = (
+        torch.acos(cosine) if height > 0.5 * radius else 2 * torch.asin(torch.sqrt(0.5 * (h / r)))
+    )
     dc_factor, first = cap_factors(
-        half, half.sin(), half.cos(), small=height < (1 - math.cos(0.25)) * radius
+        half, half.sin(), cosine, small=height < (1 - math.cos(0.25)) * radius
     )
     offset = torch.stack((side * r * (dc_factor / math.pi), pairs.new_zeros(())))
     cap = torch.stack((offset, pairs[1] * (first / math.pi)))

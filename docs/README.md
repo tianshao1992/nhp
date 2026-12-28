@@ -75,7 +75,7 @@ for p in (points[0], points[-1]):
 3. **核对截断。** 增加保留的谐波阶数，重新求解。观察峰频、接触力和接触窗是否同时趋于稳定。[定频对照](harmonic.md)用同一个振子分别检查配点混叠、两种微分和自动增阶。
 4. **核对多解。** [摩擦接触的多解与选阶](contact_discovery.md)在同一条刚度路径上比较只取第一根和保留回程根，再用相同的升阶历史比较三种停止条件。[动手实验 09](methods/09_contact_discovery.ipynb)不需要时域初值。
 5. **判断何时继续升阶。** [接触分离的数值对照](contact_survey.md)从[遗漏高阶共振](methods/10_omitted_resonance.ipynb)讲到[峰顶移动](methods/11_contact_turns.ipynb)，最后用[自由事件积分与返回矩阵](methods/12_event_replay.ipynb)独立复核。
-6. **接近掠碰时，高阶解值得算吗？** [实验 13](methods/13_contact_krylov.ipynb)只切换驻点余量检查，观察第五次接触何时出现。[方法与计时](contact_krylov.md)说明如何用解析方向导数和 FFT 卷积降低升阶代价，并给出单侧、双侧限位的端口求解示例。
+6. **接近掠碰时，高阶解值得算吗？** [实验 13](methods/13_contact_krylov.ipynb)只切换驻点余量检查，观察第五次接触何时出现。[方法与计时](contact_krylov.md)说明如何用解析方向导数和 FFT 卷积降低升阶代价，并给出单侧、双侧限位的端口求解和索引验收示例。
 7. **折返值怎么求导？** [实验 14](methods/14_turn_sensitivity.ipynb)以一个伴随方程同时计算预载、切向刚度与摩擦系数的对数灵敏度，再用邻点差分和时域解复算。
 8. **稳定性发生变化后，真的存在两周期解吗？** [实验 15](methods/15_contact_family.ipynb)从三条单周期解出发，在时域和谐波域分别观察周期交替。[计算细节与反例](contact_family.md)说明如何排除简单重复。
 9. **刚度给定后，为什么有时越升阶越难求？** [高阶折返](contact_limits.md)展示同一局部弧从两根到零根再到两根的变化。[实验 16](methods/16_contact_amplitude.ipynb)用奇次幅值追踪很弱的两周期响应。

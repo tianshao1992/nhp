@@ -5,7 +5,7 @@ import numpy as np
 from ..events import closed_spans, find_crossings
 from ..gap import DoubleGap
 from .fourier import IntervalAction, normal_moment
-from .gap import _DoubleEventChannel, _EventChannel, _parameter
+from .gap import _DoubleEventChannel, _event_parameter, _EventChannel
 
 
 def _one_side(pairs, gap, sign):
@@ -37,17 +37,17 @@ class _Action:
     def __init__(self, pairs, k, g, double):
         self.k = k
         n = len(pairs)
+        if double and g == 0:
+            self.force = k * pairs.flatten()
+            self.force[1] = 0.0
+            self.actions = (IntervalAction(n, 0.0, 2 * np.pi),)
+            return
         if n == 2:
             # Retain the grazing-safe closed form and its constant-size tangent.
             side = (_DoubleEventChannel if double else _EventChannel)(pairs, k, g)
             self.force = side.force
             self.actions = (side.jacobian()[0],)
             self.k = 1.0
-            return
-        if double and g == 0:
-            self.force = k * pairs.flatten()
-            self.force[1] = 0.0
-            self.actions = (IntervalAction(n, 0.0, 2 * np.pi),)
             return
         # Gap applies the stiffness inside the positive part. DoubleGap
         # applies it after subtracting two *unit* positive parts.
@@ -74,7 +74,7 @@ class GapAction:
         self.channels = {}
         dofs = np.asarray(force.DOF).reshape(-1)
         stiffness, gaps = (
-            np.broadcast_to(_parameter(p).reshape(-1), dofs.shape) for p in (force.k, force.g)
+            np.broadcast_to(_event_parameter(p).reshape(-1), dofs.shape) for p in (force.k, force.g)
         )
         for i, k, g in zip(dofs, stiffness, gaps, strict=True):
             channel = _Action(pairs[:, :, i], k, g, type(force) is DoubleGap)

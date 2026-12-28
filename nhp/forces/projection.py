@@ -1,5 +1,6 @@
 """Shared harmonic coefficient layout and Fourier transforms."""
 
+import numpy as np
 import torch
 
 from ..harmonic.fourier import analyze, phase_history, synthesize
@@ -38,10 +39,23 @@ class HarmonicProjection:
         self.timing_hook = timing_hook
         self.dFdX = None
 
+    def _dofs(self):
+        # Integer arrays name channels. Torch interprets uint8 as a mask,
+        # so normalize before both gather and scatter, including after edits.
+        dofs = self.force.DOF
+        if isinstance(dofs, np.ndarray) and dofs.dtype.kind in "iu":
+            return dofs.reshape(-1).tolist()
+        if isinstance(dofs, torch.Tensor) and dofs.dtype != torch.bool:
+            if not dofs.is_floating_point() and not dofs.is_complex():
+                return dofs.reshape(-1).long()
+        if isinstance(dofs, (tuple, list)):
+            return [int(x) if isinstance(x, np.integer) else x for x in dofs]
+        return dofs
+
     def _harmonic_pairs(self, X, *, local=True):
         pairs = X.reshape(self.Nh, 2, self.Nf).to(dtype=torch.float64)
         if local:
-            pairs = pairs[:, :, self.force.DOF].reshape(self.Nh, 2, -1)
+            pairs = pairs[:, :, self._dofs()].reshape(self.Nh, 2, -1)
         return pairs
 
     @timed("aft.reconstruct")
@@ -87,10 +101,7 @@ class HarmonicProjection:
         if coefficients.shape != pairs.shape:
             raise ValueError("force projection must preserve the local harmonic coefficient layout")
         local = coefficients.reshape(1, -1)
-        dofs = self.force.DOF
-        if isinstance(dofs, tuple):
-            dofs = list(dofs)
-        dofs = torch.arange(self.Nf, device=pairs.device)[dofs].reshape(-1)
+        dofs = torch.arange(self.Nf, device=pairs.device)[self._dofs()].reshape(-1)
         slots = torch.arange(2 * self.Nh, device=pairs.device)[:, None] * self.Nf + dofs
         self._force_indices = slots.flatten()
         self._local_force = local

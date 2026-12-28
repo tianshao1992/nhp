@@ -17,6 +17,13 @@ def _parameter(value):
     return np.asarray(value, dtype=np.float64)
 
 
+def _event_parameter(value):
+    parameter = _parameter(value)
+    if not np.isfinite(parameter).all():
+        raise ValueError("Event stiffness and gap must be finite")
+    return parameter
+
+
 class _EventChannel:
     """闭合区间的解析投影。Analytic force F = k W (X - g e₀) over the active intervals."""
 
@@ -73,8 +80,13 @@ class _EventChannel:
         self._endpoint_basis = np.empty((0, 4))
         self._weighted_endpoints = np.empty((4, 0))
         if height:
-            half = 2 * math.asin(math.sqrt(0.5 * (height / radius)))
-            sine, cosine = math.sin(half), math.cos(half)
+            cosine = abs(self._penetration[0]) / radius
+            half = (
+                math.acos(cosine)
+                if cosine < 0.5
+                else 2 * math.asin(math.sqrt(0.5 * (height / radius)))
+            )
+            sine = math.sin(half)
             mean, first = cap_factors(half, sine, cosine, small=half < 0.25)
             # Unit vector toward the center of the active (or subtracted) arc.
             side = -sign if complement else sign
@@ -126,13 +138,19 @@ class _DoubleEventChannel:
             for channel in (self._plus, self._minus):
                 np.fill_diagonal(channel._moments, 0.5)
                 channel._moments[1, 1] = 0.0
-        self._profile = self._plus.force - self._minus.force
+        self._linear = gap == 0
+        if self._linear:
+            self._profile = self._plus._penetration.copy()
+        else:
+            self._profile = self._plus.force - self._minus.force
         self._stiffness = stiffness
         self.force = stiffness * self._profile
 
     def jacobian(self):
         # The reversal of x changes the sign of the lower-stop tangent.
         dx = self._stiffness * (self._plus._moments + self._minus._moments)
+        if self._linear:
+            dx = self._stiffness * interval_matrix(len(self._profile) // 2, 0, math.tau)
         dg = self._stiffness * (self._minus._moments[:, 0] - self._plus._moments[:, 0])
         return dx, self._profile, dg
 
@@ -142,6 +160,18 @@ class _DoubleEventChannel:
         b, db, _ = self._minus.directional(-dx, 0, dg)
         upper = dk * self._plus._moments + self._stiffness * a
         lower = dk * self._minus._moments + self._stiffness * b
+        if self._linear:
+            # The fixed-gap map is exactly linear. Keep the mixed gap terms.
+            identity = interval_matrix(len(self._profile) // 2, 0, math.tau)
+            mixed = self._minus._moments[:, 0] - self._plus._moments[:, 0]
+            zero = np.zeros_like(dx)
+            ag = self._plus.directional(zero, 0, dg)[0]
+            bg = self._minus.directional(zero, 0, dg)[0]
+            return (
+                dk * identity + self._stiffness * (ag + bg),
+                identity @ dx + dg * mixed,
+                lower[:, 0] - upper[:, 0],
+            )
         return upper + lower, da - db, lower[:, 0] - upper[:, 0]
 
 
@@ -180,7 +210,8 @@ class _GapProjection:
         nh, _, width = pairs.shape
         self._size = pairs.size
         self._slots = np.arange(self._size).reshape(2 * nh, width).T
-        stiffness, gap = _parameter(force.k), _parameter(force.g)
+        parameter = _event_parameter if force.integration == "event" else _parameter
+        stiffness, gap = parameter(force.k), parameter(force.g)
         self._parameter_indices = tuple(
             i for i, value in enumerate((stiffness, gap)) if value.size == 1
         )

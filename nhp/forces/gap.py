@@ -21,6 +21,8 @@ class _GapLaw(Force):
             -1
         )
         gap = torch.as_tensor(self.g, dtype=reference.dtype, device=reference.device).reshape(-1)
+        if not (torch.isfinite(stiffness).all() and torch.isfinite(gap).all()):
+            raise ValueError("Event stiffness and gap must be finite")
         return stiffness.expand(width), gap.expand(width)
 
 
@@ -74,10 +76,16 @@ class DoubleGap(_GapLaw):
         def profile(local, g):
             if g.detach().item() == 0:
                 coeff = penetration_coefficients(local, 0.0)
-                if not coeff.detach().any():
+                if not g.requires_grad or not coeff.detach().any():
                     # At rest each separate ReLU chooses zero slope, but
                     # the two coincident stops together give f = k x.
                     return coeff
+                # Subtract the same profile with fixed g. This retains gap
+                # derivatives while making the linear limit exact in value.
+                def stops(value):
+                    return project_gap(local, 1.0, gap=value) - project_gap(-local, 1.0, gap=value)
+
+                return coeff + (stops(g) - stops(g.detach()))
             return project_gap(local, 1.0, gap=g) - project_gap(-local, 1.0, gap=g)
 
         stiffness, gap = self._event_parameters(pairs, pairs.shape[-1])

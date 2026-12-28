@@ -155,7 +155,7 @@ for p in (points[0], points[-1]):
 <li><strong>核对截断。</strong> 增加保留的谐波阶数，重新求解。观察峰频、接触力和接触窗是否同时趋于稳定。<a href="#harmonic">定频对照</a>用同一个振子分别检查配点混叠、两种微分和自动增阶。</li>
 <li><strong>核对多解。</strong> <a href="#contact-discovery">摩擦接触的多解与选阶</a>在同一条刚度路径上比较只取第一根和保留回程根，再用相同的升阶历史比较三种停止条件。<a href="#lab09">动手实验 09</a>不需要时域初值。</li>
 <li><strong>判断何时继续升阶。</strong> <a href="#contact-survey">接触分离的数值对照</a>从<a href="#lab10">遗漏高阶共振</a>讲到<a href="#lab11">峰顶移动</a>，最后用<a href="#lab12">自由事件积分与返回矩阵</a>独立复核。</li>
-<li><strong>接近掠碰时，高阶解值得算吗？</strong> <a href="#lab13">实验 13</a>只切换驻点余量检查，观察第五次接触何时出现。<a href="#contact-krylov">方法与计时</a>说明如何用解析方向导数和 FFT 卷积降低升阶代价，并给出单侧、双侧限位的端口求解示例。</li>
+<li><strong>接近掠碰时，高阶解值得算吗？</strong> <a href="#lab13">实验 13</a>只切换驻点余量检查，观察第五次接触何时出现。<a href="#contact-krylov">方法与计时</a>说明如何用解析方向导数和 FFT 卷积降低升阶代价，并给出单侧、双侧限位的端口求解和索引验收示例。</li>
 <li><strong>折返值怎么求导？</strong> <a href="#lab14">实验 14</a>以一个伴随方程同时计算预载、切向刚度与摩擦系数的对数灵敏度，再用邻点差分和时域解复算。</li>
 <li><strong>稳定性发生变化后，真的存在两周期解吗？</strong> <a href="#lab15">实验 15</a>从三条单周期解出发，在时域和谐波域分别观察周期交替。<a href="#contact-family">计算细节与反例</a>说明如何排除简单重复。</li>
 <li><strong>刚度给定后，为什么有时越升阶越难求？</strong> <a href="#contact-limits">高阶折返</a>展示同一局部弧从两根到零根再到两根的变化。<a href="#lab16">实验 16</a>用奇次幅值追踪很弱的两周期响应。</li>
@@ -4167,7 +4167,32 @@ for q in (None, 0, 95):
     answers.append(out.displacement)
     print(q, out.port_error, out.field_residual,
           np.max(abs(answers[-1] - answers[0])))</code></pre>
-<p><code>None</code> 保留稠密 LM。<code>0</code> 用无预条件的 GMRES。正数指定低阶预条件器。矩阵自由路径限两个端口、解析事件摩擦，要求良好的局部初值。若另外指定 <code>seed_order</code>，小问题仍由 LM 给初值。自动微分、一般多接头和采样摩擦没有自动切换到这条路径。折返处固定参数的雅可比可能奇异，此时要先恢复局部弧长跟踪。</p>
+<p><code>None</code> 保留稠密 LM。<code>0</code> 用无预条件的 GMRES。正数指定低阶预条件器。本摩擦算例的矩阵自由路径限两个端口、解析事件摩擦，要求良好的局部初值。若另外指定 <code>seed_order</code>，小问题仍由 LM 给初值。自动微分、一般多接头和采样摩擦没有自动切换到这条路径。折返处固定参数的雅可比可能奇异，此时要先恢复局部弧长跟踪。</p>
+<h2>端口编号和共振的验收反例</h2>
+<p>用两自由度 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>K</mi><mo>=</mo><mn>2</mn><mi>I</mi></mrow><annotation encoding="application/x-tex">K=2I</annotation></semantics></math>、<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>M</mi><mo>=</mo><mi>I</mi></mrow><annotation encoding="application/x-tex">M=I</annotation></semantics></math>、单位端口、单位角频率，基波载荷取 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="false" form="prefix">(</mo><mn>1</mn><mo>,</mo><mn>0.2</mn><mo stretchy="false" form="postfix">)</mo></mrow><annotation encoding="application/x-tex">(1,0.2)</annotation></semantics></math>。单侧间隙为 0.5，刚度为 1，保留直流和基波。端口号是整数索引。若把无符号字节数组 [0, 1] 解释为布尔掩码，就只保留第二个端口，第一端口会漏算接触。</p>
+<table>
+<thead>
+<tr>
+<th>输入处理</th>
+<th style="text-align: right;">第一端口位移基波</th>
+<th>用整数列表独立重投</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>字节被当成掩码</td>
+<td style="text-align: right;">1.000000</td>
+<td>拒绝</td>
+</tr>
+<tr>
+<td>读写均按整数索引</td>
+<td style="text-align: right;">0.878142</td>
+<td>通过</td>
+</tr>
+</tbody>
+</table>
+<p><a href="../nhp/forces/projection.py">公共投影</a>在取位移和装配反力时统一处理整数数组，每次读取当前编号。解析与自动微分的事件限位要求有限间隙、有限刚度。两侧限位重合时直接保留线性关系 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>F</mi><mo>=</mo><mi>k</mi><mi>x</mi></mrow><annotation encoding="application/x-tex">F=kx</annotation></semantics></math>。若 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>K</mi><mo>=</mo><mn>1</mn></mrow><annotation encoding="application/x-tex">K=1</annotation></semantics></math>、<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>M</mi><mo>=</mo><mn>2</mn></mrow><annotation encoding="application/x-tex">M=2</annotation></semantics></math>、<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>k</mi><mo>=</mo><mn>1</mn></mrow><annotation encoding="application/x-tex">k=1</annotation></semantics></math>，单位角频率下基波总动刚度为零，单位载荷无解。以往两弧相加的一次舍入可使极大位移被误验收。现在该算例拒绝，开离的对照解仍通过。接近半周的单谐波用余弦比直接计算半角；仅在最高阶为 1 时使用闭式公式，升阶补零后的超短弧仍受通用求根精度限制。</p>
+<p>运行 <code>python -m unittest tests.test_port_indices tests.test_gap_krylov</code>。这些反例没有给出任意病态系统的误差界。</p>
 <h2>速度花在哪里？</h2>
 <p>同一条接触支，Windows、Core Ultra 9 290HX Plus、Python 3.11、NumPy 2.4.6、SciPy 1.17.1，数值库单线程。低优先级运行，后台有其他独立任务。每组预热一次，正反交替，取五次中位数。仅列同初值、同精度的局部计算。时间单位为 ms。</p>
 <table>
