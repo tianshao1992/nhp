@@ -19,7 +19,7 @@
 
 ## 从一个问题开始
 
-**失谐叶盘**　[13 叶涡轮实测与原始锤击重放](mistuning/wheel.md)逐片比较两种测量方法。[八叶盘预压离散](../docs/mistuning_transfer.md)核对反向行波复用与非线性接头的灵敏度。
+**失谐叶盘**　[13 叶涡轮实测与原始锤击重放](mistuning/wheel.md)逐片比较两种测量方法。[径流涡轮的 100 次冲击](mistuning/radial.md)用一半试验预测另一半的复速度谱。[八叶盘预压离散](../docs/mistuning_transfer.md)核对反向行波复用与非线性接头的灵敏度。
 
 **工业基准**　[下载与测试方案](benchmarks/industrial/README.md)提供 15 个公开结构与传热系统的下载、离线校验、静态分组、复频响与时程核对方法。
 
