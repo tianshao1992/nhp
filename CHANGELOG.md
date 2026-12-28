@@ -34,6 +34,16 @@ python -m docs.build_pages
 
 </details>
 
+## 2026-12-29 · 面积参考相消、接触验收与叶轮频响
+
+**影响** [双切向接触](docs/distributed_balance.md)在弱参考基波下用缩放的乘积拆分复算面积加权相角，复用稀疏残差的乘积算法。导数与回溯不直接对极端幅值平方。普通回放和带切线的校正使用同一补偿加减法。同步主线[叶轮曲面单元与频响](docs/impeller_response.md)。
+
+**复核** `python -m unittest tests.test_distributed_balance tests.test_warp_distributed tests.test_residual` 对应的扩大组中，首轮 193 项通过，7 项 CUDA 另行补齐，同时复核 4 项 Warp。四点均值相消时，8 至 256 步与固定相角参考的反力系数一致。严格和宽松两档容差与有理数参照相符。验收补偿不覆盖矩阵向量乘法内部误差。另以叶轮、移频与凝聚等 48 项检查合并结果。
+
+- [27da58a](https://github.com/tianshao1992/nhp/commit/27da58ab5dc3b337d87edab70a743474cd4cdeb4) Merge main through 43996c3 and verify curved impeller elements and shifted solves
+- [c591942](https://github.com/tianshao1992/nhp/commit/c5919425bd3b65972fe8ef2aef9999db11e28030) Stabilize weak phase references and reconcile replay with Newton acceptance
+- [43996c3](https://github.com/tianshao1992/nhp/commit/43996c3068b513e51f701ba36b06871dc3978271) Check curved impeller elements, prestressed modes and shifted frequency response against TD13
+
 ## 2026-12-29 · 失谐整环候选排序与争峰复核
 
 **影响** 固定质量和载荷时，批量计算小型频带矩阵，按叶片插值后对争峰候选做极点法复核。保留网格边界、相邻近峰及精度不足的风险说明。
