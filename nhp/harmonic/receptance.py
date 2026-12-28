@@ -113,7 +113,7 @@ def solve_receptance(
     reuse_state requires a fixed deterministic force law during this call.
     仅在连续两次请求的系数完全一致时复用本轮的力投影和微分图。
     polish optionally corrects a failed LM small-step exit without relaxing max_err.
-    For analytic coupled event friction, krylov_order=q instead uses local
+    For analytic event Gap, DoubleGap or coupled friction, krylov_order=q uses local
     Newton–GMRES with a q-order preconditioner (0 disables preconditioning).
     Its event state is always reused. polish applies only to dense LM.
     warp_device selects Warp Newton–GMRES for one sampled analytic (x,y) slider.

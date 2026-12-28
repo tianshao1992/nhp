@@ -43,9 +43,9 @@ def _reaction(d, force, config, matrix_free=False):
     nh, p = d.shape
     pairs = np.stack((d.real, -d.imag), axis=1)
     if matrix_free:
-        from ..forces.analytic.friction import prepare
+        from ..harmonic.contact_krylov import linearize
 
-        coeff = prepare(force, pairs, None, matrix_free=True).force
+        coeff = linearize(force, pairs).force
         return coeff[:, 0] - 1j * coeff[:, 1]
     aft = projection_for(config.derivatives)(nh, config.samples, p, force)
     aft.process(torch.from_numpy(pairs).reshape(1, -1))
@@ -235,7 +235,7 @@ class ContactHarmonics:
         same frequency and preload. It reuses the current response columns.
         reuse_state applies only to identical port states inside this single
         solve with a fixed law. Full verification always reprojects the force.
-        krylov_order selects Newton–GMRES for an analytic coupled friction port.
+        krylov_order selects Newton–GMRES for analytic event stops or coupled friction.
         It sets the LU preconditioner order, 0 for none, and leaves H unchanged.
         Use a nearby initial state. A failed correction never launches dense LM.
         warp_device selects Warp Newton–GMRES for a coupled sampled analytic slider.
