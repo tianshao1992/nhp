@@ -158,7 +158,7 @@ class WarpLinearization(Linearization):
             state.residual,
             jac,
             state.partials,
-            state.reaction,
+            state.orbit,
             state.force_jacobian,
             state.force_partials,
         )
@@ -227,6 +227,7 @@ class WarpJenkinsBalance(JenkinsBalance):
         law,
         *,
         grid=PhaseGrid(),
+        preload_offset=None,
         device="cuda:0",
         resident=False,
         tiled=False,
@@ -237,7 +238,9 @@ class WarpJenkinsBalance(JenkinsBalance):
             raise ValueError("Warp requires the sampled return method")
         if not isinstance(resident, bool) or not isinstance(tiled, bool):
             raise ValueError("Use boolean resident and tiled options")
-        super().__init__(g, free, area, law, grid=grid, fast_windows=fast_windows)
+        super().__init__(
+            g, free, area, law, grid=grid, preload_offset=preload_offset, fast_windows=fast_windows
+        )
         self.tiled = tiled
         self._backend = WarpPeriodic(device) if resident else WarpReturn(device)
         self.device = self._backend.device

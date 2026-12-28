@@ -36,6 +36,73 @@ class WarpDistributedTests(unittest.TestCase):
         cls.model = WarpJenkinsBalance
         cls.devices = ["cpu"] + (["cuda:0"] if wp.is_cuda_available() else [])
 
+    def test_uneven_preload_keeps_the_static_reference_and_cached_orbit(self):
+        # Known DC equilibrium. The same approach leaves only the first patch closed.
+        g = np.zeros((2, 6, 6))
+        g[0, ::3, ::3] = [[0.125, 0.25], [-0.5, 0.0625]]
+        free = np.zeros((2, 6))
+        free[0, ::3] = [-1.4296875, -1.12890625]
+        args = g, free, [0.25, 0.75], Law(1, 1, 1, 0, 32)
+        q = np.zeros((2, 3, 3))
+        q[:, 0, 0] = -1.25
+        v = np.zeros_like(q)
+        v[:, 0, 0] = [1, 2]
+        bare = JenkinsBalance(*args)
+        np.testing.assert_array_equal(bare.orbit(q).opened, [1, 1])
+        self.assertGreater(np.max(abs(bare.residual(q))), 0.04)
+
+        for device in self.devices:
+            offset = np.array([0.75, -0.25])
+            eq = self.model(*args, preload_offset=offset, device=device)
+            offset[:] = 0
+            orbit, lin = eq.newton(phasors(q), limit=0, with_tangent=True)
+            self.assertIs(orbit, lin.orbit)
+            self.assertIs(orbit.reaction, lin.reaction)
+            self.assertFalse(orbit.preload_offset.flags.writeable)
+            np.testing.assert_array_equal(orbit.opened, [0, 1])
+            np.testing.assert_array_equal(orbit.contact_arcs(eq.law), [-1, 0])
+            np.testing.assert_allclose(lin.reaction[0, :, 0], [-0.3125, -0.5625], atol=1e-14)
+            np.testing.assert_allclose(lin.residual, 0, atol=1e-14)
+            df = (lin.force_jacobian @ v.ravel()).reshape(q.shape)
+            np.testing.assert_allclose(df[:, 0, 0], [0.25, 0], atol=1e-14)
+            cols = lin.contributions(eq.reaction_dual(v))
+            np.testing.assert_allclose(cols["preload"], [0, 0.28125], atol=1e-14)
+            self.assertNotIn("mu", cols)
+            self.assertLess(eq.mixed_step(q)[1], 1e-14)
+        for bad in ([0], [0, np.nan], [-1.1, 0], [0, 1j]):
+            with self.assertRaises(ValueError):
+                self.model(*args, preload_offset=bad, device="cpu")
+
+    def test_biased_moving_grid_checks_all_modes_and_parameter_duals(self):
+        from research.cuda_fem.warp_modes import _models
+
+        data = mixed()
+        cpu = JenkinsBalance(*data, grid=PhaseGrid(2, 0.13), preload_offset=[0.08, -0.04, 0.02])
+        target = cpu.newton()
+        q = pairs(target.displacement.reshape(cpu.free.shape))
+        v = np.random.default_rng(40).normal(size=q.shape)
+        ref = cpu.linearize(q)
+        for device in self.devices:
+            for mode, eq in _models(cpu, device, True, scale=True).items():
+                with self.subTest(device=device, mode=mode):
+                    orbit, lin = eq.newton(initial=target.displacement, limit=0, with_tangent=True)
+                    self.assertIs(orbit, lin.orbit)
+                    np.testing.assert_array_equal(orbit.preload_offset, cpu.preload_offset)
+                    np.testing.assert_array_equal(orbit.slipped, target.slipped)
+                    np.testing.assert_allclose(orbit.opened, target.opened, atol=1e-12)
+                    np.testing.assert_allclose(orbit.work, target.work, atol=1e-12)
+                    replay = eq.grid.reaction(q, eq.area, eq.law, preload_offset=eq.preload_offset)
+                    np.testing.assert_allclose(lin.reaction, replay, atol=1e-12, rtol=0)
+                    for op, other in (
+                        (lin.jacobian, ref.jacobian),
+                        (lin.jacobian.T, ref.jacobian.T),
+                    ):
+                        np.testing.assert_allclose(op @ v.ravel(), other @ v.ravel(), atol=1e-11)
+                    for key, terms in lin.contributions(eq.reaction_dual(v)).items():
+                        self.assertAlmostEqual(
+                            terms.sum(), -np.vdot(v, ref.partials[key]), places=11
+                        )
+
     def test_newton_and_replay(self):
         data = mixed()
         grid = PhaseGrid(2, 0.13)

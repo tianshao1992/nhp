@@ -52,6 +52,7 @@ class Orbit:
     slipped: np.ndarray
     defect: np.ndarray
     iterations: int
+    preload_offset: np.ndarray | None = None
 
     @property
     def work(self):
@@ -59,12 +60,26 @@ class Orbit:
         product = self.reaction[:, :, 1:] * self.displacement[:, :, 1:].conj()
         return np.pi * np.arange(len(product)) @ product.imag.sum(axis=2)
 
+    def contact_arcs(self, law):
+        """Number of closed arcs per patch, 0 for separated and −1 for always closed."""
+        normal = law.kn * self.displacement[:, :, 0].T
+        normal[:, 0] += law.preload
+        if self.preload_offset is not None:
+            normal[:, 0] += self.preload_offset
+        count = np.empty(len(normal), dtype=int)
+        for j, row in enumerate(normal):
+            arcs, full = closed_windows(np.stack([row.real, -row.imag], axis=1))
+            count[j] = -1 if full else len(arcs)
+        return count
+
     def false_stick(self, law):
         """Reject impossible stick histories, globally or within one closed arc."""
         if law.mu == 0:
             # Frictionless contact has no stick state, even though slipped is False.
             return np.zeros_like(self.opened)
         q = pairs(self.displacement.reshape(len(self.displacement), -1))
+        if self.preload_offset is not None:
+            q[:, 0, 0] += self.preload_offset / law.kn
         stuck = (self.opened == 0) & ~self.slipped
         bound = np.zeros(len(stuck))
         bound[stuck] = stick_violation(q[stuck] * _stiffness(law), law)
@@ -163,6 +178,8 @@ def refine_jenkins(g, free, area, law, *, max_samples, rtol=1e-3, confirmations=
     either grid. Require two consecutive agreements by default. 仅检验切向
     积分自洽，不能证明谐波阶数足够或解支唯一。
     """
+    if law.method == "continuous":
+        raise ValueError("For continuous histories refine both ODE tolerance and panels")
     if not isinstance(max_samples, Integral) or max_samples < law.samples or not 0 < rtol < 1:
         raise ValueError("Need max_samples >= initial samples and 0 < rtol < 1")
     if (

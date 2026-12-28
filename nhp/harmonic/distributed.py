@@ -1,6 +1,6 @@
 """双切向接触的矩阵自由线性化 / Three-coordinate distributed Jenkins balance."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import numpy as np
 from scipy.linalg import norm
@@ -8,7 +8,8 @@ from scipy.sparse.linalg import LinearOperator, gmres
 
 from ..forces.jenkins import ClosureError
 from ..forces.jenkins import project as replay
-from ..forces.jenkins_tangent import preload_derivative, project, project_and_tangent
+from ..forces.jenkins_reference import ReferenceError
+from ..forces.jenkins_tangent import TangentError, preload_derivative, project, project_and_tangent
 from .jenkins import Orbit, _anderson, _seed, _stiffness, _system, pairs, phasors
 
 
@@ -26,6 +27,20 @@ def _rate(q):
     out = np.zeros_like(q)
     out[..., 1::2], out[..., 2::2] = h * q[..., 2::2], -h * q[..., 1::2]
     return out
+
+
+def _offsets(offset, area, law):
+    """局部名义预载 / Validate before changing the reference for normal DC."""
+    if offset is None:
+        return None
+    if np.shape(offset) != np.shape(area) or np.iscomplexobj(offset):
+        raise ValueError("Expected one real preload offset per contact point")
+    values = np.array(offset, dtype=float, copy=True)
+    local = law.preload + values
+    if not np.isfinite(local).all() or np.any(local < 0):
+        raise ValueError("Point preloads must be finite and nonnegative")
+    values.setflags(write=False)
+    return values
 
 
 @dataclass(frozen=True)
@@ -56,9 +71,15 @@ class PhaseGrid:
         grad[:, self.axis, 1:3] = area[:, None] * np.array([-b, a]) / amplitude**2
         return self.offset + np.arctan2(b, a), grad
 
-    def reaction(self, q, area, law):
+    def reaction(self, q, area, law, *, preload_offset=None):
+        preload_offset = _offsets(preload_offset, area, law)
         angle, _ = self.phase(q, area)
-        f = replay(rotate(q, angle) * _stiffness(law), law)[0]
+        trial = rotate(q, angle) * _stiffness(law)
+        if preload_offset is not None:
+            trial[:, 0, 0] += preload_offset
+        f = replay(trial, law)[0]
+        if preload_offset is not None:
+            f[:, 0, 0] -= preload_offset
         return phasors(area[:, None, None] * rotate(f, -angle))
 
 
@@ -69,9 +90,23 @@ class Linearization:
     residual: np.ndarray
     jacobian: LinearOperator
     partials: dict[str, np.ndarray]
-    reaction: np.ndarray
+    orbit: Orbit
     force_jacobian: LinearOperator
     force_partials: dict[str, np.ndarray]
+
+    @property
+    def reaction(self):
+        return self.orbit.reaction
+
+    def contributions(self, z):
+        """Local parameter gradients per point for z=Gᵀψ in real Fourier coordinates.
+
+        Contact changes are independent at fixed q. The sum over points gives
+        the derivative for one uniform parameter. Area is already included.
+        """
+        if np.shape(z) != self.residual.shape or np.iscomplexobj(z) or not np.isfinite(z).all():
+            raise ValueError("Expected a finite real dual with the displacement shape")
+        return {name: -np.einsum("ijk,ijk->i", z, r) for name, r in self.force_partials.items()}
 
     def solve(self, rhs, *, transpose=False, rtol=1e-10):
         """解 J v = rhs 或 Jᵀ v = rhs。No branch switching or regularization."""
@@ -106,11 +141,15 @@ class JenkinsBalance:
 
     g[h] and free[h] use a−ib phasors and real DC. Areas multiply the
     contact forces once. All derivatives act on the physical displacement.
+    Optional preload_offset[j] adds to the reference preload before area
+    weighting. The static reaction is balanced separately at each point.
     """
 
     _backend = None
 
-    def __init__(self, g, free, area, law, *, grid=PhaseGrid(), fast_windows=False):
+    def __init__(
+        self, g, free, area, law, *, grid=PhaseGrid(), preload_offset=None, fast_windows=False
+    ):
         if not isinstance(fast_windows, bool):
             raise ValueError("Use a boolean fast_windows option")
         self.fast_windows = fast_windows
@@ -118,11 +157,30 @@ class JenkinsBalance:
         self.law, self.grid = law, grid
         self.shape = len(self.area), 3, 2 * len(self.free) - 1
         self.k = _stiffness(law)
+        self.preload_offset = _offsets(preload_offset, self.area, law)
 
     def scaled(self, q):
+        """力单位的试算系数 / Include point preload offsets only in the normal DC."""
         if np.shape(q) != self.shape or np.iscomplexobj(q) or not np.isfinite(q).all():
             raise ValueError("Expected real coefficients (points,3,1+2H)")
-        return self.k * q
+        trial = self.k * q
+        if self.preload_offset is not None:
+            trial[:, 0, 0] += self.preload_offset
+        return trial
+
+    def _reaction(self, f, angle):
+        result = rotate(f, -angle)
+        if self.preload_offset is not None:
+            result[:, 0, 0] -= self.preload_offset
+        return self.area[:, None, None] * result
+
+    def reaction_dual(self, v):
+        """Gᴴ v = conj(Gᵀ conj(v)). Avoid keeping another dense copy of G."""
+        if np.shape(v) != self.shape or np.iscomplexobj(v) or not np.isfinite(v).all():
+            raise ValueError("Expected a real adjoint with the displacement shape")
+        z = phasors(v).reshape(self.free.shape)
+        y = (self.g.transpose(0, 2, 1) @ z.conj()[..., None])[..., 0].conj()
+        return pairs(y)
 
     def orbit(self, q, iterations=0):
         x = self.scaled(q)
@@ -130,12 +188,44 @@ class JenkinsBalance:
         f, opened, slipped, defect = project(
             rotate(x, angle), self.law, backend=self._backend, fast_windows=self.fast_windows
         )
-        force = self.area[:, None, None] * rotate(f, -angle)
-        return Orbit(phasors(q), phasors(force), opened, slipped, defect, iterations)
+        force = self._reaction(f, angle)
+        return Orbit(
+            phasors(q), phasors(force), opened, slipped, defect, iterations, self.preload_offset
+        )
 
     def residual(self, q):
         force = self.orbit(q).reaction.reshape(self.free.shape)
+        return self._compatibility(q, force)
+
+    def _compatibility(self, q, force):
         return q + pairs((self.g @ force[..., None])[..., 0] - self.free)
+
+    def mixed_step(self, q, *, displacement_tol=1e-9, force_tol=1e-8):
+        """同时校正位移与力 / One mixed Newton step near a regular solution.
+
+        Return (orbit, force_defect). Keep F + D Δq for transfer to the structure
+        and independently replay F(q + Δq) to check the local force law. Supply
+        tolerances in the displacement and area-weighted force units of the model.
+        A fold needs a bordered solve. A small defect cannot certify time resolution.
+        """
+        if not (0 < displacement_tol < np.inf and 0 < force_tol < np.inf):
+            raise ValueError("Expected positive displacement and force tolerances")
+        lin = self.linearize(q)
+        dq = -lin.solve(lin.residual)
+        if not np.max(abs(dq)) <= displacement_tol:
+            raise ArithmeticError("Mixed step requires a nearby equilibrium")
+        updated = q + dq
+        change = (lin.force_jacobian @ dq.ravel()).reshape(q.shape)
+        force = lin.reaction + phasors(change)
+        replay = self.orbit(updated, iterations=1)
+        defect = float(np.max(abs(force - replay.reaction)))
+        error = self._compatibility(updated, force.reshape(self.free.shape))
+        jump = float(np.max(abs(error)))
+        if not (defect <= force_tol and jump <= displacement_tol):
+            raise ArithmeticError(
+                f"Mixed replay failed (force defect {defect:.3g}, displacement defect {jump:.3g})"
+            )
+        return replace(replay, reaction=force), defect
 
     def solve(self, *, initial=None, mix=1.0):
         """Reuse the original Anderson iterations with an optional moving phase grid."""
@@ -145,32 +235,48 @@ class JenkinsBalance:
         q, it = _anderson(lambda z: -self.residual(z), q, mix)
         return self.orbit(q, it)
 
-    def newton(self, initial=None, *, tol=1e-10, limit=16, fallback=None):
+    def newton(self, initial=None, *, tol=1e-10, limit=16, fallback=None, with_tangent=False):
         """从给定相量或全粘预测校正 / Damped Newton, no automatic reseeding.
 
         Optional fallback (N) applies only to trial corrections. Re-linearize
         the accepted orbit independently before using its sensitivities.
+        With with_tangent=True, require regular histories at every iterate
+        and return (orbit, linearization), reusing the last integration.
         """
         if not 0 < tol < np.inf or type(limit) is not int or limit < 0:
             raise ValueError("Need positive tolerance and a nonnegative limit")
         q = _seed(self.g, self.free, self.area, self.k, initial)
-        r = self.residual(q)
+        if with_tangent and fallback is not None:
+            raise ValueError("An accepted tangent requires an analytic solve")
+        lin = self.linearize(q) if with_tangent else None
+        r = lin.residual if with_tangent else self.residual(q)
         for step in range(limit + 1):
             if np.max(abs(r)) <= tol:
+                if with_tangent:
+                    lin.orbit.iterations = step
+                    return lin.orbit, lin
                 return self.orbit(q, step)
             if step == limit:
                 break
-            change = self.linearize(q, fallback=fallback).solve(r)
+            if not with_tangent:
+                lin = self.linearize(q, fallback=fallback)
+            change = lin.solve(r)
             norm = np.linalg.norm(r)
             for j in range(9):
                 scale = 0.5**j
                 trial = q - scale * change
                 try:
-                    err = self.residual(trial)
-                except ClosureError:
+                    if with_tangent:
+                        candidate = self.linearize(trial)
+                        err = candidate.residual
+                    else:
+                        err = self.residual(trial)
+                except (ClosureError, ReferenceError, TangentError):
                     continue
                 if np.linalg.norm(err) < (1 - 1e-4 * scale) * norm:
                     q, r = trial, err
+                    if with_tangent:
+                        lin = candidate
                     break
             else:
                 raise ArithmeticError("No decreasing Newton step with closed slider histories")
@@ -186,7 +292,7 @@ class JenkinsBalance:
         angle, grad = self.grid.phase(q, self.area)
         aligned = rotate(x, angle)
         if blocks is None:
-            f, *_, blocks = project_and_tangent(
+            f, opened, slipped, defect, blocks = project_and_tangent(
                 aligned,
                 self.law,
                 fallback=fallback,
@@ -194,7 +300,9 @@ class JenkinsBalance:
                 fast_windows=self.fast_windows,
             )
         else:
-            f = project(aligned, self.law, backend=self._backend, fast_windows=self.fast_windows)[0]
+            f, opened, slipped, defect = project(
+                aligned, self.law, backend=self._backend, fast_windows=self.fast_windows
+            )
         p, _, width = self.shape
         if (
             np.shape(blocks) != (p, 3 * width, 3 * width)
@@ -204,7 +312,7 @@ class JenkinsBalance:
             raise ValueError("Expected one finite real square tangent block per point")
         area = self.area[:, None, None]
         local = area * blocks * np.repeat(self.k, width)
-        force = area * rotate(f, -angle)
+        force = self._reaction(f, angle)
 
         def apply(a, v):
             z = rotate(v.reshape(self.shape), angle)
@@ -236,10 +344,7 @@ class JenkinsBalance:
             return v.ravel() + transfer(self.g, forward(v).reshape(self.shape)).ravel()
 
         def adjoint(v):
-            # Gᴴ y = conj(Gᵀ conj(y)). Avoid keeping another dense copy of G.
-            z = phasors(v.reshape(self.shape)).reshape(self.free.shape)
-            y = (self.g.transpose(0, 2, 1) @ z.conj()[..., None])[..., 0].conj()
-            return v.ravel() + backward(pairs(y))
+            return v.ravel() + backward(self.reaction_dual(v.reshape(self.shape)))
 
         # Fixed-q parameters do not change the sampling phase. Tangential
         # force scales as μ T(E/μ, N, 1) on each smooth branch.
@@ -259,7 +364,8 @@ class JenkinsBalance:
         op = LinearOperator((q.size, q.size), matvec=product, rmatvec=adjoint, dtype=float)
         residual = q + transfer(self.g, force) - pairs(self.free)
         derivative = LinearOperator(op.shape, matvec=forward, rmatvec=backward, dtype=float)
-        state = Linearization(residual, op, partials, phasors(force), derivative, changes)
+        orbit = Orbit(phasors(q), phasors(force), opened, slipped, defect, 0, self.preload_offset)
+        state = Linearization(residual, op, partials, orbit, derivative, changes)
         return self._prepare(state, local, angle, grad, correction)
 
     def _prepare(self, state, local, angle, grad, correction):

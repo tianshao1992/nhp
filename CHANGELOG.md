@@ -131,6 +131,15 @@ python -m docs.build_pages
 - [6cb276b](https://github.com/tianshao1992/nhp/commit/6cb276b42de4431b2c7bc7d5f97e584dcbe9fdc1) Start frequency and parameter probes from the corrected branch state
 - [4d81540](https://github.com/tianshao1992/nhp/commit/4d815408031524a89de4f96958843083ce4ed465) Keep fixed-frequency Newton compatible with time collocation during peak bootstrap
 
+## 2026-12-28 · 摩擦分离的时域多解和刚度稳定边界
+
+**影响** 在三自由度双斑块算例上增加[摩擦射击](docs/friction_shooting.md)、[冲量补偿差分](docs/friction_replay.md)和[局部幅值延拓](docs/friction_boundary.md)。按闭合相位与状态识别重复轨道，保留未通过的初值。仅接受第二斑块全开、第一斑块每段先粘后滑直到分离的事件序列。
+
+**复核** 运行 `python -m unittest tests.test_friction_boundary tests.test_friction_shooting tests.test_friction_replay`，15 项通过。多阶初值和加密对照在 10000 N/μm 确认至少三条周期解。两条每周期四次闭合的响应通过同一刚度折点相连。131072 步差分在四个对照点分类一致，谱半径误差未单调下降。
+
+- [7edf48c](https://github.com/tianshao1992/nhp/commit/7edf48cc20d114037952e082d917e28f8435e27f) Connect two four-contact orbits through an amplitude cut and verify fold and flip boundaries
+- [2f285c5](https://github.com/tianshao1992/nhp/commit/2f285c5696a8c0151f5ea86c544488bd7b5ad1dc) Recover distinct intermittent friction orbits with event shooting and check slip work against independent replay
+
 ## 2026-12-28 · 分层导热的系数求和与 SuperLU 排序
 
 **影响** 派生钢轨直接对截面刚度存储值求和，显式检查正耦合，分离指数避免中间缩放溢出。`solve_layers` 新增可选 `superlu_order`。默认 `MMD_AT_PLUS_A`，显式指定时不能同时选 PARDISO 或 CUDA。
@@ -140,6 +149,17 @@ python -m docs.build_pages
 - [99e8dde](https://github.com/tianshao1992/nhp/commit/99e8dde5f8f163d33ef7c66cbe4d1e7d709c257b) Document rail heat loss cancellation and reproducible SuperLU ordering checks
 - [201b450](https://github.com/tianshao1992/nhp/commit/201b450cad86171f93b1e98c2daffb96ff4bbe29) Allow explicit SuperLU ordering for coupled and independent layer solves
 - [eb37281](https://github.com/tianshao1992/nhp/commit/eb37281c4249577a55e9b692f06c2ec234672a63) Preserve layer coupling under stiffness cancellation and extreme mass units
+
+## 2026-12-28 · 刚度折返、分离端反力与多周期打靶
+
+**影响** [刚度追踪](docs/shroud_stiffness.md)在已分辨的折点两侧分别求截面交点。[混合反力](docs/mixed_reaction.md)同步校正反力增量，避免大刚度放大位移舍入误差。增加无摩擦 [T](docs/normal_shooting.md)、[2T](docs/period_doubling.md) 与 [4T](docs/period_four.md) 的独立时间积分和谐波阶次复核。
+
+**复核** 运行 `tests.test_section`、`tests.test_normal_shooting`、`tests.test_period_doubling`、`tests.test_period_four` 和 `tests.test_shroud_stiffness`。四周期算例 11.75 N/μm 的 H28 漏掉开闭切换而误判稳定，H252 与时域均判为不稳定。固定阶次的极大刚度平衡不保证时间波形可信。
+
+- [2b90e77](https://github.com/tianshao1992/nhp/commit/2b90e774f3a65b73010efdf59cce039ee2273043) Trace four-period contact orbits from both ends and test missed instability from truncated switching times
+- [243a74c](https://github.com/tianshao1992/nhp/commit/243a74c2c5c2dfd015ff45d4c586c70228a6461d) Recover paired cuts at folds and verify two-period contact branches by shooting and half-frequency balance
+- [527e417](https://github.com/tianshao1992/nhp/commit/527e41712fdf405aa54ddbecf773844b1eb01e54) Recover very late slip without masking shear at lift-off and check mixed reactions through extreme stiffness
+- [d63a741](https://github.com/tianshao1992/nhp/commit/d63a741e2990b00116716543fdf08edd340baf30) Verify normal-contact turns by shooting and retain consistent reaction increments at extreme stiffness
 
 ## 2026-12-28 · 共振峰的单位换算、零种子和弱三阶响应
 
@@ -161,6 +181,37 @@ python -m docs.build_pages
 - [28ac811](https://github.com/tianshao1992/nhp/commit/28ac81101a372005c9b561689639bd1a01baab86) Compare GPU direct section solves on the layered rail and handle zero net heat
 - [9f9b994](https://github.com/tianshao1992/nhp/commit/9f9b9948580ef3a18e3190446fef4660986cf538) Offer cuDSS for layered SPD sections and reuse one analysis across cosine modes
 - [4e3d786](https://github.com/tianshao1992/nhp/commit/4e3d786e3e485d036899ce9de99d6a203e2ebc45) Reuse cuDSS symbolic analysis for validated SPD sequences with fixed device storage
+
+## 2026-12-28 · 装配力与剩余间隙的联合灵敏度
+
+**影响** [装配公差](docs/fit_sensitivity.md)支持反向传播静态压力和未接触处的初始间隙。仅考虑压力可能改变导数符号。增加静态集合、闭合弧数量与滑移遗漏检查。
+
+**复核** 运行 `tests.test_shroud_installation`、`tests.test_shroud_peaks` 及三档网格对照。仅移动静态开口点时，原网格最不利方向没有改变任何预载，响应斜率仍约为 0.03086 μm/μm。限局部固定接触集合。
+
+- [7698bd1](https://github.com/tianshao1992/nhp/commit/7698bd1127617f691b7b9d8672aaeba6cdbecf79) Differentiate installed clearances and preload together and reject unresolved contact sensitivities
+
+## 2026-12-28 · 全环扰动、瞬态增益与弱失稳
+
+**影响** 对正压力的双切向接头增加[入滑投影](docs/jenkins_cycle.md)、[整环变分](docs/jenkins_ring.md)与[脉冲能量核算](docs/jenkins_budget.md)。单法向模型另作[临界绕数](docs/shroud_critical_winding.md)、降阶误差检查和[端口折点](docs/shroud_port_folds.md)全阶复核。两种模型的稳定性结论分开使用。
+
+**复核** 运行 98 项 Jenkins 测试，以及 `tests.test_shroud_mesh_symmetry`、`tests.test_shroud_projected_winding`、`tests.test_shroud_critical_winding` 与 `tests.test_shroud_port_folds`。正压力算例用独立 Newmark 轨道核对入滑及扰动增益。低维降阶误差不足以确定圈数时保留未决。
+
+- [9bf5c82](https://github.com/tianshao1992/nhp/commit/9bf5c82ed8ac5ff8b01e232d3408f75f7ecf53bc) Resolve weak disk instabilities and verify phase-dependent impulse growth across slip events
+- [b1d9c23](https://github.com/tianshao1992/nhp/commit/b1d9c23c46f0fa276a66d7bbd7124c1e14db6ef1) Solve unilateral installation loads and compare fixed-fit and fixed-preload shroud resonances
+- [17a1f2b](https://github.com/tianshao1992/nhp/commit/17a1f2b1294eacf037a282362929ac6ad2143595) Reuse closed-contact transfers and distinguish friction memory decay from structural instability
+- [285a437](https://github.com/tianshao1992/nhp/commit/285a4379bdf9ae962ef96a27b279a91f20097099) Resolve pointwise shroud preload sensitivities and verify joint minimum of the forced peak
+- [a60dd35](https://github.com/tianshao1992/nhp/commit/a60dd351648c07090bbc1989318e68ee5483189e) Track transverse boundaries, growing modes and folds under H8 mesh refinement
+
+## 2026-12-28 · 叶冠装配、局部压力与耗能导数
+
+**影响** 建立[法向装配](docs/shroud_installation.md)、逐节点[峰高压力导数](docs/shroud_pressure.md)及闭合接头记忆检查。将[三解和两折点](docs/shroud_branch_resolution.md)的离散滑移与连续事件积分并列，检查摩擦功、伴随导数和非物理的全粘判断。
+
+**复核** 运行 `tests.test_shroud_pressure`、`tests.test_shroud_branch_resolution`、`tests.test_shroud_work_sensitivity` 和 Jenkins 接触测试。中幅解每弧 16 个间隔时，伴随和差分共同漏掉摩擦系数的影响。固定压力与固定过盈必须分别求导。
+
+- [5dd7289](https://github.com/tianshao1992/nhp/commit/5dd7289b0375df421446467017f3c94d72953784) Trace stiffness reversals on matrix-free sections and resolve transient energy growth across the full disk
+- [4c4f630](https://github.com/tianshao1992/nhp/commit/4c4f6306bbf09ac468201a6b0b83873a2a29c6e4) Check two-tangent shroud Floquet multipliers with slip-entry saltation and independent Newmark replay
+- [ca91907](https://github.com/tianshao1992/nhp/commit/ca9190768563a6adce4560f38e8742c5f842539d) Expose missed slip and false zero work sensitivities on three shroud branches and two folds
+- [1e1394e](https://github.com/tianshao1992/nhp/commit/1e1394e34adbf9e908a620614716447670aeb745) Verify shroud fold directions and reject unresolved Krylov reductions in Hill counts
 
 ## 2026-12-28 · 稀疏测试顺序与环境隔离
 
@@ -197,6 +248,32 @@ python -m docs.build_pages
 - [90ad0df](https://github.com/tianshao1992/nhp/commit/90ad0df5ac2119eabb919c486b44e9d05c39a7c0) Close sliding histories on device and benchmark verified CPU and Warp tangent dispatch
 - [4d5a62b](https://github.com/tianshao1992/nhp/commit/4d5a62bb4e47e0418f19993484255455eb49bfa1) Preserve relative harmonic force checks across load scales
 
+## 2026-12-28 · 半角向量传递与力积分对照
+
+**影响** 增加可选的双切向滑移力投影，逐步归一化并在摩擦半径急变时细分。默认仍按角度积分。[方法与失败例](docs/jenkins_half_angle.md)区分局部投影耗时和整个寻峰耗时。
+
+**复核** 运行 `tests.test_jenkins_half_angle`、开闭弧相关测试及四组 H8 预载脚本。与原连续力最大差在 6.59×10⁻¹⁴ N 内，短滑移未必加速，窄弧超出细分预算时拒绝。
+
+- [d4adae4](https://github.com/tianshao1992/nhp/commit/d4adae4808b7e5c7ce439af90bb401f39fed47a3) Cross-check two-tangent slip forces with optional half-angle propagation and guarded local refinement
+
+## 2026-12-28 · 全阶错开解与有限阶增长指数
+
+**影响** [全环校正](docs/shroud_full_symmetry.md)分别定位擦边、折叠和同频多解。[绕数](docs/shroud_winding.md)按空间波数分块并控制每一步的相位变化。适用于单法向模型，不能推断双切向接头的稳定性。
+
+**复核** 运行 `papers.2018_instability_boundary` 下 `full_symmetry`、`symmetry_arcs` 和 `winding` 模块及 `tests.test_shroud_full_symmetry`。原网格 H7、15、31 的七组轨道复算，粗轮廓会漏绕。
+
+- [4143892](https://github.com/tianshao1992/nhp/commit/41438926b8c9d346235ded6f633ed8635099bd10) Resolve full disk symmetry breaking and bound Hill contour steps across all wave numbers
+
+## 2026-12-28 · 双切向连续接触的分离、变分与峰值校正
+
+**影响** [分离端点](docs/jenkins_open.md)处理摩擦半径趋零与重新接触，按[开弧变分](docs/jenkins_open_tangent.md)和[正压变分](docs/jenkins_variation.md)求切线。允许在 Newton 最后一步复用历史，校正频率峰和预载包络谷底。
+
+**复核** 运行 `tests.test_jenkins_open`、`tests.test_jenkins_open_tangent`、`tests.test_jenkins_variation`、`tests.test_shroud_peaks` 和[独立有限元回代与两侧重寻峰](docs/shroud_continuous.md)。H3 与 H7 同一 3 N 工况的法向刚度斜率异号，积分收敛仍需另查谐波截断。
+
+- [f0c0229](https://github.com/tianshao1992/nhp/commit/f0c02294c99a57fdd1dba153792fa536d30176d6) Re-equilibrate continuous friction peaks with shared Gauss variations and verify gradient sign changes
+- [625f5f1](https://github.com/tianshao1992/nhp/commit/625f5f109bb883aafaa68634b9c865bd55c7e9a8) Differentiate separating two-tangent arcs and resolve slow decay at lift-off
+- [12f5972](https://github.com/tianshao1992/nhp/commit/12f59724f0081da8aafeb6961423bda9bfa5f61d) Resolve vanishing friction radii and recontact in continuous two-tangent histories
+
 ## 2026-12-28 · Warp 双切向圆盘投影、Newton 与伴随
 
 **影响** [Warp 双切向叶冠](docs/warp_distributed.md)沿用分布接触的法向事件、周期闭合与锁相判据。显式选择 WarpJenkinsBalance.newton 后，设备执行双切向返回、导数推进与矩阵自由 GMRES，支持转置求解。默认 CPU 路径保留，solve 仍为 Anderson。
@@ -206,6 +283,14 @@ python -m docs.build_pages
 - [c125bc3](https://github.com/tianshao1992/nhp/commit/c125bc36bc1074bb4714f4bb5b790eadf52dc21e) Document the Warp shroud solver and paired EO4 validation
 - [c6ada33](https://github.com/tianshao1992/nhp/commit/c6ada33ab3c6d5a784e6203c04c2772192c7ab8d) Run two-tangent Jenkins histories, phase-aware Newton and adjoint solves with Warp
 - [2130538](https://github.com/tianshao1992/nhp/commit/2130538410c00655d05b69f7b9aea0524696767f) Integrate published EO4 contact model c17ae30 into the Warp feature branch
+
+## 2026-12-28 · 叶冠分区扫频保持相位数一致
+
+**影响** `2020_blade_root_joint` 只在 Anderson 超出步数时，保持相同初值、谐波和时间离散改用 Newton。结果新增 `iteration`，原来的 `first_failure` 继续保留。
+
+**复核** 已运行 `python -m papers.2020_blade_root_joint.fem` 及 `tests.test_petrov_contacts`。固定 64 相位的 39 次计算通过全阶平衡及能量核验。独立双方法试验的失败位置随舍入而变，见[成对比较](docs/distributed_balance.md)。
+
+- [3c4ee73](https://github.com/tianshao1992/nhp/commit/3c4ee7334143beec36d533ad01e71ab09797ac1b) Retry stalled shroud solves with Newton on the same phase grid
 
 ## 2026-12-28 · 相位延拓、横向失稳及对称性破缺
 

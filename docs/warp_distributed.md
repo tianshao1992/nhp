@@ -36,6 +36,27 @@ $$
 
 没有装配全局跨谐波雅可比。每阶柔度仍是稠密矩阵，设备存储随接触点数的平方增长。构造时复制柔度并上传，改变频率或模型后重新构造。线性化对象有可变工作区，不能并发复用。
 
+## 逐点预载与增量反力
+
+两个接头的静态压紧力不同，即使发生相同的法向位移，也可能只有一个接头开离。
+用 `preload_offset` 传入各点相对名义预载的偏差 $b_i$，形状为点数，每项满足 $P+b_i\geq 0$。
+它与预载同单位，尚未乘面积。只给法向试算的直流项加 $b_i$。投影后再去掉这部分静态参考，结构收到的法向增量为
+
+$$
+F_{ni}=a_i\left[\max(P+b_i+k_n u_{ni},0)-(P+b_i)\right].
+$$
+
+例如 $P=k_n=1$，两点位移均为 $-1.25$，面积份额为 $0.25,0.75$。下表的残差取同一组外载与柔度，对应[两点解析算例](../tests/test_warp_distributed.py)的直流平衡。
+
+| 设置 | 开离比例 | 两点法向增量 | 最大位移残差 |
+|---|---|---|---|
+| 忽略偏差 | 1，1 | −0.25，−0.75 | 0.04296875 |
+| 偏差为 0.75，−0.25 | 0，1 | −0.3125，−0.5625 | 0 |
+
+`newton(with_tangent=True)` 返回同一次线性化的轨道和切线，`lin.orbit` 保留预载、开离、滑移和闭合缺陷。
+独立回放时也要将同一偏差传给 `PhaseGrid.reaction`。这些检查仅针对离散解，不能证明相位采样已经收敛。
+Warp 路径使用采样返回映射，连续时间参考仍在 CPU 上计算。
+
 ## 最小复算
 
 安装可选依赖 `python -m pip install ".[warp,fem]"`。以下示例使用 Warp CPU，可将 device 改为 "cuda:0"。使用 newton 调用设备 Krylov 校正，继承的 solve 仍走 Anderson。仅支持 Law 的 return 方法。
@@ -51,13 +72,14 @@ g = np.tile(0.04 * np.eye(3), (2, 1, 1))
 free = np.array([[0, 0, 0], [0.17, 1.3, -1.1j]])
 data = g, free, [1.0], Law(1.1, 0.7, 0.85, 0.46, 64)
 grid = PhaseGrid(2)
-eq = WarpJenkinsBalance(*data, grid=grid, device="cpu")
-orbit = eq.newton()
+options = dict(grid=grid, preload_offset=[0.05])
+eq = WarpJenkinsBalance(*data, **options, device="cpu")
+orbit, lin = eq.newton(with_tangent=True)
+assert orbit is lin.orbit
 q = pairs(orbit.displacement.reshape(free.shape))
-lin = eq.linearize(q)
 rhs = np.ones_like(q)
 z = lin.solve(rhs, transpose=True)
-ref = JenkinsBalance(*data, grid=grid).linearize(q)
+ref = JenkinsBalance(*data, **options).linearize(q)
 assert np.max(abs(ref.residual)) < 1e-9
 assert np.linalg.norm(ref.jacobian.T @ z.ravel() - rhs.ravel()) < 1e-8
 ~~~

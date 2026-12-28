@@ -36,7 +36,7 @@ def groups():
 
 
 def compare(hz, settings, retry=False):
-    """Only reuse the linear solves, each contact solution starts from full stick."""
+    """Retry only a stalled Anderson iteration, preserving the HB equations and seed."""
     terms, area = distributed.maps(hz, max(h for _, h, _ in settings))
     for labels in groups():
         reduced, weights = aggregate(terms, area, labels)
@@ -49,9 +49,14 @@ def compare(hz, settings, retry=False):
                 if not retry or not str(error).startswith("No convergence"):
                     raise
                 failure = str(error)
-                law = replace(law, samples=2 * samples)
-                row, _, _ = distributed.solve(reduced[: h + 1], weights, law)
-            yield dict(**row, initial_samples=samples, first_failure=failure)
+                # 只换非线性迭代，不换相位网格。Keep the failed attempt visible.
+                row, _, _ = distributed.solve(reduced[: h + 1], weights, law, newton=True)
+            yield dict(
+                **row,
+                initial_samples=samples,
+                first_failure=failure,
+                iteration="Newton" if failure else "Anderson",
+            )
 
 
 def main():

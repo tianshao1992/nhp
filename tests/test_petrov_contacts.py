@@ -57,7 +57,7 @@ class ContactTests(unittest.TestCase):
     def test_retry_retains_original_nonconvergence(self):
         attempts = [
             RuntimeError("No convergence, last residual 0.01 um"),
-            (dict(samples=128), None, None),
+            (dict(samples=64), None, None),
         ]
         with (
             patch.object(surface.distributed, "maps", return_value=([], [1])),
@@ -66,7 +66,39 @@ class ContactTests(unittest.TestCase):
         ):
             [row] = surface.compare(2860, [(3, 1, 64)], retry=True)
             self.assertIn("0.01 um", row["first_failure"])
-            self.assertEqual([c.args[2].samples for c in solver.call_args_list], [64, 128])
+            self.assertEqual([c.args[2].samples for c in solver.call_args_list], [64, 64])
+            self.assertEqual([c.kwargs for c in solver.call_args_list], [{}, {"newton": True}])
+            self.assertEqual(row["iteration"], "Newton")
+
+    def test_retry_keeps_non_iteration_errors(self):
+        with (
+            patch.object(surface.distributed, "maps", return_value=([], [1])),
+            patch.object(surface, "groups", return_value=([0],)),
+            patch.object(
+                surface.distributed, "solve", side_effect=RuntimeError("unclosed history")
+            ) as solver,
+        ):
+            with self.assertRaisesRegex(RuntimeError, "unclosed history"):
+                list(surface.compare(2810, [(3, 1, 64)], retry=True))
+            self.assertEqual(solver.call_count, 1)
+
+    @unittest.skipUnless(
+        find_spec("skfem") and MESH.is_file(), "needs cached H8 mesh and scikit-fem"
+    )
+    def test_fixed_grid_four_patch_equilibrium(self):
+        # The Anderson failure varies with BLAS. Check the target, never require a failure.
+        from nhp.forces.jenkins import Law
+
+        for hz, target in [(2810, 7.127547344), (2860, 6.275231598)]:
+            terms, area = surface.distributed.maps(hz, 1)
+            reduced, weights = surface.aggregate(terms, area, surface.groups()[1])
+            row, *_ = surface.distributed.solve(
+                reduced, weights, Law(0.22, 0.10, 3, 0.30, 64), newton=True
+            )
+            self.assertAlmostEqual(row["axial_um"], target, delta=2e-8)
+            self.assertEqual(row["samples"], 64)
+            self.assertLess(row["energy_error_uJ"], 1e-6)
+            self.assertLess(row["jump_error_um"], 2e-9)
 
     @unittest.skipUnless(
         find_spec("skfem") and MESH.is_file(), "needs cached H8 mesh and scikit-fem"

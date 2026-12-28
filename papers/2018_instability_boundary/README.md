@@ -66,5 +66,24 @@ $g=10,k_g=400$ 时，连续接触给出 6.997425 和 8.129779 rad/s，位移峰�
 | 定频求解只得到一根，另外两根在哪里？ | 逐节点法向和两个切向 | [相位延拓、两处折点及幅值峰](../../docs/shroud_branches.md) · `python -m papers.2018_instability_boundary.distributed_folds --split 1` |
 | 只允许与激振同样的对称性，会漏掉哪种失稳？ | 每接头一个法向，按波数分块 | [横向 Floquet 乘子与边界](../../docs/shroud_bloch.md) · `python -m papers.2018_instability_boundary.bloch` |
 | 哪一条不对称轨道能吸引扰动后的响应？ | 同一法向模型，整环独立积分 | [同周期分支与多周期复核](../../docs/shroud_symmetry.md) · `python -m papers.2018_instability_boundary.symmetry --capture --refine` |
+| 擦边和折叠只相距 0.011 Hz，如何分别识别？ | 八个法向接头，全阶端口 | [切支、折叠和峰值](../../docs/shroud_full_symmetry.md) · 分别运行本篇 `full_symmetry` 与 `symmetry_arcs` 模块 |
+| 只找正实乘子会漏掉哪些增长方向？ | 全部波数，有限谐波截断 | [Hill 矩阵与轮廓计数](../../docs/shroud_winding.md) · `python -m papers.2018_instability_boundary.winding` |
+| 加密后，临界点与折叠间距同时收敛吗？ | 法向模型，1,560 至 29,880 自由度每扇区 | [网格迁移和稀疏校正](../../docs/shroud_mesh_symmetry.md) · `python -m papers.2018_instability_boundary.mesh_symmetry` |
+| 端口列数增加，如何复核同频三解与折点？ | 逐节点双切向，最多 256 对 | [载荷和切线方向校正](../../docs/shroud_port_folds.md) · `python -m papers.2018_instability_boundary.port_folds --split 1 --compare all` |
+| 频率已收敛，摩擦耗能和导数是否也可信？ | 同频三根和两个折点，16 对节点 | [时间加密与漏滑](../../docs/shroud_branch_resolution.md) · 分别运行本篇 `branch_resolution` 和 `work_sensitivity` 模块，加入 `--continuous` 复核 |
+| 降阶误差会不会改变失稳计数？ | 法向，复频率柔度 | [静力 Krylov 与整步误差界](../../docs/shroud_projected_winding.md) · `python -m papers.2018_instability_boundary.projected_winding` |
+| 离临界预压很近时，怎样独立核对增长根？ | 法向，29,880 自由度每扇区 | [临界点附近的漏判与直接括根](../../docs/shroud_critical_winding.md) · `python -m papers.2018_instability_boundary.critical_winding --order 15 31` |
 
-后两项着重对照图 11–13 所涉及的失稳边界、乘子和时域验证。它们不含切向摩擦记忆，不能给第一行的三条解作稳定性判定。
+法向模型着重对照图 11–13 所涉及的失稳边界、乘子和时域验证。它不含切向摩擦记忆，不能给第一行的三条解作稳定性判定。
+
+## 双切向摩擦反馈与复乘子
+
+运行 `python -m papers.2018_instability_boundary.jenkins_ring --audit`，将扰动扩展到全环，比较[长期衰减与单周期能量放大](../../docs/jenkins_ring.md)。这个算例要求接头保持正压力。
+
+沿同一轨道改变速度扰动的初始相位，运行 `python -m papers.2018_instability_boundary.jenkins_impulse --audit`，对照[相位优化与非线性重放](../../docs/jenkins_impulse.md)。再运行 `python -m papers.2018_instability_boundary.jenkins_budget`，查看[能量收支](../../docs/jenkins_budget.md)，核对压力反馈及入滑投影各自的贡献。
+
+用 `python -m papers.2018_instability_boundary.jenkins_jumps` 比较[有限扰动下的入滑时刻与能量跳量](../../docs/jenkins_jumps.md)，观察何时会改变接触状态序列。
+
+在[八叶盘双切向粘滑算例](../../docs/jenkins_cycle.md)中，保留每两片重复的扰动，分析入滑时刻的变化怎样影响 Floquet 乘子。运行 `python -m papers.2018_instability_boundary.jenkins_modes --audit`。本例要求全程正压。
+
+在[三自由度连续滑移算例](jenkins_feedback.py)中，保持名义解不变，单独冻结或恢复压力扰动对摩擦半径的作用。接头记忆每周期只剩约 1.55%，但恢复反馈后结构谱半径从 0.93595 升到 1.37566。改变刚度耦合还会出现一对复数乘子穿越单位圆。运行 `python -m papers.2018_instability_boundary.jenkins_feedback`，见[方程与独立时域检查](../../docs/jenkins_memory.md)。这是对稳定性判别的专门检验，参数独立于原文。

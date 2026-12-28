@@ -13,6 +13,7 @@ from .layers import solve_layers
 from .matrices import FEMatrices
 from .pcg import PCG, PCGResult, rigid_body_modes
 from .ports import PortUpdate, port_receptance
+from .preload import NormalState, normal_contact
 from .reduction import craig_bampton
 from .refinement import refine_h8
 from .residual import accurate_residual
@@ -26,6 +27,7 @@ __all__ = [
     "ContactHarmonics",
     "ContactResult",
     "FEMatrices",
+    "NormalState",
     "PCG",
     "PCGResult",
     "PardisoMemory",
@@ -43,6 +45,7 @@ __all__ = [
     "craig_bampton",
     "cudss_sequence",
     "layer_partition",
+    "normal_contact",
     "pardiso64",
     "pardiso_memory",
     "pardiso_sequence",

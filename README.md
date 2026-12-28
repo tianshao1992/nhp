@@ -179,6 +179,7 @@ $$
 | 平衡残差很小，交替运动就算准了吗？ | 检查奇次尺度、跨阶跨度和独立的两周期返回 | [实验 17](docs/methods/17_contact_adaptive.ipynb)分离交替量。[对照实验](docs/contact_adaptive.md)展示跳阶恢复、错误停阶和幅值截面的两种线性解法 |
 | 振幅相同，接触面状态也相同吗？ | 分区守恒、全粘反证和逐谐波有限元回代 | [实验 18](docs/methods/18_shroud_stick.ipynb)检查微滑漏判。[八叶盘算例](docs/shroud_patches.md)中平均接头全程闭合，256 对节点中有 96 对在周期内分离 |
 | 频响上多出的峰是真的吗？ | 相位锁定、双切向解析切线和全阶伴随 | [实验 19](docs/methods/19_sampling_phase.ipynb)比较同一方程的三个、两个和一个峰。[分布叶冠](docs/shroud_peaks.md)逐阶核对峰频与预载灵敏度 |
+| 旧峰频的响应降低，实际峰值会升高吗？ | 逐点预载梯度与峰值包络曲率 | [实验 20](docs/methods/20_pressure_peak.ipynb)给出两片接头的解析解。[八叶盘寻优](docs/shroud_pressure.md)再看预载向外缘转移的收益与限度 |
 | 粘滑与分离怎样改变响应？ | [事件积分](nhp/forces/events.py)、伪弧长延拓 | [接触论文图 2–8](papers/2003_friction_interface/README.md)共 44 条轨迹、16,307 个点，按列明的相位与预载假设，37 个选定读数落在估读容差内 |
 | 改变刚度、间隙或预载时峰值如何变化？ | `ParameterSweep`、`ParameterGrid`、`PeakTrack` | [恒预载摩擦寻优](docs/methods/04_resonance.ipynb)得到该模型基频峰的局部最优预载约 410.17 |
 | 导数不连续时怎样追峰？ | `PeakSearch` 双侧复解、局部重扫、参数二分 | [周期分离](papers/2006_direct_resonance/results/fig4_tracking.csv)的 637 个工况中，574 个光滑峰、41 个尖峰候选，22 个窗内未确认 |

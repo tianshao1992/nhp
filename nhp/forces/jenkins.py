@@ -25,6 +25,8 @@ class Law:
     mu: float
     samples: int = 64
     method: str = "return"
+    rtol: float = 1e-10  # continuous only, samples controls the maximum ODE step
+    transfer: bool = False  # optional positive-contact tangent; replay always uses the ODE
 
     def __post_init__(self):
         values = self.kn, self.kt, self.preload, self.mu
@@ -32,11 +34,17 @@ class Law:
             raise ValueError("Require positive stiffness, nonnegative preload and friction")
         if not isinstance(self.samples, int) or self.samples < 4:
             raise ValueError("Need at least four phase intervals")
-        if self.method not in ("return", "chord"):
-            raise ValueError("Use the sampled return or chord method")
+        if self.method not in ("return", "chord", "continuous"):
+            raise ValueError("Use return, chord or continuous projection")
+        if type(self.transfer) is not bool or (self.transfer and self.method != "continuous"):
+            raise ValueError("Enable transfer only for continuous histories")
+        if not 1e-13 <= self.rtol <= 1e-4:
+            raise ValueError("Use 1e-13 <= rtol <= 1e-4")
 
     @property
     def cycle(self):
+        if self.method == "continuous":
+            raise ValueError("Continuous histories require Fourier coefficients")
         if self.method == "chord":
             from .chord import cycle
 
@@ -240,11 +248,13 @@ def _first_harmonic(trial, law):
 
 
 def _coefficients(q, law):
+    if np.iscomplexobj(q):
+        raise ValueError("Use real Fourier coefficients")
     q = np.asarray(q, dtype=float)
     if q.ndim != 3 or not np.isfinite(q).all():
         raise ValueError("Expected finite Fourier coefficients in three dimensions")
     width = q.shape[2]
-    if q.shape[1] != 3 or width % 2 != 1 or law.samples < width:
+    if q.shape[1] != 3 or width % 2 != 1 or (law.method != "continuous" and law.samples < width):
         raise ValueError("Expected (points, 3, 1+2H) and at least 1+2H samples")
     return q
 
@@ -296,6 +306,10 @@ def stick_violation(q, law):
 
 def project(q, law):
     """Return incremental force, open fraction, sliding flag and history mismatch per point."""
+    if law.method == "continuous":
+        from .jenkins_open import reference
+
+        return reference(q, law, rtol=law.rtol, panels=law.samples)
     q = _coefficients(q, law)
     n, _, width = q.shape
     nh = (width + 1) // 2

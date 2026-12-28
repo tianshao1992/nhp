@@ -102,3 +102,21 @@ $$
 [模型与单位](../../docs/disk_contact.md) · [本篇有限元脚本](fem.py) · [逐图对照表](comparison.csv)
 
 在仓库根目录运行 `python -m papers.2003_friction_interface.fem`，首次使用请先按[文献索引](../README.md)准备网格。结果在本篇 `results/fem/`。
+
+## 从几何过盈求预载
+
+三自由度教学模型可直接运行 `python -m papers.2003_friction_interface.stiffness --continuous`。在 106 Hz 固定频率下，沿[刚度路径](../../docs/shroud_stiffness.md)穿过两处折点，对比三根的耗能。
+
+运行 `python -m papers.2003_friction_interface.normal_shooting` 进行[无摩擦时域复核](../../docs/normal_shooting.md)。运行 `python -m papers.2003_friction_interface.mixed` 对照[超大刚度的反力回代](../../docs/mixed_reaction.md)。
+
+在单周期解的乘子穿过 −1 后，运行 `python -m papers.2003_friction_interface.period_doubling --orders 6 14 30 62 82`。用[双周期轨道及半频响应](../../docs/period_doubling.md)检查追踪到的多解能否由另一套时间离散重现。
+
+运行 `python -m papers.2003_friction_interface.period_four --orders 12 28 60 124 252`，查看[四周期响应的狭窄稳定区间](../../docs/period_four.md)，对照时域传播与谐波平衡给出的开闭时序。
+
+恢复摩擦后，运行 `python -m papers.2003_friction_interface.friction_shooting --extra 5 1 3 7 --until 1e4`。用[事件射击与闭合状态对齐](../../docs/friction_shooting.md)检查重复解和高刚度多解，再用[中央差分重放](../../docs/friction_replay.md)检验冲量、耗能和稳定性。
+
+运行 `python -m papers.2003_friction_interface.friction_boundary --refine`，由两端独立追踪每周期四次闭合的轨道，比较[刚度折点与翻转边界](../../docs/friction_boundary.md)。
+
+[装配与复核](installation.py)先求静态接触力和剩余间隙，再从总位移和增量位移两种坐标独立求振动响应。见[装配方程与刚度导数对照](../../docs/shroud_installation.md)。运行 `python -m papers.2003_friction_interface.installation --harmonics 7 --continuous`，改用 `--stiffness` 可比较同一条峰在固定过盈和固定预载下的灵敏度。
+
+运行 `python -m papers.2003_friction_interface.fit_sensitivity` 比较[装配形状的两种导数](../../docs/fit_sensitivity.md)。加入 `--unloaded`，只移动静态没有压力的节点对，检验振动时的重新接触。

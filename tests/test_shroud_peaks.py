@@ -5,6 +5,7 @@ from dataclasses import replace
 from importlib import import_module
 from importlib.util import find_spec
 from math import tau
+from types import SimpleNamespace
 from unittest.mock import patch
 
 import numpy as np
@@ -28,6 +29,7 @@ from papers.shroud import (
 )
 
 study = import_module("papers.2006_direct_resonance.distributed")
+continuous = import_module("papers.2006_direct_resonance.continuous")
 
 
 class FieldTests(unittest.TestCase):
@@ -97,6 +99,42 @@ class FieldTests(unittest.TestCase):
             self.assertAlmostEqual(d, point.slopes[key], delta=2e-9)
             self.assertAlmostEqual(d, fd, delta=1e-5)
 
+    def test_local_preloads_match_independent_rebalanced_difference_and_full_dual(self):
+        d = np.array([1.0, -2 / 3])
+        m = replace(self.model, law=replace(self.model.law, preload=0.11), preload_offset=0.04 * d)
+        pt = study.evaluate(m, self.hz, by_point=True)
+        eq = m.balance(self.hz)
+        q = pairs(pt.case.orbit.displacement.reshape(eq.free.shape))
+        full, _ = field_adjoint(
+            self.frames, self.hz, pt.case, eq.linearize(q), study.gradient(pt.case), by_point=True
+        )
+        for k, values in pt.local.items():
+            np.testing.assert_allclose(values, full[k], atol=1e-10)
+            self.assertAlmostEqual(values.sum(), pt.slopes[k], delta=1e-10)
+        for direction in (d, *np.eye(2)):
+            values = [
+                study.evaluate(
+                    replace(m, preload_offset=m.preload_offset + a * direction), self.hz, pt
+                ).amplitude
+                for a in (-1e-5, 1e-5)
+            ]
+            fd = (values[1] - values[0]) / 2e-5
+            self.assertAlmostEqual(pt.local["preload"] @ direction, fd, delta=1e-6)
+        for bad in ([1, np.nan], np.eye(2), [1j, 2]):
+            with self.assertRaises(ValueError):
+                study.verify(self.frames, self.model, pt, preload_direction=bad)
+        [(_, row)] = recover(self.frames, self.hz, [pt.case])
+        self.assertLess(row["balance_uJ"], 1e-8)
+
+    def test_constant_receptance_sweep_cannot_create_a_peak_by_resetting_pressure(self):
+        # No modal increment. All three frequencies must give the same amplitude.
+        flat = replace(self.model, modes=[(lam, np.zeros_like(v)) for lam, v in self.modes])
+        tilted = replace(flat, grid=PhaseGrid(2, 0.034), preload_offset=np.array([0.18, -0.12]))
+        center = study.evaluate(tilted, self.hz)
+        self.assertGreater(abs(center.amplitude - study.evaluate(flat, self.hz).amplitude), 1e-5)
+        points = study.sweep(flat, center, count=1)
+        np.testing.assert_allclose([a for _, a in points], center.amplitude, atol=1e-10, rtol=0)
+
     def test_two_sided_peak_check_rejects_a_slope_jump(self):
         def corner(_, f, seed):
             point = study.Point(f, None, {"hz": 1 if f < 100 else -1}, 0)
@@ -120,11 +158,59 @@ class FieldTests(unittest.TestCase):
         with self.assertRaises(ArithmeticError):
             list(recover(self.frames, self.hz, [wrong]))
 
+    def test_envelope_relocates_both_neighbor_peaks(self):
+        model = continuous.continuous(self.model)
+        self.assertIsNone(model.grid.axis)
+
+        def curve(m, f, seed=None):
+            # A(f,p) = 1 − (f−106−45p)² + p², with p relative to the minimum.
+            p = m.law.preload - 0.321
+            x = f - 106 - 45 * p
+            case = SimpleNamespace(law=m.law)
+            return SimpleNamespace(
+                hz=f,
+                case=case,
+                amplitude=1 - x * x + p * p,
+                slopes={"hz": -2 * x, "preload": 90 * x + 2 * p},
+            )
+
+        seed = curve(self.model, 106.01)
+        with patch.object(continuous, "evaluate", curve):
+            path = continuous.trough(model, seed)
+        np.testing.assert_allclose([p.hz for p in path], [105.55, 106, 106.45], atol=1e-9, rtol=0)
+        np.testing.assert_allclose([p.amplitude for p in path], [1.0001, 1, 1.0001], atol=1e-11)
+        with self.assertRaises(ValueError):
+            continuous.trough(model, seed, step=0)
+        with self.assertRaises(ValueError):
+            continuous.stationary(self.model, seed)
+
+    def test_continuous_stationarity_does_not_certify_a_minimum_in_frequency(self):
+        model = continuous.continuous(self.model)
+
+        def bowl(m, f, seed):
+            return SimpleNamespace(hz=f, amplitude=(f - 106) ** 2, slopes={"hz": 2 * (f - 106)})
+
+        with patch.object(continuous, "evaluate", bowl):
+            with self.assertRaisesRegex(ArithmeticError, "maximum"):
+                continuous.stationary(model, SimpleNamespace(hz=106.2))
+
 
 @unittest.skipUnless(
     MESH.is_file() and find_spec("skfem"), "requires cached H8 mesh and scikit-fem"
 )
 class BladeTests(unittest.TestCase):
+    def test_peak_rebalanced_on_continuous_history(self):
+        frames, model, guess, _ = study.prepare(1, 3, 128)
+        seed = study.peak(model, guess, width=0.85)
+        corrected = continuous.continuous(model)
+        point = continuous.stationary(corrected, seed)
+        self.assertAlmostEqual(point.hz, 2805.436555, delta=3e-5)
+        self.assertAlmostEqual(point.amplitude, 7.12239013, delta=2e-6)
+        self.assertGreater(abs(point.hz - seed.hz), 0.005)
+        check = study.verify(frames, corrected, point)
+        self.assertLess(abs(check["full_dA_dhz"]), 2e-8)
+        self.assertAlmostEqual(check["full_dA_dkn"], 1.3201e-5, delta=1e-7)
+
     def test_locked_peak_and_two_grid_origins(self):
         frames, w, x = sectors(1)
         modes = [a.modes() for a in frames]

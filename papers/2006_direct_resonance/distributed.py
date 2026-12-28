@@ -41,6 +41,7 @@ class Point:
     case: Case
     slopes: dict
     residual: float
+    local: dict | None = None
 
     @property
     def amplitude(self):
@@ -56,22 +57,26 @@ class Point:
         )
 
 
-def evaluate(model, hz, seed=None):
+def evaluate(model, hz, seed=None, *, by_point=False):
     """Solve the branch and one adjoint for five independent derivatives."""
     eq = model.balance(hz)
     initial = None if seed is None else seed.case.orbit.displacement
-    orbit = eq.newton(initial, fallback=1e-7)
+    if model.law.method == "continuous":
+        orbit, lin = eq.newton(initial, with_tangent=True)
+    else:
+        orbit = eq.newton(initial, fallback=1e-7)
+        q = pairs(orbit.displacement.reshape(eq.free.shape))
+        # 用差分校正的试步也必须重算解析切线 / Never certify a peak using a fallback.
+        lin = eq.linearize(q)
     case = Case(model.surf, model.law, orbit, model.grid)
-    q = pairs(orbit.displacement.reshape(eq.free.shape))
-    # 用差分校正的试步也必须重算解析切线 / Never certify a peak using a fallback.
-    lin = eq.linearize(q)
     defect = float(np.max(abs(lin.residual)))
     if defect > 2e-9:
         raise ArithmeticError(f"Inconsistent harmonic residual {defect:g}")
     adj = lin.solve(gradient(case), transpose=True)
     columns = dict(hz=model.slope(hz, lin.reaction), **lin.partials)
     slopes = {k: -np.vdot(adj, r) for k, r in columns.items()}
-    return Point(hz, case, slopes, defect)
+    local = lin.contributions(eq.reaction_dual(adj)) if by_point else None
+    return Point(hz, case, slopes, defect, local)
 
 
 def peak(model, guess, *, seed=None, width=2.0, side=0.1):
@@ -138,15 +143,39 @@ def minimum(model, guess, *, bounds=(2.20, 2.40), step=0.01):
     return left, best, right
 
 
-def verify(frames, model, point, solver="scipy"):
+def verify(frames, model, point, solver="scipy", *, preload_direction=None):
     """一次净载荷校正，随后独立重放与转置求解 / Check both primal and dual fields."""
+    if preload_direction is not None and (
+        np.shape(preload_direction) != model.surf.area.shape
+        or np.iscomplexobj(preload_direction)
+        or not np.isfinite(preload_direction).all()
+    ):
+        raise ValueError("Expected one real preload perturbation per point")
     hz = point.hz
     maps = interpolate(model.base, model.modes, model.ref, hz)
     case, history = correct(frames, hz, maps, point.case, solver)
     [(case, row)] = recover(frames, hz, [case], solver)
-    eq = replace(model, law=case.law, grid=case.grid).balance(hz)
+    eq = replace(
+        model,
+        surf=case.surface,
+        law=case.law,
+        grid=case.grid,
+        preload_offset=case.orbit.preload_offset,
+    ).balance(hz)
     q = pairs(case.orbit.displacement.reshape(eq.free.shape))
-    slopes, dual = field_adjoint(frames, hz, case, eq.linearize(q), gradient(case), solver)
+    slopes, dual = field_adjoint(
+        frames,
+        hz,
+        case,
+        eq.linearize(q),
+        gradient(case),
+        solver,
+        by_point=preload_direction is not None,
+    )
+    if preload_direction is not None:
+        direction = slopes["preload"] @ preload_direction
+        slopes = {k: np.sum(v) if k != "hz" else v for k, v in slopes.items()}
+        slopes["tilt"] = direction
     if abs(slopes["hz"]) > 2e-8:
         raise ArithmeticError(f"Unresolved full FE slope {slopes['hz']:g} µm/Hz. Re-anchor here.")
     return dict(
@@ -178,14 +207,20 @@ def locus(model, guess, pressures):
 
 def sweep(model, top, step=1.0, count=16):
     """以校正峰为中心向两边扫频 / Warm-start both sides separately."""
-    current = replace(model, law=top.case.law)
+    current = replace(
+        model,
+        surf=top.case.surface,
+        law=top.case.law,
+        grid=top.case.grid,
+        preload_offset=top.case.orbit.preload_offset,
+    )
     rows = {top.hz: top.amplitude}
     for sign in (-1, 1):
         seed = top.case.orbit.displacement
         for i in range(1, count + 1):
             f = top.hz + sign * i * step
             orbit = current.balance(f).newton(seed, fallback=1e-7)
-            rows[f] = abs(Case(model.surf, current.law, orbit, current.grid).axial)
+            rows[f] = abs(Case(current.surf, current.law, orbit, current.grid).axial)
             seed = orbit.displacement
     return sorted(rows.items())
 
@@ -217,6 +252,30 @@ def plot_locus(model, track, name):
     save(PAPER, name, fig)
 
 
+def prepare(s, h, n, solver="scipy", offset=0.0):
+    """Shared FE anchor and two local frequency guesses in Hz."""
+    if h < 1 or n < max(4, 2 * h + 1) or not np.isfinite(offset):
+        raise ValueError("Need H ≥ 1, N ≥ max(4, 2H+1) and a finite sampling offset")
+    ref, guess, trough = {
+        1: (2800, 2805.5, 2780),
+        2: (2699, 2707.7, 2682),
+        3: (2676, 2685.5, 2660),
+        5: (2662, 2672, 2646),
+    }[s]
+    frames, area, x = sectors(s)
+    modes = [a.modes(solver) for a in frames]
+    base = [frames[j % 2].direct(tau * ref * j, solver) for j in range(h + 1)]
+    model = Anchor(
+        surface(x, area, 0),
+        Law(0.22, 0.10, 3, 0.3, n),
+        base,
+        modes,
+        ref,
+        PhaseGrid(2, tau * offset / n),
+    )
+    return frames, model, guess, trough
+
+
 def main():
     from papers.output import table
 
@@ -230,25 +289,7 @@ def main():
     parser.add_argument("--minimum", action="store_true", help="search the 2.2–2.4 N trough")
     args = parser.parse_args()
     s, h, n = args.split, args.harmonics, args.samples
-    if h < 1 or n < max(4, 2 * h + 1) or not np.isfinite(args.offset):
-        parser.error("Need H ≥ 1, N ≥ max(4, 2H+1) and a finite sampling offset")
-    ref, guess, trough = {
-        1: (2800, 2805.5, 2780),
-        2: (2699, 2707.7, 2682),
-        3: (2676, 2685.5, 2660),
-        5: (2662, 2672, 2646),
-    }[s]
-    frames, area, x = sectors(s)
-    modes = [a.modes(args.solver) for a in frames]
-    base = [frames[j % 2].direct(tau * ref * j, args.solver) for j in range(h + 1)]
-    model = Anchor(
-        surface(x, area, 0),
-        Law(0.22, 0.10, 3, 0.3, n),
-        base,
-        modes,
-        ref,
-        PhaseGrid(2, tau * args.offset / n),
-    )
+    frames, model, guess, trough = prepare(s, h, n, args.solver, args.offset)
     name = f"axial_s{s}_h{h}_n{n}_shift{args.offset:g}"
     point = peak(model, guess)
     check = verify(frames, model, point, args.solver)

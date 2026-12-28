@@ -71,8 +71,17 @@ def sectors(split):
 class Surface:
     area: np.ndarray
     lift: sparse.csr_matrix
+    offset: np.ndarray | None = None  # local DC coordinates in µm at zero structural displacement
 
-    def project(self, responses):
+    def __post_init__(self):
+        if self.offset is not None and (
+            np.shape(self.offset) != (len(self.area), 3)
+            or np.iscomplexobj(self.offset)
+            or not np.isfinite(self.offset).all()
+        ):
+            raise ValueError("Expected three finite real reference coordinates per patch")
+
+    def project(self, responses, *, derivative=False):
         """G = Lᵀ G_node L. The final port is driven at h=1 only."""
         n = self.lift.shape[1]
         g = np.empty((len(responses), n, n), complex)
@@ -81,6 +90,8 @@ class Surface:
             g[h] = self.lift.T @ a[:-1, :-1] @ self.lift
             if h == 1:
                 free[h] = self.lift.T @ a[:-1, -1]
+        if self.offset is not None and not derivative:
+            free[0] = np.ravel(self.offset)
         return g, free
 
     def solve(self, responses, law, *, mix=1.0, initial=None):
@@ -166,12 +177,16 @@ def field_slope(frames, hz, case, solver="scipy"):
     return pairs(result.reshape(len(result), -1))
 
 
-def field_adjoint(frames, hz, case, lin, gradient, solver="scipy", *, limit=4):
+def field_adjoint(
+    frames, hz, case, lin, gradient, solver="scipy", *, limit=4, by_point=False, offset=False
+):
     """全阶伴随校正 / Apply the exact transposed transfer to the dual loads.
 
     Only for real EO4 constraints and complex symmetric dynamic stiffness.
     Use the interpolated Jacobian as a preconditioner. The final residual
     and all five sensitivities use sparse harmonic solves with no modal cutoff.
+    Set by_point to return arrays for the contact parameters, keeping hz scalar.
+    With offset=True, also return the DC port gradient ∂J/∂offset at every patch.
     """
     if np.max(abs(case.orbit.reaction - lin.reaction)) > 1e-9:
         raise ValueError("The tangent must refer to the recovered orbit")
@@ -199,7 +214,12 @@ def field_adjoint(frames, hz, case, lin, gradient, solver="scipy", *, limit=4):
             error = dual - gradient + (lin.force_jacobian.T @ z.ravel()).reshape(dual.shape)
             history.append(float(np.linalg.norm(error)))
             if history[-1] <= 1e-9 * np.linalg.norm(gradient):
-                slopes = {name: -np.vdot(z, r) for name, r in lin.force_partials.items()}
+                slopes = lin.contributions(z)
+                if not by_point:
+                    slopes = {name: values.sum() for name, values in slopes.items()}
+                if offset:
+                    # R = q + G F − free. The offset enters only the DC term of free.
+                    slopes["offset"] = dual[:, :, 0].copy()
                 slopes["hz"] = -np.vdot(phasors(dual), column).real
                 return slopes, history
             if step < limit:
@@ -217,13 +237,18 @@ class Anchor:
     modes: list
     ref: float
     grid: PhaseGrid = PhaseGrid()
+    preload_offset: np.ndarray | None = None
 
     def balance(self, hz):
         g, free = self.surf.project(interpolate(self.base, self.modes, self.ref, hz))
-        return JenkinsBalance(g, free, self.surf.area, self.law, grid=self.grid)
+        return JenkinsBalance(
+            g, free, self.surf.area, self.law, grid=self.grid, preload_offset=self.preload_offset
+        )
 
     def slope(self, hz, force):
-        g, free = self.surf.project(response_slope(self.modes, hz, len(self.base) - 1))
+        g, free = self.surf.project(
+            response_slope(self.modes, hz, len(self.base) - 1), derivative=True
+        )
         return pairs((g @ force.reshape(*free.shape, 1))[..., 0] - free).ravel()
 
 
@@ -279,6 +304,8 @@ def _recover(frames, hz, cases, solver, block):
                     c, row = cases[i], checks[i]
                     jump = c.surface.lift.T @ (b @ u) * 1e6
                     actual[i][h] = jump.reshape(-1, 3)
+                    if h == 0 and c.surface.offset is not None:
+                        actual[i][h] += c.surface.offset
                     row["fe_N"] = max(row["fe_N"], np.linalg.norm(z @ u - f))
                     row["jump_um"] = max(
                         row["jump_um"], np.max(abs(actual[i][h] - c.orbit.displacement[h]))
@@ -291,7 +318,12 @@ def _recover(frames, hz, cases, solver, block):
                         row["damping_uJ"] += 1e6 * pi * h * omega * np.vdot(u, cu).real
     for c, a, row in zip(cases, actual, checks):
         # 由回代位移重新走一周期 / Re-project instead of trusting the HB reaction.
-        force = c.grid.reaction(pairs(a.reshape(len(a), -1)), c.surface.area, c.law)
+        force = c.grid.reaction(
+            pairs(a.reshape(len(a), -1)),
+            c.surface.area,
+            c.law,
+            preload_offset=c.orbit.preload_offset,
+        )
         delta = force - c.orbit.reaction
         row["reaction_N"] = np.max(abs(delta))
         # Bound the full nonlinear residual without retaining the displacement fields.
@@ -301,6 +333,16 @@ def _recover(frames, hz, cases, solver, block):
         )
         row["balance_uJ"] = abs(row["input_uJ"] - row["damping_uJ"] - c.orbit.work.sum())
     return checks
+
+
+class RecoveryError(ArithmeticError):
+    """Expose failed diagnostics without counting the orbit as verified."""
+
+    def __init__(self, case, checks):
+        self.checks = checks
+        super().__init__(
+            f"FE recovery failed for {case.law}, {len(case.surface.area)} patches: {checks}"
+        )
 
 
 def recover(frames, hz, cases, solver="scipy", *, responses=None, block=16):
@@ -322,9 +364,7 @@ def recover(frames, hz, cases, solver="scipy", *, responses=None, block=16):
             and min(c.orbit.work) > -1e-9
             and max(c.orbit.defect) < 1e-10
         ):
-            raise ArithmeticError(
-                f"FE recovery failed for {c.law}, {len(c.surface.area)} patches: {row}"
-            )
+            raise RecoveryError(c, row)
         yield c, row
 
 
@@ -358,6 +398,9 @@ def correct(frames, hz, responses, case, solver, *, limit=5):
                 return case, history
             if step == limit:
                 break
-            balance = JenkinsBalance(g, shifted, surf.area, law, grid=case.grid)
-            case = Case(surf, law, balance.solve(initial=case.orbit.displacement), case.grid)
+            balance = JenkinsBalance(
+                g, shifted, surf.area, law, grid=case.grid, preload_offset=case.orbit.preload_offset
+            )
+            solve = balance.newton if law.method == "continuous" else balance.solve
+            case = Case(surf, law, solve(initial=case.orbit.displacement), case.grid)
     raise ArithmeticError(f"Full-order correction did not converge: {history}")

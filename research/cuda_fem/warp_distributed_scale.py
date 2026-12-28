@@ -50,7 +50,7 @@ def problem(points):
 def certify(cpu, q, expected, orbit):
     """Replay the original CPU contact law on the computed, phase-locked grid."""
     x = pairs(orbit.displacement.reshape(cpu.free.shape))
-    f = cpu.grid.reaction(x, cpu.area, cpu.law)
+    f = cpu.grid.reaction(x, cpu.area, cpu.law, preload_offset=cpu.preload_offset)
     rhs = cpu.free - (cpu.g @ f.reshape(*cpu.free.shape, 1))[..., 0]
     residual = float(np.max(abs(x - pairs(rhs))))
     difference = float(np.linalg.norm(x - q) / np.linalg.norm(q))

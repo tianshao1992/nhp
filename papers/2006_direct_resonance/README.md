@@ -183,3 +183,5 @@ $$
 在相同八叶盘上把平均接头换成 16 到 256 对独立节点，法向开闭和两个切向滑动共用一套接触历史。依照图 8–10 提出的问题，比较各预载的局部频响、受迫峰轨迹及其谷底。每个频率驻点都要求两侧斜率和幅值支持局部极大。3 N 驻点和谷底候选另做全阶回代与伴随复核。
 
 运行 `python -m papers.2006_direct_resonance.distributed --minimum --locus`。见[代码](distributed.py)、[方法、误差与单位](../../docs/shroud_peaks.md)和[采样产生伪峰的最小实验](../../docs/methods/19_sampling_phase.ipynb)。核验局部共振不代表覆盖整条频响或全部稳定解。
+
+进一步运行 `python -m papers.2006_direct_resonance.continuous --harmonics 7 --minimum --kn-check`，从离散轨道出发，改用连续滑移与周期变分重求峰值。原网格 3 N 下 H3 与 H7 的法向刚度灵敏度符号相反。见[H3 到 H41、四档网格与差分重求](../../docs/shroud_continuous.md)。

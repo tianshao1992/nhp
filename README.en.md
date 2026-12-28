@@ -106,6 +106,8 @@ The [paper catalog](papers/README.md) covers 30 Petrov entries and the Wang isol
 
 **Are all the peaks real?** [Lab 19](docs/methods/19_sampling_phase.ipynb) compares three sampling grids with an analytic first-harmonic solution. The [distributed shroud study](docs/shroud_peaks.md) checks the resulting forced peaks and sensitivities against independent sparse field and adjoint solves.
 
+**Can the response fall at the old resonance while the peak grows?** [Lab 20](docs/methods/20_pressure_peak.ipynb) shows the reversal with two friction patches. The [eight-blade study](docs/shroud_pressure.md) then tests how moving preload toward the outer edge changes the peak at fixed total load.
+
 ```bash
 git clone https://github.com/tianshao1992/nhp.git
 cd nhp

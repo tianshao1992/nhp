@@ -316,6 +316,14 @@ def project_and_tangent(q, law, *, fallback=None, backend=None, fast_windows=Fal
     q = _coefficients(q, law)
     if fallback is not None and (not np.isfinite(fallback) or fallback <= 0):
         raise ValueError("Expected a positive finite fallback step")
+    if law.method == "continuous":
+        if law.transfer:
+            from .jenkins_transfer import project_and_tangent as periodic_transfer
+
+            return periodic_transfer(q, law)
+        from .jenkins_variation import continuous_tangent
+
+        return continuous_tangent(q, law, rtol=law.rtol, panels=law.samples)
     analytic = law.method == "return"
     result, jac, bad = _evaluate(q, law, analytic, backend, fast_windows)
     if not analytic:

@@ -9,6 +9,7 @@ import numpy as np
 from scipy.sparse.linalg import splu
 
 from nhp.forces.jenkins import Law
+from nhp.harmonic.distributed import JenkinsBalance
 from nhp.harmonic.jenkins import solve_jenkins
 from nhp.models.ndcsi4 import shroud_map
 from papers.disk import ALPHA, BETA, geometry
@@ -48,7 +49,7 @@ def maps(hz, order=3):
     return terms, weights
 
 
-def solve(terms, area, law, *, lumped=False):
+def solve(terms, area, law, *, lumped=False, newton=False):
     """一组柔度供两种离散使用 / Use identical FE states and loads in both comparisons."""
     area = np.asarray(area)
     if not np.all(area > 0) or not np.isclose(np.sum(area), 1) or len(terms) < 2:
@@ -59,7 +60,10 @@ def solve(terms, area, law, *, lumped=False):
     # q0 and G in µm and µm/N at each harmonic. ΔN = N - preload.
     response = np.array([lift.T @ (m.b @ m.response) for m in terms]) * 1e6
     q0, g = response[:, :, 0], response[:, :, 1:] @ lift
-    orbit = solve_jenkins(g, q0, weights, law)
+    if newton:
+        orbit = JenkinsBalance(g, q0, weights, law).newton()
+    else:
+        orbit = solve_jenkins(g, q0, weights, law)
     qh, fh, work = orbit.displacement, orbit.reaction, orbit.work
     opened, slip, defect = orbit.opened, orbit.slipped, orbit.defect
     # 逐阶回代到有限元方程 / Reconstruct every FE harmonic in metres.

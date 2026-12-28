@@ -11,12 +11,14 @@ def _models(cpu, device, compare, *, scale=False):
 
     args = cpu.g, cpu.free, cpu.area, cpu.law
 
+    options = dict(grid=cpu.grid, preload_offset=cpu.preload_offset)
+
     def warp(**kw):
-        return WarpJenkinsBalance(*args, grid=cpu.grid, device=device, **kw)
+        return WarpJenkinsBalance(*args, **options, device=device, **kw)
 
     models = {"cpu": cpu, "warp": warp()}
     if compare:
-        models["cpu_fast"] = JenkinsBalance(*args, grid=cpu.grid, fast_windows=True)
+        models["cpu_fast"] = JenkinsBalance(*args, **options, fast_windows=True)
         models["resident"] = warp(resident=True)
         models["events"] = warp(resident=True, fast_windows=True)
         if scale:
