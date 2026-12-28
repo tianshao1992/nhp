@@ -46,6 +46,7 @@ CHAPTERS.extend(
         ("rotor-fe", "整盘与 CPU/GPU 对照", DOCS / "rotor_fem.md"),
         ("mistuning-transfer", "预压失谐与反向行波", DOCS / "mistuning_transfer.md"),
         ("blade-mistuning", "逐叶刚度失谐与全阶复核", DOCS / "blade_mistuning.md"),
+        ("rotor-aerodynamics", "旋转热预载与气动反馈", DOCS / "rotor_aerodynamics.md"),
         ("disk-mesh", "网格、峰值与多解核查", DOCS / "disk_refinement.md"),
         ("shroud-patches", "叶冠分区与微滑漏判", DOCS / "shroud_patches.md"),
         ("jenkins-tangent", "双切向摩擦的解析切线", DOCS / "jenkins_tangent.md"),

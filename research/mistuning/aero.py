@@ -25,9 +25,46 @@ SPEED = 1680.0  # rad/s
 
 
 @dataclass(frozen=True)
-class Aero:
+class Feedback:
+    """单模态气动反馈 / Positive ND means exp(+i·ND·θ) in physical sector order."""
+
     coefficients: np.ndarray  # complex modal stiffness [s⁻²], APDL index = signed ND mod 22
     coordinate: np.ndarray  # q = coordinate @ u_sector, including blade-root DOFs
+
+    def __post_init__(self):
+        if (
+            self.coordinate.ndim != 1
+            or np.iscomplexobj(self.coordinate)
+            or self.coefficients.ndim != 1
+            or not self.coefficients.size
+            or not np.isfinite(self.coordinate).all()
+            or not np.isfinite(self.coefficients).all()
+        ):
+            raise ValueError("Expected a real mode coordinate and finite ND coefficients")
+
+    def apply(self, u):
+        """Physical nodal forces for the full ring, columns in increasing sector order."""
+        if u.shape != (len(self.coordinate), len(self.coefficients)):
+            raise ValueError("Inconsistent blade size or sector count")
+        q = self.coordinate @ u
+        force = np.fft.ifft(self.coefficients * np.fft.fft(q))
+        return self.coordinate[:, None] * force
+
+    def project(self, sector, free):
+        """One rank-one block per NHP wave. Its phase is exp(−i·n·θ)."""
+        n, _, m = free.shape
+        if n != len(self.coefficients):
+            raise ValueError("Expected a feedback coefficient per sector")
+        matrix = np.zeros((n * m, n * m), complex)
+        for j, v in enumerate(free):
+            row = (self.coordinate @ sector.trace(j, n)) @ v
+            block = slice(j * m, (j + 1) * m)
+            matrix[block, block] = self.coefficients[-j] * np.outer(row.conj(), row)
+        return matrix
+
+
+@dataclass(frozen=True)
+class Aero(Feedback):
     mode: np.ndarray  # sector xyz, zero off the blade, phi.T @ M @ phi = 1
     frequency: float  # Hz, fixed-interface mode, not an assembled-disk frequency
     static_residual: float

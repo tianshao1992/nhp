@@ -40,10 +40,35 @@ class Check:
     tips: np.ndarray
     residuals: list[float]
     converged: bool
+    state: np.ndarray | None = None
+
+
+def action(sector, delta, loss, y, w2, feedback=None):
+    """Z(ω)y in independent physical coordinates, w2 is the squared angular frequency."""
+    u = sector.expand(y)
+    elastic = sector.k @ u + (sector.blade @ u) * delta
+    forces = (1 + 1j * loss) * elastic - w2 * (sector.m @ u)
+    if feedback is not None:
+        forces += feedback.apply(u)
+    return sector.assemble(forces)
 
 
 def balance(
-    sector, basis, free, inverse, delta, eo, hz, loss, *, modes=3, tol=1e-6, limit=16, correct=True
+    sector,
+    basis,
+    free,
+    inverse,
+    delta,
+    eo,
+    hz,
+    loss,
+    *,
+    modes=3,
+    tol=1e-6,
+    limit=16,
+    correct=True,
+    feedback=None,
+    keep_state=False,
 ):
     """Recover every physical DOF and measure ||f−Zq||₂/||f||₂ after every update.
 
@@ -60,16 +85,13 @@ def balance(
     w2 = (2 * np.pi * hz) ** 2
     z = 1 + 1j * loss
     small = z * k - w2 * np.eye(len(k))
+    if feedback is not None:
+        small += feedback.project(sector, v)
     phase = np.exp(-2j * np.pi * eo * np.arange(n) / n)
     load = sector.assemble(sector.force[:, None] * phase)
     scale = np.linalg.norm(load)
     if not 0 < scale < np.inf:
         raise ValueError("Expected a nonzero finite assembled force")
-
-    def action(y):
-        u = sector.expand(y)
-        elastic = sector.k @ u + (sector.blade @ u) * delta
-        return sector.assemble(z * elastic - w2 * (sector.m @ u))
 
     def coarse(r):
         # Only the correction is reduced. Test residuals in free physical coordinates.
@@ -81,13 +103,13 @@ def balance(
     y = coarse(load)
     history = []
     for iteration in range(limit + 1):
-        r = load - action(y)
+        r = load - action(sector, delta, loss, y, w2, feedback)
         relative = float(np.linalg.norm(r) / scale)
         history.append(relative)
         if not np.isfinite(relative) or relative <= tol or relative > 1e8 or iteration == limit:
             break
         step = inverse(r) / z
         if correct:
-            step += coarse(r - action(step))
+            step += coarse(r - action(sector, delta, loss, step, w2, feedback))
         y += step
-    return Check(sector.expand(y)[sector.tip], history, relative <= tol)
+    return Check(sector.expand(y)[sector.tip], history, relative <= tol, y if keep_state else None)
