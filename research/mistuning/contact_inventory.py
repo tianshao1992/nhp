@@ -8,7 +8,7 @@ import numpy as np
 from nhp.continuation.section import Section
 from research.mistuning.contact import SCATTER, Structure
 from research.mistuning.contact_path import ShroudBranch
-from research.mistuning.contact_return import Basis, newmark, same_sequence
+from research.mistuning.contact_return import Basis, EventMismatch, changed_joints, newmark
 
 
 def intersections(paths, hz, order, *, atol=1e-6):
@@ -40,8 +40,31 @@ def match(reference, index, replay):
     return distances[index], other
 
 
-def inventory(model, paths, hz, order, modes, *, steps=0, extrema=False):
+def replay_sequence(cycle, orbit, steps, order, *, max_steps=None):
+    """After a missed event, require two consecutive matching grids from the same state."""
+    limit = steps if max_steps is None else max_steps
+    if not 16 <= steps <= limit:
+        raise ValueError("Expected 16 <= steps <= max_steps")
+    required = 1
+    while steps <= limit:
+        replay = newmark(cycle, orbit.initial, steps, order=order)
+        changed = changed_joints(orbit, replay)
+        if changed:
+            print("Newmark-mismatch", steps, "joints", changed, flush=True)
+            required = 2
+        else:
+            required -= 1
+            if not required:
+                return steps, replay
+            print("Newmark-confirm", steps, "one matching grid", flush=True)
+        steps *= 2
+    raise EventMismatch(f"Newmark event sequence unconfirmed within {limit} steps")
+
+
+def inventory(model, paths, hz, order, modes, *, steps=0, max_steps=None, extrema=False):
     """Check HB balance, shoot from each state, and retain failures by input row."""
+    if (steps and steps < 16) or (max_steps is not None and not 16 <= steps <= max_steps):
+        raise ValueError("Set --newmark >= 16 and --max-steps >= --newmark for refinement")
     roots = list(intersections(paths, hz, order))
     if not roots:
         raise ValueError("No intersections at the requested frequency")
@@ -88,12 +111,12 @@ def inventory(model, paths, hz, order, modes, *, steps=0, extrema=False):
                     flush=True,
                 )
                 if steps:
-                    replay = newmark(cycle, shot.orbit.initial, steps, order=order)
-                    if not same_sequence(shot.orbit, replay):
-                        raise ArithmeticError("Newmark changed the event sequence")
+                    used, replay = replay_sequence(
+                        cycle, shot.orbit, steps, order, max_steps=max_steps
+                    )
                     print(
                         "Newmark",
-                        steps,
+                        used,
                         max(abs(replay.end - shot.orbit.initial)),
                         replay.work_error,
                         "max opening error",
@@ -115,6 +138,9 @@ if __name__ == "__main__":
     parser.add_argument("--order", type=int, default=15)
     parser.add_argument("--modes", type=int, nargs="+", default=[48, 96])
     parser.add_argument("--newmark", type=int, default=0)
+    parser.add_argument(
+        "--max-steps", type=int, help="Allow doubling only when the replay misses an event"
+    )
     parser.add_argument("--extrema", action="store_true", help="Locate bracketed normal extrema")
     args = parser.parse_args()
     inventory(
@@ -124,5 +150,6 @@ if __name__ == "__main__":
         args.order,
         args.modes,
         steps=args.newmark,
+        max_steps=args.max_steps,
         extrema=args.extrema,
     )

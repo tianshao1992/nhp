@@ -34,6 +34,15 @@ python -m docs.build_pages
 
 </details>
 
+## 2026-12-29 · 航空燃机叶轮与失谐叶冠时域复核
+
+**影响** TD-13 扇区新增曲边网格检查、两种绑定和移位频响对照。八叶盘按接头记录漏检，显式启用步数加密时在首次错序后要求连续两档同序。
+
+**复核** 运行 `python -m unittest tests.test_curved_t10 tests.test_impeller_response tests.test_contact_window_rotor`。见 `docs/impeller_response.md` 和 `research/mistuning/contact_window.md`。移位法对照相同模型，网格和绑定仍有偏差。截面统计与条件返回谱不证明全阶稳定或解集完备。
+
+- [5a24cb2](https://github.com/tianshao1992/nhp/commit/5a24cb2f9b2095acf746f7465a02bdb5af263f13) Refine independent shroud replays after missed slip and compare 200 section states
+- [43996c3](https://github.com/tianshao1992/nhp/commit/43996c3068b513e51f701ba36b06871dc3978271) Check curved impeller elements, prestressed modes and shifted frequency response against TD13
+
 ## 2026-12-29 · 面积参考相消、接触验收与叶轮频响
 
 **影响** [双切向接触](docs/distributed_balance.md)在弱参考基波下用缩放的乘积拆分复算面积加权相角，复用稀疏残差的乘积算法。导数与回溯不直接对极端幅值平方。普通回放和带切线的校正使用同一补偿加减法。同步主线[叶轮曲面单元与频响](docs/impeller_response.md)。
@@ -42,7 +51,6 @@ python -m docs.build_pages
 
 - [27da58a](https://github.com/tianshao1992/nhp/commit/27da58ab5dc3b337d87edab70a743474cd4cdeb4) Merge main through 43996c3 and verify curved impeller elements and shifted solves
 - [c591942](https://github.com/tianshao1992/nhp/commit/c5919425bd3b65972fe8ef2aef9999db11e28030) Stabilize weak phase references and reconcile replay with Newton acceptance
-- [43996c3](https://github.com/tianshao1992/nhp/commit/43996c3068b513e51f701ba36b06871dc3978271) Check curved impeller elements, prestressed modes and shifted frequency response against TD13
 
 ## 2026-12-29 · 失谐整环候选排序与争峰复核
 

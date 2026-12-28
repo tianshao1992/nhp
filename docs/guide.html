@@ -12989,7 +12989,227 @@ a_h-i b_h=\frac{2}{L}e^{-ih\phi}\sum_{k=0}^{L-1} q_k e^{-2\pi i h k/L}.
 </annotation></semantics></math></p>
 <p>常数项取均值。把全部 8 个接头对齐到同一激振相位，计算回放系数到自身 H15 初值及最近其他初值的距离。若后者更小或相等，就不接受这次逐根核验。该条件只检验这组候选中的对应关系，不能排除没有被发现的解。</p>
 <p>打开法向极值检查并把回放加密到 32768 步，96+24 与 192+24 的 54 次回放均回到原候选邻域。到自身的最大距离为 0.00309 μm，到其他初值的最小距离为 1.00379 μm，逐个距离比均小于 0.00089。开口时长占比的最大绝对差为 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>6.54</mn><mo>×</mo><msup><mn>10</mn><mrow><mi>−</mi><mn>8</mn></mrow></msup></mrow><annotation encoding="application/x-tex">6.54\times10^{-8}</annotation></semantics></math>，相对功误差不超过 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>8.75</mn><mo>×</mo><msup><mn>10</mn><mrow><mi>−</mi><mn>8</mn></mrow></msup></mrow><annotation encoding="application/x-tex">8.75\times10^{-8}</annotation></semantics></math>。这些误差衡量相同模型的两种积分和识别方法，无法衡量接触面积平均带来的物理误差。</p>
-<h2>5. 复算</h2>
+<h2>5. 十二个频率截面上有多少条解能衰减？</h2>
+<p>在五条路径上统一用 H31 计算。每个频率分别按全部谐波系数去重，得到 200 个截面交点。沿一条支路扫过不同频率会反复计到同一支，因而不能把它们说成 200 条独立支路。每个交点都重新做 96+24、192+24 两次事件打靶，检查法向极值、周期闭合、返回矩阵和独立 Newmark 回放。</p>
+<p>下表按每个交点条件返回矩阵中 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="false" form="prefix">|</mo><mi>λ</mi><mo stretchy="false" form="prefix">|</mo><mo>&gt;</mo><mn>1</mn><mo>+</mo><msup><mn>10</mn><mrow><mi>−</mi><mn>7</mn></mrow></msup></mrow><annotation encoding="application/x-tex">|\lambda|&gt;1+10^{-7}</annotation></semantics></math> 的特征值个数分组。复共轭对计两个实方向。两档模态逐个交点的分组相同。最后一列包含在交点数中，单独标出含永久粘着记忆的交点。</p>
+<table>
+<colgroup>
+<col style="width: 12%" />
+<col style="width: 12%" />
+<col style="width: 12%" />
+<col style="width: 12%" />
+<col style="width: 12%" />
+<col style="width: 12%" />
+<col style="width: 12%" />
+<col style="width: 12%" />
+</colgroup>
+<thead>
+<tr>
+<th style="text-align: right;">Hz</th>
+<th style="text-align: right;">H31 交点</th>
+<th style="text-align: right;">衰减</th>
+<th style="text-align: right;">1 个放大方向</th>
+<th style="text-align: right;">2 个</th>
+<th style="text-align: right;">3 个</th>
+<th style="text-align: right;">4 个</th>
+<th style="text-align: right;">含永久粘着</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: right;">3218</td>
+<td style="text-align: right;">5</td>
+<td style="text-align: right;">1</td>
+<td style="text-align: right;">2</td>
+<td style="text-align: right;">2</td>
+<td style="text-align: right;">0</td>
+<td style="text-align: right;">0</td>
+<td style="text-align: right;">2</td>
+</tr>
+<tr>
+<td style="text-align: right;">3222</td>
+<td style="text-align: right;">19</td>
+<td style="text-align: right;">1</td>
+<td style="text-align: right;">6</td>
+<td style="text-align: right;">4</td>
+<td style="text-align: right;">3</td>
+<td style="text-align: right;">5</td>
+<td style="text-align: right;">6</td>
+</tr>
+<tr>
+<td style="text-align: right;">3225</td>
+<td style="text-align: right;">25</td>
+<td style="text-align: right;">1</td>
+<td style="text-align: right;">7</td>
+<td style="text-align: right;">9</td>
+<td style="text-align: right;">5</td>
+<td style="text-align: right;">3</td>
+<td style="text-align: right;">8</td>
+</tr>
+<tr>
+<td style="text-align: right;">3228</td>
+<td style="text-align: right;">27</td>
+<td style="text-align: right;">1</td>
+<td style="text-align: right;">9</td>
+<td style="text-align: right;">10</td>
+<td style="text-align: right;">4</td>
+<td style="text-align: right;">3</td>
+<td style="text-align: right;">5</td>
+</tr>
+<tr>
+<td style="text-align: right;">3236.33</td>
+<td style="text-align: right;">21</td>
+<td style="text-align: right;">2</td>
+<td style="text-align: right;">9</td>
+<td style="text-align: right;">6</td>
+<td style="text-align: right;">1</td>
+<td style="text-align: right;">3</td>
+<td style="text-align: right;">1</td>
+</tr>
+<tr>
+<td style="text-align: right;">3236.34</td>
+<td style="text-align: right;">23</td>
+<td style="text-align: right;">3</td>
+<td style="text-align: right;">10</td>
+<td style="text-align: right;">6</td>
+<td style="text-align: right;">1</td>
+<td style="text-align: right;">3</td>
+<td style="text-align: right;">1</td>
+</tr>
+<tr>
+<td style="text-align: right;">3240</td>
+<td style="text-align: right;">21</td>
+<td style="text-align: right;">2</td>
+<td style="text-align: right;">8</td>
+<td style="text-align: right;">6</td>
+<td style="text-align: right;">2</td>
+<td style="text-align: right;">3</td>
+<td style="text-align: right;">0</td>
+</tr>
+<tr>
+<td style="text-align: right;">3250</td>
+<td style="text-align: right;">19</td>
+<td style="text-align: right;">2</td>
+<td style="text-align: right;">7</td>
+<td style="text-align: right;">5</td>
+<td style="text-align: right;">2</td>
+<td style="text-align: right;">3</td>
+<td style="text-align: right;">0</td>
+</tr>
+<tr>
+<td style="text-align: right;">3258.925</td>
+<td style="text-align: right;">11</td>
+<td style="text-align: right;">2</td>
+<td style="text-align: right;">3</td>
+<td style="text-align: right;">3</td>
+<td style="text-align: right;">2</td>
+<td style="text-align: right;">1</td>
+<td style="text-align: right;">0</td>
+</tr>
+<tr>
+<td style="text-align: right;">3259.8345</td>
+<td style="text-align: right;">13</td>
+<td style="text-align: right;">2</td>
+<td style="text-align: right;">4</td>
+<td style="text-align: right;">4</td>
+<td style="text-align: right;">2</td>
+<td style="text-align: right;">1</td>
+<td style="text-align: right;">0</td>
+</tr>
+<tr>
+<td style="text-align: right;">3260</td>
+<td style="text-align: right;">11</td>
+<td style="text-align: right;">2</td>
+<td style="text-align: right;">3</td>
+<td style="text-align: right;">3</td>
+<td style="text-align: right;">2</td>
+<td style="text-align: right;">1</td>
+<td style="text-align: right;">0</td>
+</tr>
+<tr>
+<td style="text-align: right;">3290</td>
+<td style="text-align: right;">5</td>
+<td style="text-align: right;">2</td>
+<td style="text-align: right;">1</td>
+<td style="text-align: right;">1</td>
+<td style="text-align: right;">1</td>
+<td style="text-align: right;">0</td>
+<td style="text-align: right;">0</td>
+</tr>
+<tr>
+<td style="text-align: right;">合计</td>
+<td style="text-align: right;">200</td>
+<td style="text-align: right;">21</td>
+<td style="text-align: right;">69</td>
+<td style="text-align: right;">59</td>
+<td style="text-align: right;">25</td>
+<td style="text-align: right;">26</td>
+<td style="text-align: right;">23</td>
+</tr>
+</tbody>
+</table>
+<p>21 个衰减交点都没有永久粘着。其余 179 个至少有一个放大方向，含永久粘着的 23 个在冻结偏置后仍然如此。3236.33 到 3236.34 Hz 多出一对交点，其中一个属于闭环 A，谱半径约 0.994872。3259.8345 Hz 虽比相邻两个截面多两个交点，衰减交点仍只有两个。逐点统计不能证明截面之间没有其他变化。</p>
+<p>H31 整环物理相对残差最大 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>2.64</mn><mo>×</mo><msup><mn>10</mn><mrow><mi>−</mi><mn>11</mn></mrow></msup></mrow><annotation encoding="application/x-tex">2.64\times10^{-11}</annotation></semantics></math>，相对功误差最大 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>3.12</mn><mo>×</mo><msup><mn>10</mn><mrow><mi>−</mi><mn>10</mn></mrow></msup></mrow><annotation encoding="application/x-tex">3.12\times10^{-10}</annotation></semantics></math>。400 次时域回放在下述加密后全部通过逐接头事件和最近邻检查，开口占比误差最大 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>6.56</mn><mo>×</mo><msup><mn>10</mn><mrow><mi>−</mi><mn>8</mn></mrow></msup></mrow><annotation encoding="application/x-tex">6.56\times10^{-8}</annotation></semantics></math>，相对功误差最大 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>1.08</mn><mo>×</mo><msup><mn>10</mn><mrow><mi>−</mi><mn>7</mn></mrow></msup></mrow><annotation encoding="application/x-tex">1.08\times10^{-7}</annotation></semantics></math>。这些检查分别衡量截断方程和降阶时域模型。</p>
+<p><strong>最接近误认解支的一处</strong>在 3259.8345 Hz。用“到自身距离 / 到最近其他候选距离”的最大值来观察，越靠近 1 越难区分。96、192、256、320 个模态均附加 24 个静力向量，分别为 0.4405、0.0130、0.0140、0.0141。前两档用 32768 步，后两档用 65536 步。四档均认回原候选，放大方向分组不变。后两档没有继续单调改善，距离还受 H31 参照自身截断误差影响。</p>
+<h2>功平衡很好，仍会漏掉一次正向滑移</h2>
+<p>3222 Hz 闭环 A 的第 2 个交点（文件中从零计数的第 1 行），接头 8 在负滑移后进入粘着，开口前还有很短的正滑移。以 96+24 时域轨道的截面为相位原点，</p>
+<p><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>θ</mi><mrow><mi mathvariant="normal">s</mi><mi mathvariant="normal">l</mi><mi mathvariant="normal">i</mi><mi mathvariant="normal">p</mi></mrow></msub><mo>=</mo><mn>3.1625741011</mn><mo>,</mo><mspace width="1.0em"></mspace><msub><mi>θ</mi><mrow><mi mathvariant="normal">o</mi><mi mathvariant="normal">p</mi><mi mathvariant="normal">e</mi><mi mathvariant="normal">n</mi></mrow></msub><mo>=</mo><mn>3.1626307781</mn><mo>,</mo><mspace width="1.0em"></mspace><mfrac><mrow><mi mathvariant="normal">Δ</mi><mi>θ</mi></mrow><mrow><mn>2</mn><mi>π</mi></mrow></mfrac><mo>≃</mo><mn>9.02</mn><mo>×</mo><msup><mn>10</mn><mrow><mi>−</mi><mn>6</mn></mrow></msup><mi>.</mi></mrow><annotation encoding="application/x-tex">
+\theta_\mathrm{slip}=3.1625741011,\quad
+\theta_\mathrm{open}=3.1626307781,\quad
+\frac{\Delta\theta}{2\pi}\simeq 9.02\times10^{-6}.
+</annotation></semantics></math></p>
+<p>32768 步的相位间隔约为短段宽度的 3.38 倍。即使开口时长和功积分都很准确，记录到的顺序仍可能变成粘着直接开口。65536 步恰好捕捉到了它，步距依然大于短段宽度，改变起始相位后未必仍能捕捉。</p>
+<table>
+<colgroup>
+<col style="width: 21%" />
+<col style="width: 15%" />
+<col style="width: 21%" />
+<col style="width: 21%" />
+<col style="width: 21%" />
+</colgroup>
+<thead>
+<tr>
+<th style="text-align: right;">每周期步数</th>
+<th>96+24 事件顺序</th>
+<th style="text-align: right;">相对功误差</th>
+<th style="text-align: right;">开口占比最大绝对差</th>
+<th style="text-align: right;">主乘子方向误差</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: right;">32768</td>
+<td>漏正滑移</td>
+<td style="text-align: right;"><math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>7.49</mn><mo>×</mo><msup><mn>10</mn><mrow><mi>−</mi><mn>12</mn></mrow></msup></mrow><annotation encoding="application/x-tex">7.49\times10^{-12}</annotation></semantics></math></td>
+<td style="text-align: right;"><math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>2.24</mn><mo>×</mo><msup><mn>10</mn><mrow><mi>−</mi><mn>9</mn></mrow></msup></mrow><annotation encoding="application/x-tex">2.24\times10^{-9}</annotation></semantics></math></td>
+<td style="text-align: right;">拒收</td>
+</tr>
+<tr>
+<td style="text-align: right;">65536</td>
+<td>一致</td>
+<td style="text-align: right;"><math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>1.08</mn><mo>×</mo><msup><mn>10</mn><mrow><mi>−</mi><mn>11</mn></mrow></msup></mrow><annotation encoding="application/x-tex">1.08\times10^{-11}</annotation></semantics></math></td>
+<td style="text-align: right;"><math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>5.06</mn><mo>×</mo><msup><mn>10</mn><mrow><mi>−</mi><mn>10</mn></mrow></msup></mrow><annotation encoding="application/x-tex">5.06\times10^{-10}</annotation></semantics></math></td>
+<td style="text-align: right;"><math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>1.86</mn><mo>×</mo><msup><mn>10</mn><mrow><mi>−</mi><mn>5</mn></mrow></msup></mrow><annotation encoding="application/x-tex">1.86\times10^{-5}</annotation></semantics></math></td>
+</tr>
+<tr>
+<td style="text-align: right;">131072</td>
+<td>一致</td>
+<td style="text-align: right;"><math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>2.79</mn><mo>×</mo><msup><mn>10</mn><mrow><mi>−</mi><mn>12</mn></mrow></msup></mrow><annotation encoding="application/x-tex">2.79\times10^{-12}</annotation></semantics></math></td>
+<td style="text-align: right;"><math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>1.30</mn><mo>×</mo><msup><mn>10</mn><mrow><mi>−</mi><mn>10</mn></mrow></msup></mrow><annotation encoding="application/x-tex">1.30\times10^{-10}</annotation></semantics></math></td>
+<td style="text-align: right;"><math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>7.41</mn><mo>×</mo><msup><mn>10</mn><mrow><mi>−</mi><mn>6</mn></mrow></msup></mrow><annotation encoding="application/x-tex">7.41\times10^{-6}</annotation></semantics></math></td>
+</tr>
+<tr>
+<td style="text-align: right;">262144</td>
+<td>一致</td>
+<td style="text-align: right;"><math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>2.06</mn><mo>×</mo><msup><mn>10</mn><mrow><mi>−</mi><mn>12</mn></mrow></msup></mrow><annotation encoding="application/x-tex">2.06\times10^{-12}</annotation></semantics></math></td>
+<td style="text-align: right;"><math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>3.51</mn><mo>×</mo><msup><mn>10</mn><mrow><mi>−</mi><mn>11</mn></mrow></msup></mrow><annotation encoding="application/x-tex">3.51\times10^{-11}</annotation></semantics></math></td>
+<td style="text-align: right;"><math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>2.67</mn><mo>×</mo><msup><mn>10</mn><mrow><mi>−</mi><mn>6</mn></mrow></msup></mrow><annotation encoding="application/x-tex">2.67\times10^{-6}</annotation></semantics></math></td>
+</tr>
+</tbody>
+</table>
+<p>方向误差为 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="false" form="postfix">∥</mo><mi>D</mi><msub><mi>P</mi><mrow><mi mathvariant="normal">N</mi><mi mathvariant="normal">M</mi></mrow></msub><mi>v</mi><mo>−</mo><mi>λ</mi><mi>v</mi><msub><mo stretchy="false" form="postfix">∥</mo><mn>2</mn></msub></mrow><annotation encoding="application/x-tex">\|D P_\mathrm{NM}v-\lambda v\|_2</annotation></semantics></math>。从事件打靶返回矩阵取单位特征向量 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>v</mi><annotation encoding="application/x-tex">v</annotation></semantics></math>，对其实部和虚部分别施加 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>±</mi><msup><mn>10</mn><mrow><mi>−</mi><mn>6</mn></mrow></msup></mrow><annotation encoding="application/x-tex">\pm10^{-6}</annotation></semantics></math> 的实扰动，独立积分一周后中心差分并合并。192+24 模型在最细档得到主乘子模 1.011138，实测方向增益 1.011139，方向误差 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>2.98</mn><mo>×</mo><msup><mn>10</mn><mrow><mi>−</mi><mn>6</mn></mrow></msup></mrow><annotation encoding="application/x-tex">2.98\times10^{-6}</annotation></semantics></math>。在同一网格将扰动减为四分之一和十六分之一，误差分别为 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>3.07</mn><mo>×</mo><msup><mn>10</mn><mrow><mi>−</mi><mn>6</mn></mrow></msup></mrow><annotation encoding="application/x-tex">3.07\times10^{-6}</annotation></semantics></math>、<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>3.14</mn><mo>×</mo><msup><mn>10</mn><mrow><mi>−</mi><mn>6</mn></mrow></msup></mrow><annotation encoding="application/x-tex">3.14\times10^{-6}</annotation></semantics></math>。把微分步长一味缩小不能替代时间离散收敛。</p>
+<p>默认仍然拒收任何事件错序。显式提供 <code>--max-steps</code> 时，首次不一致后每次将步数加倍，从相同初态重算，连续两档一致才接受。每次错序保留接头编号与步数，达到上限仍不能确认则失败。初始网格已经同序时不自动加密。这是逐接头事件检查，不保证局部力峰值、接触冲量或所有扰动方向已收敛。</p>
+<h2>6. 复算</h2>
 <p>先按<a href="../research/mistuning/contact.md">模型说明</a>准备网格。以下命令从仓库根目录执行。第一个测试无需网格。后两条分别重建两个 H47 局部弧段并核验定频根、折点和擦边。增加 <code>--newmark 32768</code> 可交叉检查，极短开口可能还要加密时间步并检查 <code>same_sequence</code>。检查每条输出中的 <code>failed</code> 和事件顺序，不能只看进程退出码。</p>
 <pre class="bash"><code>python -m unittest tests.test_contact_window_rotor -v
 python -m research.mistuning.contact_window --window narrow --order 47 --modes 96 128 160 192
@@ -13008,6 +13228,22 @@ for name in through loop 97 169 182; do
 done
 python -m research.mistuning.contact_inventory &quot;$out&quot;/{through,loop,97,169,182}.npz --modes 48 96 192 --newmark 16384
 python -m research.mistuning.contact_inventory &quot;$out&quot;/{through,loop,97,169,182}.npz --modes 96 192 --newmark 32768 --extrema</code></pre>
+<p>完整复算时，贯通支与四条闭环均在擦边处拆段。下面命令会保留固定步长失败的对照。进一步复核窄窗时，在 3259.8345 和 3236.34 Hz 改用 <code>--modes 256 320 --newmark 65536</code>。主乘子方向核查调用 <a href="../research/mistuning/contact_return.py">gain</a>，对指定交点使用 <code>gain(cycle, shot, steps, eps=1e-6)</code>。</p>
+<pre class="bash"><code>out=research/mistuning/results/sections31
+cuts=(3218 3222 3225 3228 3236.33 3236.34 3240 3250 3258.925 3259.8345 3260 3290)
+for name in through loop 97 169 182; do
+  case &quot;$name&quot; in
+    through|loop) start=(--family &quot;$name&quot;) ;;
+    *) start=(--trial &quot;$name&quot;) ;;
+  esac
+  python -m research.mistuning.contact_path &quot;${start[@]}&quot; --order 31 --split-grazing --hz &quot;${cuts[@]}&quot; --output &quot;$out/$name.npz&quot;
+done
+files=(&quot;$out&quot;/{through,loop,97,169,182}.npz)
+for f in &quot;${cuts[@]}&quot;; do
+  python -m research.mistuning.contact_inventory &quot;${files[@]}&quot; --hz &quot;$f&quot; --order 31 --modes 96 192 --newmark 32768 --max-steps 262144 --extrema || exit 1
+done
+# 去掉自适应加密，预期在 3222 Hz 接头 8 返回非零状态
+python -m research.mistuning.contact_inventory &quot;${files[@]}&quot; --hz 3222 --order 31 --modes 96 192 --newmark 32768 --extrema</code></pre>
 <p>下例复算接头 7 漏检短暂开口的对照。原始基线直接调用 <code>Cycle.shoot</code>，以便观察不含额外分离判断的行为。</p>
 <pre class="python"><code>from research.mistuning.contact import SCATTER, Structure
 from research.mistuning.contact_return import Basis, Cycle

@@ -43,6 +43,40 @@ def oscillator():
 
 
 class GrazingTests(unittest.TestCase):
+    def test_require_two_matching_grids_after_a_missed_slip(self):
+        from contextlib import redirect_stdout
+        from io import StringIO
+        from types import SimpleNamespace
+        from unittest.mock import patch
+
+        from research.mistuning.contact_inventory import inventory, replay_sequence
+
+        labels = ((7, "positive"), (7, "open"))
+        orbit = SimpleNamespace(initial=np.zeros(2), changes=labels)
+        ok = SimpleNamespace(transitions=labels)
+        miss = SimpleNamespace(transitions=labels[1:])
+        with self.assertRaises(ValueError):
+            inventory(None, [], 3222, 31, [96], max_steps=128)
+        for limit, replays in [(None, [miss]), (32, [miss, ok]), (64, [miss, ok, miss])]:
+            with (
+                patch("research.mistuning.contact_inventory.newmark", side_effect=replays),
+                redirect_stdout(StringIO()),
+                self.assertRaises(EventMismatch),
+            ):
+                replay_sequence(None, orbit, 16, 3, max_steps=limit)
+        log = StringIO()
+        with (
+            patch(
+                "research.mistuning.contact_inventory.newmark",
+                side_effect=[miss, ok, miss, ok, ok],
+            ) as run,
+            redirect_stdout(log),
+        ):
+            self.assertEqual(replay_sequence(None, orbit, 16, 3, max_steps=256), (256, ok))
+        self.assertIn("Newmark-mismatch 16 joints (8,)", log.getvalue())
+        self.assertEqual([call.args[2] for call in run.call_args_list], [16, 32, 64, 128, 256])
+        self.assertTrue(all(call.args[1] is orbit.initial for call in run.call_args_list))
+
     def test_phase_registration_and_branch_change(self):
         from research.mistuning.contact_inventory import match
 
