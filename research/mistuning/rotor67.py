@@ -57,8 +57,8 @@ def constraints(x, blade, disk, fixed, low, high):
     return t0 + tie @ t0, t1 + tie @ t1
 
 
-def sector(path=td45.DEFAULT, *, neighbors=4, order=3):
-    """不运行厂商程序 / Stationary approximation, SI units, no centrifugal or aero feedback."""
+def inputs(path=td45.DEFAULT):
+    """不运行厂商程序 / Read TD-45 in SI units. All node and DOF indices are zero-based."""
     with Path(path).open("rb") as source:
         if hashlib.file_digest(source, "sha256").hexdigest() != td45.ARCHIVE_SHA:
             raise ValueError("Expected the ANSYS 2025 R1 TD-45 archive")
@@ -77,18 +77,26 @@ def sector(path=td45.DEFAULT, *, neighbors=4, order=3):
         raise ValueError("Incomplete blade stiffness pattern")
     labels, x, cells, faces = td45.read_mesh(deck, 1)
     np.testing.assert_array_equal(labels, np.arange(1, len(x) + 1))
-    groups = (td45.component(deck, name) for name in ("_FIXEDSU", "CYCLIC_M01L", "CYCLIC_M01H"))
-    t0, t1 = constraints(x, faces[0] - 1, faces[2] - 1, *groups)
+    groups = tuple(
+        td45.component(deck, name) for name in ("_FIXEDSU", "CYCLIC_M01L", "CYCLIC_M01H")
+    )
     surface = deck.split("eblock,10,,,2280\n")[1].split("\n-1")[0].split("\n", 1)[1]
     panels = np.fromstring(surface, dtype=int, sep=" ").reshape(2280, 13)[:, 5:] - 1
     samples = np.loadtxt(data.split("[Data]")[1].strip().splitlines()[1:], delimiter=",")
+    tip = 3 * td45.component(deck, "BLADETIP").item() + 2
+    return x, cells - 1, [a - 1 for a in faces], groups, panels, samples, tip, delta
+
+
+def sector(path=td45.DEFAULT, *, neighbors=4, order=3):
+    """静止结构 / No centrifugal or aero feedback in the baseline."""
+    x, cells, faces, groups, panels, samples, tip, delta = inputs(path)
+    t0, t1 = constraints(x, faces[0], faces[2], *groups)
     load, distances = pressure(x, panels, samples, neighbors=neighbors, order=order)
     print(
         f"Nearest pressure point [mm] p50/p95/max: {1e3 * np.percentile(distances, [50, 95, 100])}"
     )
     print(f"Resultant [N]: {load.reshape(-1, 3).sum(0)}")
-    tip = 3 * td45.component(deck, "BLADETIP").item() + 2
-    blade = assemble_h20(x, cells[:1140] - 1, young=220e9, density=7840)
-    disk = assemble_h20(x, cells[1140:] - 1, young=220e9, density=7840)
+    blade = assemble_h20(x, cells[:1140], young=220e9, density=7840)
+    disk = assemble_h20(x, cells[1140:], young=220e9, density=7840)
     print(f"Free DOFs: {t0.shape[1]} per sector, {len(delta) * t0.shape[1]} in the ring")
     return Sector(blade.K + disk.K, blade.M + disk.M, blade.K, t0, t1, load, tip), delta
