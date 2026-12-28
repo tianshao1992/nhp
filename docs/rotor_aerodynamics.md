@@ -120,7 +120,25 @@ print(np.linalg.norm(u-ref) / np.linalg.norm(ref))
 
 厂商图在固定频率的第 2、5 片仅差约一个像素，本程序分别为 70.84 和 61.87 μm。最大值误差明显大于整圈平均误差。频率轴配准、振型归一、载荷空间插值、积分规则和接触绑定都需要分开评估。未运行 MAPDL 或 CFX，也未取得运行实测。不能据此评定疲劳寿命或任意失谐盘的稳定性。
 
-## 5　复算
+## 5　频率对了，振幅也会对吗？
+
+将前面的总拉格朗日模型保留为默认基线。加入 `--solid-tie` 后，整盘采用[叶根体插值、对数应力与自动积分](../research/mistuning/rotor_steady.md)。三项改动的单独影响见链接中的四组同网格试验。外力、失谐值、损耗、单叶气动系数及求解精度不变。失谐仍只作用于同一热态的叶身刚度。下面逐行使用相同的厂商频点。
+
+| 量 | 原模型 | 修订模型 | 参考 |
+|---|---:|---:|---:|
+| 调谐 EO2 首频，Hz | 524.138 | 522.694 | 522.69、522.70 |
+| 调谐 50 点包络相对差 | 24.51% | 9.42% | 图 45.19 |
+| 调谐 522.76 Hz 逐叶幅值相对差 | 3.10% | 9.13% | 图 45.20 |
+| 失谐含气动 50 点包络相对差 | 18.17% | 17.48% | 图 45.27 |
+| 失谐含气动 50 点最大值，μm | 84.81 | 85.06 | 79.99 |
+| 失谐含气动 522.76 Hz 最大值，μm | 70.84 | 59.88 | 56.67 |
+| 失谐含气动 522.76 Hz 逐叶幅值相对差 | 10.89% | 7.80% | 图 45.28 |
+
+修订模型把调谐共振移近 522.76 Hz，改善了整带曲线，却让这个频点的调谐振幅偏大。含气动的失谐盘在更密的 0.02 Hz 网格上于 517.00 Hz 达到 85.19 μm，第 10 片控制。把气动反馈关掉，变为 516.92 Hz 的 140.88 μm，仍由第 10 片控制。固定频率 522.76 Hz 下，第 2、5 片分别为 59.88 和 55.91 μm。只核对一个频点容易误判控制叶片。
+
+对修订模型重复前述 12 次物理空间检查，最大相对残差 $2.88\times10^{-7}$ 以内，叶尖复向量相对差在无气动和有气动时分别低于 $3.47\times10^{-5}$ 和 $1.40\times10^{-5}$。这些离散方程误差比读图差异小得多。优先查压力映射、气动投影和约束假设。分块加速约 8.24 倍的测量只涉及同一物理模型的内力和刚度装配，不计求解及扫频。
+
+## 6　复算
 
 按[数据说明](../research/full_annulus/td45.md)取得原包。只在 `--reference` 时联网读取公开图片。先设置单线程和 [PARDISO](../research/sparse_solvers/README.md) 环境。最后一条是预期可能失败的对照。
 
@@ -128,6 +146,7 @@ print(np.linalg.norm(u-ref) / np.linalg.norm(ref))
 python -m unittest tests.test_finite_spin tests.test_wave_feedback tests.test_rotor_reference
 python -m research.mistuning.rotating --solver pardiso --timing --verify
 python -m research.mistuning.rotating --solver pardiso --reference
+python -m research.mistuning.rotating --solver pardiso --solid-tie --timing --reference --verify
 python -m research.mistuning.rotating --solver pardiso --steps 10
 python -m research.mistuning.rotating --solver pardiso --no-predictor
 ~~~
