@@ -103,6 +103,69 @@ class ResidualTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             accurate_residual(a, x, 1.0)
 
+    def test_long_hub_row_needs_both_residuals_on_the_stored_matrix(self):
+        # Uniform heating of a weakly cooled hub and 128 leaves. In exact
+        # arithmetic the field is one. Check the rounded entries, not this ideal.
+        n, c, h = 128, 0.1, 3e-8
+        a = np.diag(np.r_[n * c, np.full(n, c)] + h)
+        a[0, 1:] = a[1:, 0] = -c
+        a = sparse.csr_matrix(a)
+        b = np.full(n + 1, h)
+        loads = np.column_stack([b, -2 * b, 0 * b])
+        solver = PCG(a)
+        schur = SchurPCG(a, np.r_[-1, np.arange(n) // 16])
+        warm = solver.solve(b, x0=np.ones_like(b))
+        cases = (
+            warm,
+            solver.solve(b),
+            block_pcg(solver, loads),
+            schur.solve(b),
+            schur.solve(loads, batch_size=3),
+        )
+        for result in cases:
+            self.assertTrue(result.converged)
+            X = result.x.reshape(len(b), -1)
+            for j, x in enumerate(X.T):
+                rhs = loads[:, j]
+                reported = [np.ravel(result.residual)[j], np.ravel(result.scaled_residual)[j]]
+                if not rhs.any():
+                    assert_array_equal(x, 0)
+                    assert_array_equal(reported, 0)
+                    continue
+                # A black-box independent audit of both norms, including
+                # the large diagonal and the stored 0.1 off-diagonals.
+                r = np.empty_like(x)
+                for i in range(len(x)):
+                    row = slice(a.indptr[i], a.indptr[i + 1])
+                    dot = sum(
+                        Fraction(float(k)) * Fraction(float(x[m]))
+                        for k, m in zip(a.data[row], a.indices[row], strict=True)
+                    )
+                    r[i] = float(Fraction(float(rhs[i])) - dot)
+                w = solver.scale
+                exact = [
+                    np.linalg.norm(r) / np.linalg.norm(rhs),
+                    np.linalg.norm(w * r) / np.linalg.norm(w * rhs),
+                ]
+                self.assertLessEqual(max(exact), 1e-8)
+                assert_allclose(reported, exact, rtol=5e-13, atol=0)
+        self.assertEqual(warm.steps, 0)
+        assert_array_equal(warm.x, 1.0)
+        self.assertFalse(solver.solve(b, maxiter=1).converged)
+
+    def test_rounding_can_move_a_short_row_across_the_stopping_threshold(self):
+        # The stored product is exactly 1 - 2^-54. Nearest-even rounds it to one.
+        a = sparse.csr_matrix([[1 + 2.0**-27]])
+        x = np.array([1 - 2.0**-27])
+        b = np.array([1 + 1e-8])
+        target = (b[0] - 1 + 2.0**-55) / b[0]
+        self.assertLess((b - a @ x)[0] / b[0], target)
+        self.assertGreater((b[0] - 1 + 2.0**-54) / b[0], target)
+        result = PCG(a).solve(b, x0=x, rtol=target)
+        self.assertTrue(result.converged)
+        self.assertGreater(result.steps, 0)
+        self.assertLess(abs(accurate_residual(a, result.x, b)[0]) / b[0], target)
+
     def test_ordinary_problems_stay_on_the_sparse_path(self):
         a = sparse.eye(24, format="csr")
         with patch("nhp.fem.residual.accurate_residual", side_effect=AssertionError):

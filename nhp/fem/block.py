@@ -96,7 +96,9 @@ def block_pcg(solver: PCG, b, *, rtol=1e-8, maxiter=1500):
     unchanged = False
     while True:
         x = _host(u) * amp
-        true = _checked_residual(solver.host, x, b, solver.scale, rtol * nb * amp, rtol * ns * amp)
+        true = _checked_residual(
+            solver.host, x, b, solver.scale, rtol * nb * amp, rtol * ns * amp, solver._roundoff
+        )
         true /= amp
         raw = _column_norms(true) / nb
         scaled = _column_norms(weight * true) / ns

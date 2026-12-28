@@ -379,15 +379,33 @@ print(check.stationary, check.gain, check.rank, check.lower)
 
 ### 大刚度下的平衡复核 / Cancellation in the equilibrium check
 
-当多个大内力抵消时，即使已经从原矩阵重算，普通浮点乘加也可能给出零残差。令 $\epsilon$ 为双精度机器精度，$D=\mathrm{diag}(A)$。`PCG`、`block_pcg` 和 `SchurPCG` 在主机验收时逐列检查
+当多个大内力抵消时，即使从原矩阵重算，普通稀疏乘加也可能把残差低估一个数量级。设 $D=\mathrm{diag}(A)$，$w_i=1/\sqrt{D_{ii}}$。旧判据只比较 $\epsilon\|Dx\|_2$ 和 $\epsilon\|D^{1/2}x\|_2$ 与两种残差目标，忽略了一行中许多项依次累加的误差。
+
+取 128 个叶节点接到一个中心节点，每条边热导 $c=0.1$，各节点散热和供热均为 $h=3\times10^{-8}$。方程为 $(c L+hI)x=h\mathbf 1$，其中 $L$ 为无权星形图的拉普拉斯矩阵。理想温度处处为 1。由于浮点存储的中心对角元 $128c+h$ 已经过一次舍入，验收时必须按实际存储的各项乘加，不能直接认定均温解的残差为零。
+
+| 路径 | 旧报告值 | 旧解有理数复算 | 新解有理数复算 | 迭代步数变化 |
+|---|---:|---:|---:|---:|
+| PCG，初值为 1 | 7.77e−9 | 8.59e−8 | 2.07e−9 | 1 → 0 |
+| PCG，零初值 | 6.56e−9 | 6.92e−8 | 2.07e−9 | 3 → 5 |
+| 块 PCG，首列 | 1.35e−9 | 5.25e−8 | 2.07e−9 | 6 → 4 |
+| Schur PCG，单列和批量首列 | 3.06e−9 | 7.36e−8 | 2.12e−9 | 21 → 2 |
+
+表中为未缩放相对残差。两种容差均为 $10^{-8}$，故旧解全部超限。批量采用 $[b,-2b,0]$，Schur 以中心为界面，每 16 个叶节点为一组。用 `fractions.Fraction` 按存储值独立求每一行的和，转回双精度后计算原始与加权二范数。旧热启动甚至把已合格的均温解改成了不合格解。复算见[残差测试](../tests/test_residual.py)。
+
+`PCG`、`block_pcg` 和 `SchurPCG` 在主机对每列筛选。设 $m_i$ 为第 $i$ 行存储项数，$z=\max_j |x_j/w_j|$，则
 
 $$
-\epsilon\|Dx\|_2\ge \tau\|b\|_2
-\quad\text{或}\quad
-\epsilon\|D^{1/2}x\|_2\ge \tau_s\|D^{-1/2}b\|_2.
+\sum_j |a_{ij}x_j| \le z\sum_j|a_{ij}|w_j,\qquad
+p_i=(m_i+1)\epsilon\sum_j|a_{ij}|w_j .
 $$
 
-这里 $\tau,\tau_s$ 为原始和缩放残差的相对容差。触发任一条件时，用 [Dekker 乘积分拆](../nhp/fem/residual.py) 计算 $a_{ij}x_j=p_{ij}+\ell_{ij}$，逐行将 $-b_i$、乘积及低位一起交给 `math.fsum` 求和再取反。此指标基于对角项，不能给出严格的舍入误差上界。可显式复核任意实 CSR 矩阵和单列或多列解。
+用双精度机器精度 $\epsilon$ 估计各项乘加的累计影响。建模时只保留 $\|p\|_2$ 和 $\|w p\|_2$ 两个标量，$w p$ 表示逐项乘积。每次验收分别取对应的标量 $C$、当前残差范数 $v$ 和绝对目标 $t$。若 $z C+8\epsilon v\ge\min(t,|v-t|)$，则用 [Dekker 乘积分拆](../nhp/fem/residual.py) 计算 $a_{ij}x_j=p_{ij}+\ell_{ij}$，逐行将 $-b_i$、乘积及低位交给 `math.fsum` 求和再取反。靠近通过边界的短行也要复核。这里的误差估计用于筛选，浮点计算未使用区间包络。最终仍用原来的两种容差判断，零载荷列保持零解。
+
+~~~bash
+python -m unittest tests.test_residual tests.test_pcg tests.test_block_pcg tests.test_schur
+~~~
+
+代价是建模时多读一次 CSR。单线程 CPU 对公开钢轨 79,841 阶、553,921 个非零元的直接解做残差复核，阈值 $10^{-8}$。先预热一对，再交替次序六对。建立两个筛选标量的中位时间 3.80 ms。单列检查中位时间从 0.965 到 0.898 ms，前四列一起检查从 5.66 到 6.11 ms，未触发补偿。这是验收部分的成本，整次求解还取决于预条件和迭代次数。可直接复核任意实 CSR 的单列或多列解。
 
 ~~~python
 from nhp.fem import accurate_residual

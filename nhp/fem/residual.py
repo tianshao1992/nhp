@@ -194,28 +194,52 @@ def accurate_residual(a, x, b):
     return r
 
 
-def _checked_residual(a, x, b, scale, raw_target, scaled_target):
-    """Check whether diagonal terms alone threaten either absolute target.
+def _roundoff_limits(a, scale):
+    """Screen raw and Jacobi-scaled CSR sums using two reusable scalar factors.
 
-    This is a cancellation indicator, not a bound on the rounding error.
-    仅在原方程复核或重启时使用，内部迭代仍用常规稀疏乘法。
+    For z=max |x_j/scale_j|, sum_j |a_ij x_j| <= z sum_j |a_ij| scale_j.
+    All callers have a stored positive diagonal, hence no empty rows.
     """
+    ptr = a.indptr
+    eps = np.finfo(float).eps
+    bound = np.empty_like(scale)
+    start = 0
+    with np.errstate(over="ignore", under="ignore"):
+        while start < len(scale):
+            first = int(ptr[start])
+            stop = max(start + 1, int(np.searchsorted(ptr, first + 65536, side="right")) - 1)
+            entries = slice(first, ptr[stop])
+            weights = np.abs(a.data[entries]) * scale[a.indices[entries]]
+            sums = np.add.reduceat(weights, ptr[start:stop] - first)
+            width = np.diff(ptr[start : stop + 1])
+            bound[start:stop] = (width + 1.0) * eps * sums
+            start = stop
+        return norm(bound, check_finite=False), norm(scale * bound, check_finite=False)
+
+
+def _checked_residual(a, x, b, scale, raw_target, scaled_target, limits):
+    """Replay a column if CSR roundoff could change either stopping decision."""
     if not x.any():
         return b.copy()
 
-    def at_risk(u, raw, scaled):
-        dx = u / scale  # √D x
-        eps = np.finfo(float).eps
-        return eps * norm(dx) >= scaled or eps * norm(dx / scale) >= raw
+    def at_risk(u, v, raw, scaled):
+        peak = np.max(abs(u / scale))
+        if peak == 0:
+            return False
 
-    if x.ndim == 1:
-        if at_risk(x, raw_target, scaled_target):
-            return accurate_residual(a, x, b)
-        return b - a @ x
+        def close(size, target, factor):
+            # Include final subtraction and guard the comparison near the boundary.
+            risk = peak * factor + 8 * np.finfo(float).eps * size
+            return not risk < min(target, abs(size - target))
 
-    # Keep the fast matrix-block multiply for ordinary columns.
+        return close(norm(v, check_finite=False), raw, limits[0]) or close(
+            norm(scale * v, check_finite=False), scaled, limits[1]
+        )
+
     r = b - a @ x
+    if x.ndim == 1:
+        return accurate_residual(a, x, b) if at_risk(x, r, raw_target, scaled_target) else r
     for j, u in enumerate(x.T):
-        if at_risk(u, raw_target[j], scaled_target[j]):
+        if at_risk(u, r[:, j], raw_target[j], scaled_target[j]):
             r[:, j] = accurate_residual(a, u, b[:, j])
     return r

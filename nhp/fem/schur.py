@@ -14,7 +14,7 @@ from scipy.sparse.linalg import LinearOperator, SuperLU, cg, splu
 
 from ._symmetry import symmetric, symmetric_part
 from .pcg import _coarse
-from .residual import _checked_residual, _column_norms
+from .residual import _checked_residual, _column_norms, _roundoff_limits
 
 _BATCH = 24
 
@@ -299,6 +299,7 @@ class SchurPCG:
             raise ValueError("Expected finite coefficients and positive diagonal")
         self.host = a
         self.scale = 1 / np.sqrt(d)
+        self._roundoff = _roundoff_limits(self.host, self.scale)
         # Bound both raw and diagonal-weighted dot products for ordinary loads.
         bounds = np.finfo(float)
         high = max(1.0, self.scale.max())
@@ -509,7 +510,9 @@ class SchurPCG:
 
     def _check(self, b, x, rtol, nb, ns):
         """Check nonzero loads on the original system, compensating risky columns."""
-        residual = _checked_residual(self.host, x, b, self.scale, rtol * nb, rtol * ns)
+        residual = _checked_residual(
+            self.host, x, b, self.scale, rtol * nb, rtol * ns, self._roundoff
+        )
         scale = self.scale if b.ndim == 1 else self.scale[:, None]
         if not np.isfinite([nb, ns]).all():
             raise ArithmeticError("Non-finite load norm")

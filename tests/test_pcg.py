@@ -166,6 +166,18 @@ class CheckedPCGTests(unittest.TestCase):
 
         if not cupy.is_available():
             self.skipTest("No CUDA device")
+        # A long hub row has a trustworthy uniform warm start. Recheck
+        # both the initial trial and the GPU iterate on the original host CSR.
+        n, c, h = 128, 0.1, 3e-8
+        hub = np.diag(np.r_[n * c, np.full(n, c)] + h)
+        hub[0, 1:] = hub[1:, 0] = -c
+        load = np.full(n + 1, h)
+        star = PCG(sparse.csr_matrix(hub), cuda=True)
+        self.assertEqual(star.solve(load, x0=np.ones(n + 1)).steps, 0)
+        cold = star.solve(load)
+        self.assertTrue(cold.converged)
+        self.assertLessEqual(cold.residual, 1e-8)
+        assert_allclose(cold.x, 1.0, atol=1e-8, rtol=0)
         case = grid(25, kind="poisson")
         solver = PCG(case.a, preconditioner="amg", coarse=np.ones(625), cuda=True)
         result = solver.solve(case.b[:, 0], rtol=1e-10)
