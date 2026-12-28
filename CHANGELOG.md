@@ -34,6 +34,14 @@ python -m docs.build_pages
 
 </details>
 
+## 2026-12-29 · 失谐整环候选排序与争峰复核
+
+**影响** 固定质量和载荷时，批量计算小型频带矩阵，按叶片插值后对争峰候选做极点法复核。保留网格边界、相邻近峰及精度不足的风险说明。
+
+**复核** 运行 `python -m unittest tests.test_batch_band`，对照 `docs/rotor_batch.md` 复算三种工况。计时仅涵盖固定降阶空间的候选筛选，物理平衡与重建另验。
+
+- [5b30e8d](https://github.com/tianshao1992/nhp/commit/5b30e8d8ee2a1d6ce5d67cb2fdbc28843f5b1d53) Batch mistuned frequency pencils and refine competing blade peaks on CPU and GPU
+
 ## 2026-12-29 · 窄带频移精度与批量扫频
 
 **影响** [窄带凝聚](docs/rotor_peak.md) 在换算平方角频率前统一频点和端点的精度，拒绝平方后退化的频带。近共振时只看消去块的截断余项可能漏掉频移误差。合入[批量求解](docs/rotor_batch.md)和竞争峰细化。
@@ -42,7 +50,6 @@ python -m docs.build_pages
 
 - [882c182](https://github.com/tianshao1992/nhp/commit/882c182427b698743aeea514a488423c6f37ce2a) Merge main through 5b30e8d and verify single and batched condensed frequency solves
 - [fb5c6fa](https://github.com/tianshao1992/nhp/commit/fb5c6fa47ab85434faad4231675e775e5a82af13) Evaluate condensed frequency shifts in double precision at resonance
-- [5b30e8d](https://github.com/tianshao1992/nhp/commit/5b30e8d8ee2a1d6ce5d67cb2fdbc28843f5b1d53) Batch mistuned frequency pencils and refine competing blade peaks on CPU and GPU
 
 ## 2026-12-29 · 弱散热长行的稀疏残差验收
 
