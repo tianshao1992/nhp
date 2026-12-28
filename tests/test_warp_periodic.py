@@ -46,6 +46,20 @@ class PeriodicTests(unittest.TestCase):
                     np.testing.assert_allclose(jac[0], ref[-1], rtol=0, atol=2e-9)
             self.assertEqual(backend.fallbacks, before)
 
+    def test_bias_free_tangential_motion_on_device(self):
+        q = np.zeros((2, 3, 3))
+        q[:, 1, 1] = q[0, 2, 2] = 2
+        q[1, 0, :2] = [-2, 2]
+        law = Law(1, 1, 2, 0.5, 4)
+        ref = project_and_tangent(q, law)
+        q[:, 1, 0] = 2.0**54
+        for backend in self.backends:
+            before = backend.fallbacks
+            result = project_and_tangent(q, law, backend=backend)
+            self.assertEqual(backend.fallbacks, before)
+            for a, b in zip(result, ref):
+                np.testing.assert_allclose(a, b, atol=2e-10, rtol=0)
+
     def test_circular_path_and_weak_contraction(self):
         # Unit friction disk. Last trajectory needs the certified two-contact seed.
         for m in (32, 128, 256):

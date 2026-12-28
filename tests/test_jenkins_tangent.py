@@ -167,6 +167,59 @@ class JenkinsTangentTests(unittest.TestCase):
                 if jac:
                     np.testing.assert_allclose(jac[0], expected[-1], atol=2e-9, rtol=0)
 
+    def test_bias_does_not_erase_sliding_or_a_recontact_reset(self):
+        a, b = (np.sqrt(7) + 1) / 4, (np.sqrt(7) - 1) / 4
+        r = np.sqrt(2)
+        expected = np.array(
+            [[[0, a, -b], [0, b, a]], [[3 * r / 16, (5 - r) / 8, (1 - r) / 8], [0, 0, 0]]]
+        )
+        for s, d in ((1.0, 0.0), (2.0**-40, 1.0), (1.0, 2.0**54)):
+            law = Law(1, 1, 2 * s, 0.5, 4)
+            q = np.zeros((2, 3, 3))
+            q[:, 1, 0] = d
+            q[:, 1, 1] = q[0, 2, 2] = 2 * s
+            q[1, 0, :2] = [-2 * s, 2 * s]
+            for evaluate in (reference, project, project_and_tangent):
+                f, opened, slip, gap, *jac = evaluate(q, law)
+                np.testing.assert_allclose(f[:, 1:] / s, expected, atol=2e-12, rtol=0)
+                np.testing.assert_allclose(opened, [0, 0.5])
+                self.assertTrue(slip.all())
+                self.assertLess(max(gap / s), 2e-10)
+                if jac:
+                    np.testing.assert_allclose(jac[0][:, 3:, [3, 6]], 0.0, atol=2e-13)
+
+    def test_large_target_preserves_stick_and_two_disk_projection(self):
+        # Unit disk and unit disks at (0, ±.6). The joint target is far to the right.
+        d = 2.0**54
+        q = np.zeros((3, 3, 3))
+        q[:, 1, 0] = [d, d, 0.25]
+        q[0, 1, 1] = 0.25
+        q[1, 2, 1] = 0.6
+        law = Law(1, 1, 1.0, 1.0, 16)
+        f, _, slip, _, jac = project_and_tangent(q, law)
+        np.testing.assert_array_equal(slip, False)
+        np.testing.assert_allclose(f[:, 1, 0], [0.75, 0.8, 0.25], atol=2e-14, rtol=0)
+        np.testing.assert_allclose(f, reference(q, law)[0], atol=2e-14, rtol=0)
+        np.testing.assert_allclose(jac[:, 3, 0], [1, 1.25, 0], atol=2e-14)
+        np.testing.assert_allclose(jac[:, 3, 3], [0, 0, 1], atol=2e-14)
+        self.assertAlmostEqual(jac[0, 6, 6] * d, 1.0)
+
+    def test_normal_windows_do_not_square_the_force_scale(self):
+        # N/s = 1/2 + cos(theta). Two zeros at 2π/3 and 4π/3.
+        law = Law(1, 1, 0.0, 0.0, 16)
+        for w in (3, 5):
+            q = np.zeros((3, 3, w))
+            scale = np.array([1.0, 1e-180, 1e155])
+            q[:, 0, :2] = scale[:, None] * [0.5, 1.0]
+            with np.errstate(over="raise"):
+                for evaluate in (reference, project, project_and_tangent):
+                    f, opened, _, _, *jac = evaluate(q, law)
+                    np.testing.assert_allclose(opened, 1 / 3, atol=1e-13, rtol=0)
+                    for i in (1, 2):
+                        np.testing.assert_allclose(f[i] / scale[i], f[0], atol=1e-13, rtol=0)
+                        if jac:
+                            np.testing.assert_allclose(jac[0][i], jac[0][0], atol=1e-13, rtol=0)
+
     def test_rotation_covariance_and_single_window_batches(self):
         q, law = mixed()
         turn = np.array([[1, 0, 0], [0, 0.8, -0.6], [0, 0.6, 0.8]])

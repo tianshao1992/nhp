@@ -11,7 +11,7 @@ import numpy as np
 
 from .analytic.fourier import basis, interval_matrix, sampled_basis, weights
 from .events import find_crossings, windows_from_cuts
-from .jenkins import _coefficients, _periodic, _return_units, _stick
+from .jenkins import _coefficients, _disk_history, _periodic, _return_units, _stick
 from .jenkins import project as reference
 from .jenkins_windows import single_windows
 
@@ -50,8 +50,8 @@ def _path_jac(grid):
     return dx
 
 
-def _offset_jac(e, r, c, grid, mu, tol):
-    """零向量到圆盘交集的投影。One active disk or two transverse boundaries."""
+def _mean_jac(e, r, c, target, grid, mu, tol):
+    """直流试算力到圆盘交集的投影。One active disk or two transverse boundaries."""
     dist = np.linalg.norm(e + c, axis=1)
     active = np.flatnonzero(np.abs(dist - r) <= tol)
     w = grid.shape[1]
@@ -61,14 +61,18 @@ def _offset_jac(e, r, c, grid, mu, tol):
         return None
     dx = _path_jac(grid[None, active])[0]
     dr, de = mu * dx[:, 0], dx[:, 1:]
+    # The disk centers move with AC only. Differentiate the projected mean
+    # directly, avoiding cancellation against the identity for distant targets.
+    ac = de.copy()
+    ac[:, :, [w, 2 * w]] = 0
     u = (e[active] + c) / dist[active, None]
     if len(active) == 1:
         j = active[0]
-        a = (r[j] / np.linalg.norm(e[j])) * (np.eye(2) - u.T @ u)
-        return (a - np.eye(2)) @ de[0] + u.T @ dr
-    if abs(np.linalg.det(u)) < 1e-8 or np.min(np.linalg.solve(u.T, -c)) <= tol:
+        a = (r[j] / np.hypot(*(e[j] + target))) * (np.eye(2) - u.T @ u)
+        return a @ de[0] - ac[0] + u.T @ dr
+    if abs(np.linalg.det(u)) < 1e-8 or np.min(np.linalg.solve(u.T, target - c)) <= tol:
         return None
-    return np.linalg.solve(u, dr - np.einsum("bi,bij->bj", u, de))
+    return np.linalg.solve(u, dr - np.einsum("bi,bij->bj", u, ac))
 
 
 def _sweep(elastic, radius, shear, dx, mu, tol, periodic):
@@ -115,33 +119,31 @@ def _disk_tol(e, r):
     return 2e-10 * np.maximum(1, np.maximum(np.max(abs(e), axis=(1, 2)), r.max(axis=1)))
 
 
-def _full(trial, law, keep, result, jac, bad, backend):
+def _full(trial, dc, law, keep, result, jac, bad, backend):
     """Full-period stick, shifted stick and sliding histories."""
     force, opened, slipped, defect = result
     full = opened == 0
     nh = (len(keep) + 1) // 2
     grid, transform = sampled_basis(nh, law.samples)
     grid = grid[:, keep]
-    history = trial @ grid.T
-    limit = law.mu * np.maximum(history[:, 0], 0)
     # dT/dq is unchanged by simultaneous scaling of input and output.
-    elastic, limit, unit = _return_units(history[:, 1:], limit, law)
+    elastic, limit, unit, target, distance = _disk_history(trial, grid, dc, law, full)
     tol = _disk_tol(elastic, limit)
-    excess = (np.linalg.norm(elastic, axis=1) - limit).max(axis=1)
+    excess = (distance - limit).max(axis=1)
     bad |= full & (np.abs(excess) <= tol)
     points = np.flatnonzero(full & (excess > 0))
     if not len(points):
         return
-    stuck, offset = _stick(elastic[points], limit[points])
-    force[points[stuck], 1:, 0] += offset[stuck] * unit[points[stuck], None]
+    stuck, mean = _stick(elastic[points], limit[points], target[points], distance[points])
+    force[points[stuck], 1:, 0] = mean[stuck] * unit[points[stuck], None]
     w = len(keep)
     if jac is not None:
-        for i, c in zip(points[stuck], offset[stuck]):
-            dc = _offset_jac(elastic[i].T, limit[i], c, grid, law.mu, tol[i])
-            if dc is None:
+        for i, c in zip(points[stuck], mean[stuck]):
+            block = _mean_jac(elastic[i].T, limit[i], c, target[i], grid, law.mu, tol[i])
+            if block is None:
                 bad[i] = True
             else:
-                jac[i, [w, 2 * w]] += dc
+                jac[i, [w, 2 * w]] = block
     idx = points[~stuck]
     if len(idx):
         e, r = elastic[idx], limit[idx]
@@ -262,13 +264,14 @@ def _evaluate(q, law, derive, backend=None, fast_windows=False):
     keep = np.r_[0, 2 : w + 1]
     trial = q.copy()
     trial[:, 0, 0] += law.preload
+    trial[:, 1:, 0] = 0  # Retain the bias separately only for full-period stick.
     force = q.copy()  # exact normal increment for a fully closed cycle
     opened, slipped, defect = np.zeros(n), np.zeros(n, bool), np.zeros(n)
     jac = np.tile(np.eye(3 * w), (n, 1, 1)) if derive else None
     # Normal grazing depends only on the normal history, not on shear.
     tol = 2e-10 * np.max(abs(trial[:, 0]), axis=1)
     mean = trial[:, 0, 0]
-    radius = np.linalg.norm(trial[:, 0, 1:].reshape(n, w // 2, 2), axis=2).sum(axis=1)
+    radius = np.hypot(trial[:, 0, 1::2], trial[:, 0, 2::2]).sum(axis=1)
     bad = np.zeros(n, bool)
     opened[mean < -radius - tol] = 1
     windows = []
@@ -311,7 +314,7 @@ def _evaluate(q, law, derive, backend=None, fast_windows=False):
         if derive:
             jac[:, w:] = 0
     elif np.any(full):
-        _full(trial, law, keep, result, jac, bad, backend)
+        _full(trial, q[:, 1:, 0], law, keep, result, jac, bad, backend)
     force[~full, 0, 0] -= law.preload
     return result, jac, bad
 
