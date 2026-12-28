@@ -34,6 +34,14 @@ python -m docs.build_pages
 
 </details>
 
+## 2026-12-29 · 固定界面降阶的静力、模态与惯性修正验收
+
+**影响** [Craig–Bampton](docs/fem.md) 逐列估计稀疏乘法的舍入风险，必要时从原始刚度、质量及耦合块复算缺陷。仍按原容差验收。极硬弹簧可能使双精度物理位移无法达到给定容差。
+
+**复核** 已运行 `python -m unittest tests.test_fem_reduction tests.test_residual tests.test_pardiso tests.test_shifted tests.test_reduction_benchmark tests.test_example_reduction`，含 cuDSS 的 68 项通过。用有理数核对实际返回的两点位移，并覆盖动态修正误收、模态误拒和非整乘积。此检查不替代降阶截断收敛性验证。
+
+- [c7e6750](https://github.com/tianshao1992/nhp/commit/c7e6750421b0bfa5994ccde65ec08cad59dd8b86) Replay cancellation-prone Craig-Bampton columns against original sparse equations
+
 ## 2026-12-29 · 用插值上界筛除低峰，按通道保留双精度胜者
 
 **影响** `grid_peaks` 使用五点功率上界跳过不可能反超的局部峰。同分取较早频率，近并列用非负双精度位序归并。减少多峰 CPU 工作量和得分暂存，未分辨的窄峰仍须加密。
