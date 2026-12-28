@@ -34,6 +34,14 @@ python -m docs.build_pages
 
 </details>
 
+## 2026-12-29 · 近共振时的接触切换与动刚度相消
+
+**影响** [接触谐波](docs/fem.md) 在刚度和惯性相减后恢复频率平方与质量乘积的低位。场平衡存在相消风险时直接按原始矩阵复算实部、虚部及载荷范数。显式端口的位移相容与独立力回放要求保留。
+
+**复核** 已执行包含 `tests.test_contact_harmonics`、接触解支、射击、谐波自适应、端口预报、Warp 接触及有限元残差在内的 14 个模块，148 项通过。覆盖旧响应列误收、阻尼复载和双侧间隙。32 点一阶投影与独立接触支一致，仍需核对高次谐波和时间离散。
+
+- [7ce98c8](https://github.com/tianshao1992/nhp/commit/7ce98c82ded11f28dc9c43488233814389b67453) Preserve sub-ulp detuning and verify contact forces on the original pencil
+
 ## 2026-12-29 · 固定界面降阶的静力、模态与惯性修正验收
 
 **影响** [Craig–Bampton](docs/fem.md) 逐列估计稀疏乘法的舍入风险，必要时从原始刚度、质量及耦合块复算缺陷。仍按原容差验收。极硬弹簧可能使双精度物理位移无法达到给定容差。
