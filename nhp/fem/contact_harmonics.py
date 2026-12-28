@@ -11,10 +11,12 @@ from scipy.linalg import norm
 from scipy.sparse import hstack
 from scipy.sparse.linalg import splu
 
+from .._roundoff import _product
 from ..forces.projection import projection_for
 from ..harmonic import predict_receptance, solve_receptance
 from ..timing import measure
 from .matrices import _real_matrix
+from .residual import _action_error, _sum_actions
 
 
 @dataclass(frozen=True)
@@ -51,6 +53,42 @@ def _reaction(d, force, config, matrix_free=False):
     return coeff[:, 0] - 1j * coeff[:, 1]
 
 
+def _dynamic(k, m, c, nu):
+    """Restore the low part of ν² M after cancellation with K, before LU."""
+    if not nu:
+        return k.astype(complex)
+    with np.errstate(invalid="raise", over="raise"):
+        square, tail = _product(nu, nu)
+        inertia, error = _product(square, m.data)
+        high = m.copy()
+        high.data = inertia
+        real = k - high
+        high.data = error + tail * m.data
+        return real - high + 1j * nu * c
+
+
+def _replay(k, m, c, v, loads, nu, u, f, b):
+    """Evaluate both quadratures from the original real blocks, without assembled Z."""
+    zero = np.zeros(len(u))
+    square, tail = _product(nu, nu)
+
+    def component(x, y, reaction, amplitude, damping):
+        return _sum_actions(
+            zero,
+            (1, k, x),
+            (-square, m, x),
+            (-tail, m, x),
+            (damping, c, y),
+            (1, v, reaction),
+            (-1, loads, amplitude),
+        )
+
+    real = component(u.real, u.imag, f.real, b.real, -nu)
+    imag = component(u.imag, u.real, f.imag, b.imag, nu)
+    load = _sum_actions(zero, (1, loads, b.real)) + 1j * _sum_actions(zero, (1, loads, b.imag))
+    return real + 1j * imag, load
+
+
 class ContactHarmonics:
     """Solve Zₕ xₕ + V Fₕ(Vᵀx) = L bₕ, Zₕ = K − (hω)² M + i hω C.
 
@@ -74,6 +112,11 @@ class ContactHarmonics:
         self._v = _real_matrix(ports, "ports").copy()
         self._l = _real_matrix(loads, "loads").copy()
         self._k, self._m, self._c = fe.K.copy(), fe.M.copy(), fe.C.copy()
+        # Factor out max |x| to avoid forming absolute CSR copies every harmonic.
+        self._limits = tuple(
+            _action_error(a, np.ones(a.shape[1]))
+            for a in (self._k, self._m, self._c, self._v, self._l)
+        )
         self._block_bytes = 16 * n * (self._v.shape[1] + self._l.shape[1])
         self._capacity = cache_bytes // self._block_bytes
         self._cache = OrderedDict()
@@ -104,7 +147,7 @@ class ContactHarmonics:
                 self._cache.popitem(last=False)
             if rhs is None:
                 rhs = hstack((self._v, self._l), dtype=complex).toarray(order="F")
-            z = self._k - nu**2 * self._m + 1j * nu * self._c
+            z = _dynamic(self._k, self._m, self._c, nu)
             try:
                 with measure(timing_hook, "contact.factor"):
                     self._cache[nu] = splu(z.tocsc()).solve(rhs)
@@ -267,6 +310,36 @@ class ContactHarmonics:
             raise ArithmeticError("Recovered field fails the independent force check")
         return result
 
+    def _balance(self, frequencies, x, reaction, b, rtol):
+        """Check the total relative residual, with accurate replay near the decision."""
+        k, m, c, v, loads = self._k, self._m, self._c, self._v, self._l
+        ek, em, ec, ev, el = self._limits
+        errors, norms, risks = [], [], []
+        for nu, u, f, amp in zip(frequencies, x, reaction, b, strict=True):
+            load = loads @ amp
+            r = k @ u - nu**2 * (m @ u) + 1j * nu * (c @ u) + v @ f - load
+            errors.append(norm(r, check_finite=False))
+            norms.append(norm(load, check_finite=False))
+            risks.append(
+                (ek + nu**2 * em + nu * ec) * np.max(abs(u))
+                + ev * np.max(abs(f))
+                + el * np.max(abs(amp))
+            )
+        # A nominally zero load may itself have cancelled. Restore its norm
+        # before deciding between an absolute and a relative tolerance.
+        size, scale, risk = hypot(*errors), hypot(*norms), hypot(*risks)
+        goal = rtol * scale
+        if risk and not (2 + rtol) * risk < min(goal, abs(size - goal)):
+            for h, nu in enumerate(frequencies):
+                if risks[h]:
+                    r, load = _replay(k, m, c, v, loads, nu, x[h], reaction[h], b[h])
+                    errors[h] = norm(r, check_finite=False)
+                    norms[h] = norm(load, check_finite=False)
+            size, scale = hypot(*errors), hypot(*norms)
+        if not np.isfinite(scale):
+            raise ArithmeticError("Rescale the harmonic loads")
+        return size / (scale or 1.0)
+
     def _recover(
         self,
         projection,
@@ -309,24 +382,12 @@ class ContactHarmonics:
                 if not np.isfinite(port_error) or port_error > max_err:
                     raise ArithmeticError(f"Port residual {port_error:.3e} exceeds {max_err:.3e}")
         with measure(timing_hook, "contact.balance"):
-            # BLAS nrm2 within each harmonic, scaled hypot across harmonics.
-            # Squaring very small loads can otherwise turn a relative check into an absolute one.
-            errors, field_errors, norms = [], [], []
-            for h, nu in enumerate(frequencies):
-                u = x[h]
-                load = self._l @ b[h]
-                r = self._k @ u - nu**2 * (self._m @ u) + 1j * nu * (self._c @ u)
-                errors.append(norm(r + self._v @ reaction[h] - load, check_finite=False))
-                if port_atol is not None:
-                    field_errors.append(
-                        norm(r + self._v @ field_force[h] - load, check_finite=False)
-                    )
-                norms.append(norm(load, check_finite=False))
-            scale = hypot(*norms) or 1.0
-            if not np.isfinite(scale):
-                raise ArithmeticError("Rescale the harmonic loads")
-            residual = hypot(*errors) / scale
-            field_residual = hypot(*field_errors) / scale if field_errors else residual
+            residual = self._balance(frequencies, x, reaction, b, rtol)
+            field_residual = (
+                residual
+                if port_atol is None or np.array_equal(reaction, field_force)
+                else self._balance(frequencies, x, field_force, b, rtol)
+            )
         if not np.isfinite(residual) or residual > rtol:
             raise ArithmeticError(f"Full harmonic residual {residual:.3e} exceeds {rtol:.3e}")
         return ContactResult(

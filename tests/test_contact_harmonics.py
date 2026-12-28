@@ -1,6 +1,7 @@
 """Fixed-frequency contact reduction vs full Newton and independent linear solutions."""
 
 import unittest
+from fractions import Fraction
 from unittest.mock import patch
 
 import numpy as np
@@ -92,6 +93,69 @@ class ContactHarmonicsTests(unittest.TestCase):
                 out = solver.recover(1.0, b, law, config, b / 2)
                 self.assertLess(abs(2 * out.x[1, 0] / amplitude - 1), 1e-12)
                 self.assertLess(out.field_residual, 1e-12)
+
+    def test_near_resonance_gap_recovers_discrete_contact_branch(self):
+        # With the stored binary64 mass, (K - 100 M)/h is exactly 11/16.
+        h = 2.0**-49
+        solver = ContactHarmonics(FEMatrices(K=[[10 + h]], M=[[0.1]]), [[1]], [[1]])
+        b = np.array([[0.0], [h]])
+        args = (10, b, DoubleGap([0], 1.25, 64 * h), HBConfig(1, 32, "analytic"))
+        # Only the two cosine extrema touch. (11/16)A + 8(A - 5/4) = 1.
+        amplitude = 176 / 139
+        self.assertGreater(amplitude, 1.25)
+        self.assertLess(amplitude * np.cos(np.pi / 16), 1.25)
+        result = solver.solve(*args)
+        self.assertAlmostEqual(result.x[1, 0].real, amplitude, places=11)
+        self.assertAlmostEqual(result.reaction[1, 0].real / h, 18 / 139, places=11)
+        self.assertLess(result.residual, 1e-10)
+        replay = solver.recover(*args, amplitude * (b / h))
+        self.assertLess(replay.field_residual, 1e-10)
+        with self.assertRaises(ArithmeticError):
+            solver.recover(*args, b / h)
+
+    def test_independent_dynamic_check_on_both_sides_of_residual_threshold(self):
+        # Deliberately inject old response columns computed from rounded 100*M.
+        # At m=31250000 the original pencil defect is exactly 1e-8 of the load.
+        for m in (31_249_999, 31_250_000, 31_250_001):
+            h = m * 2.0**-49
+            solver = ContactHarmonics(FEMatrices(K=[[10 + h]], M=[[0.1]]), [[1]], [[1]])
+            b = np.array([[0.0], [h]])
+            args = (10, b, DoubleGap([0], 1.25, 64 * h), HBConfig(1, 32, "analytic"))
+            old = [np.ones((1, 2)) / (10 + h), np.ones((1, 2)) / h]
+            with patch.object(solver, "_responses", return_value=old):
+                for call in (solver.solve, lambda *a: solver.recover(*a, b / h)):
+                    if m < 31_250_000:
+                        with self.assertRaisesRegex(ArithmeticError, "Full harmonic residual"):
+                            call(*args)
+                    else:
+                        result = call(*args)
+                        self.assertAlmostEqual(result.residual * m, 5 / 16, places=14)
+                        self.assertEqual(result.residual, result.field_residual)
+
+    def test_damped_detuning_keeps_frequency_square_and_both_quadratures(self):
+        nu, mass, damping = 1.3, 0.1, 2.0**-55
+        k = np.nextafter(nu**2 * mass, np.inf)
+        fe = FEMatrices(K=[[k]], M=[[mass]], C=[[damping]])
+        solver = ContactHarmonics(fe, [[1]], [[1]])
+        b = np.array([[0.0], [damping * (0.5 - 0.25j)]])
+        real = Fraction(k) - Fraction(nu) ** 2 * Fraction(mass)
+        expected = b[1, 0] / complex(float(real), nu * damping)
+        self.assertLess(abs(expected), 1.0)
+        out = solver.solve(nu, b, DoubleGap([0], 1.0, 1.0), HBConfig(1, 32, "analytic"))
+        self.assertLess(abs(out.x[1, 0] - expected), 1e-14)
+        self.assertLess(out.residual, 1e-14)
+
+    def test_balance_replays_cancelled_port_and_load_maps(self):
+        fe = FEMatrices(K=[[2.0]], M=[[1.0]])
+        solver = ContactHarmonics(fe, np.ones((1, 3)), np.ones((1, 3)))
+        # Lb = 2 - i, VF = 1 - i. Both matvecs alone would appear to vanish.
+        big = 2.0**55 * (1 + 1j)
+        b = np.array([[big, 2 - 1j, -big]])
+        f = np.array([[big, 1 - 1j, -big]])
+        x = np.zeros((1, 1), complex)
+        self.assertAlmostEqual(solver._balance([1.0], x, f, b, 1e-8), 1 / np.sqrt(5))
+        x[0, 0] = 1
+        self.assertEqual(solver._balance([1.0], x, f, b, 1e-8), 0.0)
 
     def test_large_load_does_not_mask_field_error(self):
         # A well-balanced large second load must not hide the smaller first defect.
