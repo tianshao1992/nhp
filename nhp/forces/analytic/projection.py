@@ -38,14 +38,14 @@ class DeriveAFT(HarmonicProjection):
         for law, prepare, uses_fft_samples in (
             (Cubic, cubic.prepare, False),
             (Gap, gap.prepare, False),
-            (DoubleGap, sampled.prepare_double_gap, True),
+            (DoubleGap, gap.prepare_double_gap, True),
             (Rub, sampled.prepare_rub, True),
             (CoupledCubic, sampled.prepare_coupled_cubic, True),
         ):
             if isinstance(force, law):
                 self._prepare = partial(prepare, force)
                 self._uses_fft_samples = uses_fft_samples
-                self._can_reuse_events = type(force) is Gap
+                self._can_reuse_events = type(force) in (Gap, DoubleGap)
                 return
         raise TypeError(f"no analytic projection registered for {type(force).__name__}")
 
@@ -60,12 +60,14 @@ class DeriveAFT(HarmonicProjection):
         local = pairs.cpu().numpy()
         reuse = (
             event
-            and self._local_projection is not None
+            and hasattr(self._local_projection, "matches")
             and self._local_projection.matches(self.force, local)
         )
         with measure(self.timing_hook, "aft.reuse_force" if reuse else "aft.project_force"):
             if not reuse:
-                kwargs = {"displacement": self.x_time} if self._uses_fft_samples else {}
+                kwargs = (
+                    {"displacement": self.x_time} if self._uses_fft_samples and not event else {}
+                )
                 self._local_projection = self._prepare(local, self.Nt, **kwargs)
             # 残差与切线共用一次事件定位。Reassemble even on a hit: DOFs can move.
             self._store_force(pairs, pairs.new_tensor(self._local_projection.force))

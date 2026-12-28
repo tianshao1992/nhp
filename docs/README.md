@@ -137,7 +137,7 @@ for p in (points[0], points[-1]):
 - 两侧斜率没有趋零时，用 `PeakSearch` 在候选点两侧重新求解，改变间距，核验响应和状态序列。窗口内未确认到峰时保留缺失记录。
 - 如果频率本身折返，先沿伪弧长追踪，必要时改用相位截面。判断轨道稳定性还需另解扰动方程。
 
-[两侧求峰实验](methods/06_nonsmooth_resonance.ipynb) · [频响、接触与相位截面](algorithms.md) · [稳定性实验](methods/03_stability.ipynb)
+[两侧求峰实验](methods/06_nonsmooth_resonance.ipynb) · [频响、双侧限位事件积分与相位截面](algorithms.md) · [稳定性实验](methods/03_stability.ipynb)
 
 ## 继续探索
 

@@ -3,8 +3,8 @@ import torch
 from .base import Force
 
 
-class Gap(Force):
-    """单侧间隙弹簧。Unilateral spring with f = max(k(x - g), 0)."""
+class _GapLaw(Force):
+    """Shared scalar or per-channel data for gap event projections."""
 
     parameters = ("g", "k")
 
@@ -16,18 +16,22 @@ class Gap(Force):
         self.DOF = DOF
         self.integration = integration
 
-    def get_f(self, x, dx, d2x):
-        if self.integration == "event":
-            stiffness, gap = self._event_parameters(x, x.shape[0])
-            return torch.relu(stiffness[:, None] * (x - gap[:, None]))
-        return torch.relu(self.k * (x - self.g))
-
     def _event_parameters(self, reference, width):
         stiffness = torch.as_tensor(self.k, dtype=reference.dtype, device=reference.device).reshape(
             -1
         )
         gap = torch.as_tensor(self.g, dtype=reference.dtype, device=reference.device).reshape(-1)
         return stiffness.expand(width), gap.expand(width)
+
+
+class Gap(_GapLaw):
+    """单侧间隙弹簧。Unilateral spring with f = max(k(x - g), 0)."""
+
+    def get_f(self, x, dx, d2x):
+        if self.integration == "event":
+            stiffness, gap = self._event_parameters(x, x.shape[0])
+            return torch.relu(stiffness[:, None] * (x - gap[:, None]))
+        return torch.relu(self.k * (x - self.g))
 
     def project_fourier(self, pairs):
         if self.integration != "event":
@@ -44,15 +48,44 @@ class Gap(Force):
         )
 
 
-class DoubleGap(Force):
-    """对称双侧间隙。Symmetric stops with f = k[max(x - g, 0) - max(-x - g, 0)]."""
+class DoubleGap(_GapLaw):
+    """Symmetric stops with f = k[max(x - g, 0) - max(-x - g, 0)].
 
-    parameters = ("g", "k")
+    Default to sampled AFT. Set integration="event" to integrate each
+    contact interval on the Fourier orbit, independent of the sample grid.
+    """
 
-    def __init__(self, DOF, g, k):
-        self.g = g
-        self.k = k
-        self.DOF = DOF
+    integration = "aft"  # Instances saved before the option have no instance attribute.
 
     def get_f(self, x, dx, d2x):
-        return self.k * torch.relu(x - self.g) - self.k * torch.relu(-x - self.g)
+        if self.integration != "event":
+            return self.k * torch.relu(x - self.g) - self.k * torch.relu(-x - self.g)
+        stiffness, gap = self._event_parameters(x, x.shape[0] if x.ndim else 1)
+        shape = x.shape[:1] + (1,) * (x.ndim - 1)
+        k, g = stiffness.reshape(shape), gap.reshape(shape)
+        profile = torch.relu(x - g) - torch.relu(-x - g)
+        return k * torch.where((g == 0) & (x == 0), x, profile)
+
+    def project_fourier(self, pairs):
+        if self.integration != "event":
+            return None
+        from .auto.gap import penetration_coefficients, project_gap
+
+        def profile(local, g):
+            if g.detach().item() == 0:
+                coeff = penetration_coefficients(local, 0.0)
+                if not coeff.detach().any():
+                    # At rest each separate ReLU chooses zero slope, but
+                    # the two coincident stops together give f = k x.
+                    return coeff
+            return project_gap(local, 1.0, gap=g) - project_gap(-local, 1.0, gap=g)
+
+        stiffness, gap = self._event_parameters(pairs, pairs.shape[-1])
+        # Unlike Gap, the stiffness multiplies the positive parts from outside.
+        return torch.stack(
+            [
+                k * profile(local, g)
+                for local, k, g in zip(pairs.unbind(dim=-1), stiffness, gap, strict=True)
+            ],
+            dim=-1,
+        )

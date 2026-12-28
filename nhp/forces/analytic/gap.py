@@ -1,4 +1,4 @@
-"""Analytic Fourier projection and derivatives for a unilateral spring."""
+"""Analytic Fourier projection and derivatives for unilateral and symmetric stops."""
 
 from copy import copy
 from functools import cached_property
@@ -74,6 +74,37 @@ class _EventChannel:
         return derivative, self._moments @ penetration_direction, -derivative[:, 0]
 
 
+class _DoubleEventChannel:
+    """Project k [P(x,g) - P(-x,g)] with unit-stiffness unilateral maps."""
+
+    def __init__(self, pairs, stiffness, gap):
+        self._plus = _EventChannel(pairs, 1.0, gap)
+        self._minus = _EventChannel(-pairs, 1.0, gap)
+        if gap == 0 and not self._plus._penetration.any():
+            # At rest the two coincident stops have unit total slope.
+            # Split it evenly so the derivative with respect to g cancels.
+            for channel in (self._plus, self._minus):
+                np.fill_diagonal(channel._moments, 0.5)
+                channel._moments[1, 1] = 0.0
+        self._profile = self._plus.force - self._minus.force
+        self._stiffness = stiffness
+        self.force = stiffness * self._profile
+
+    def jacobian(self):
+        # The reversal of x changes the sign of the lower-stop tangent.
+        dx = self._stiffness * (self._plus._moments + self._minus._moments)
+        dg = self._stiffness * (self._minus._moments[:, 0] - self._plus._moments[:, 0])
+        return dx, self._profile, dg
+
+    def directional(self, dx, dk, dg):
+        # Use ±dx at the two moving boundaries, but the same gap increment.
+        a, da, _ = self._plus.directional(dx, 0, dg)
+        b, db, _ = self._minus.directional(-dx, 0, dg)
+        upper = dk * self._plus._moments + self._stiffness * a
+        lower = dk * self._minus._moments + self._stiffness * b
+        return upper + lower, da - db, lower[:, 0] - upper[:, 0]
+
+
 class _SampledChannel:
     def __init__(self, x, stiffness, gap, grid, projection):
         self._grid = grid
@@ -105,7 +136,7 @@ class _SampledChannel:
 
 
 class _GapProjection:
-    def __init__(self, force, pairs, samples):
+    def __init__(self, force, pairs, samples, *, event_channel=_EventChannel):
         nh, _, width = pairs.shape
         self._size = pairs.size
         self._slots = np.arange(self._size).reshape(2 * nh, width).T
@@ -123,7 +154,7 @@ class _GapProjection:
             stiffness = np.broadcast_to(stiffness.reshape(-1), (width,))
             gap = np.broadcast_to(gap.reshape(-1), (width,))
             self._channels = [
-                _EventChannel(channel, k, g)
+                event_channel(channel, k, g)
                 for channel, k, g in zip(np.moveaxis(pairs, -1, 0), stiffness, gap)
             ]
         else:
@@ -185,3 +216,12 @@ class _GapProjection:
 def prepare(force, pairs, samples):
     """Prepare fixed-active-set or regular-contact derivatives for local channels."""
     return _GapProjection(force, pairs, samples)
+
+
+def prepare_double_gap(force, pairs, samples, *, displacement=None):
+    """Keep the original sampled law unless both stops use event integration."""
+    if force.integration == "event":
+        return _GapProjection(force, pairs, samples, event_channel=_DoubleEventChannel)
+    from .sampled import prepare_double_gap as sampled
+
+    return sampled(force, pairs, samples, displacement=displacement)

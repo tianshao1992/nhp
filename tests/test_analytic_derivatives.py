@@ -5,7 +5,7 @@ from unittest.mock import patch
 import torch
 
 from nhp import HarmonicBalance, HBConfig, Model
-from nhp.forces import Cubic, Friction, Gap
+from nhp.forces import Cubic, DoubleGap, Friction, Gap
 from nhp.forces.analytic.projection import DeriveAFT
 from nhp.forces.auto.projection import AutoAFT
 from nhp.local import NewtonSolver
@@ -88,6 +88,10 @@ class AnalyticDerivativeTests(unittest.TestCase):
 
     def test_gap_crosses_regular_contact_boundaries(self):
         force = Gap((0,), 0.4, 6.7, integration="event")
+        self.check_derivatives(force, [0.15, 0.0, 1.31, 0.3, 0.1, -0.06], 1, ("g", "k"))
+
+    def test_double_gap_crosses_both_stops_with_nonzero_mean(self):
+        force = DoubleGap((0,), 0.4, 6.7, integration="event")
         self.check_derivatives(force, [0.15, 0.0, 1.31, 0.3, 0.1, -0.06], 1, ("g", "k"))
 
     def test_coupled_friction_separates_and_recontacts(self):
