@@ -162,7 +162,7 @@ for p in (points[0], points[-1]):
 <li><strong>两次升阶都通过，还要继续算吗？</strong> <a href="#contact-adaptive">跨阶与时域复核</a>用反例解释错误停阶，比较两种幅值校正器。<a href="#lab17">实验 17</a>把相邻周期叠画后放大半差。</li>
 <li><strong>全粘的判断可靠吗？</strong> <a href="#lab18">实验 18</a>找出采样点之间的微滑。<a href="#shroud-patches">叶冠分区与全阶核查</a>把判据用于最多 256 对节点的八叶盘。</li>
 <li><strong>滑块记忆如何求导？</strong> <a href="#jenkins-tangent">双切向解析切线</a>从初始切力的周期闭合条件求雅可比，分开验证摩擦功、预载偏导与滑移判据，并用四步圆周解核查微小切力下的错误收敛。</li>
-<li><strong>怎样只解一次转置系统就得到多个灵敏度？</strong> <a href="#distributed-balance">分布接触与伴随</a>从三个实坐标的局部块构造全局算子，推导移动采样网格带来的秩一项，比较按需计算参数列与复用反力伴随的成本，并用单点算例核对柔度快照和大预载下的真实残差。</li>
+<li><strong>怎样只解一次转置系统就得到多个灵敏度？</strong> <a href="#distributed-balance">分布接触与伴随</a>从三个实坐标的局部块构造全局算子，推导移动采样网格带来的秩一项，核对相消后的锁相角与牛顿验收，比较按需计算参数列与复用反力伴随的成本，并用单点算例核对柔度快照和大预载下的真实残差。</li>
 <li><strong>闭合残差很小，横向切力就正确吗？</strong> <a href="#jenkins-closure">双圆盘几何初值</a>解释弱收缩时的伪切力，逐个采样点验证几何初值，再重放整个周期。</li>
 <li><strong>三个共振峰，还是一次时间离散误差？</strong> <a href="#lab19">实验 19</a>以分段解析基准分辨伪峰，再对照<a href="#shroud-peaks">双切向峰值、灵敏度和全阶回代</a>。</li>
 <li><strong>扫频遇到折返以后怎么办？</strong> <a href="#shroud-branches">相位延拓</a>从一条低幅解连续穿过两处折点，寻找同频的另外两条解。</li>
@@ -13893,6 +13893,77 @@ dF=D_0\,dq+(D_0\Omega q-\Omega F)\,d\delta .
 </tbody>
 </table>
 <p>锁相保持同一波形在平移后的投影一致。波形变化时，粘滑切换仍可能跨过采样点。法向开闭事件仍由原有求根器确定。锁相不能代替短时滑移检验、谐波加密或分支追踪。</p>
+<h2>面积平均相消会把锁相角带偏多少？</h2>
+<p>设四个接触点等面积，法向预载 2 N，刚度均为 1，摩擦系数 0.3。第二切向一阶余弦系数取 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="false" form="prefix">(</mo><mn>4</mn><mo>,</mo><mi>d</mi><mo>,</mo><mi>−</mi><mn>4</mn><mo>,</mo><mn>0</mn><mo stretchy="false" form="postfix">)</mo></mrow><annotation encoding="application/x-tex">(4,d,-4,0)</annotation></semantics></math>，正弦系数取 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="false" form="prefix">(</mo><mn>0</mn><mo>,</mo><mi>d</mi><mo>,</mo><mn>0</mn><mo>,</mo><mn>0</mn><mo stretchy="false" form="postfix">)</mo></mrow><annotation encoding="application/x-tex">(0,d,0,0)</annotation></semantics></math>。第一切向四点均为 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="false" form="prefix">(</mo><mn>1.7</mn><mo>,</mo><mn>0.8</mn><mo stretchy="false" form="postfix">)</mo></mrow><annotation encoding="application/x-tex">(1.7,0.8)</annotation></semantics></math>。第二切向两种面积平均都等于 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>d</mi><mi>/</mi><mn>4</mn></mrow><annotation encoding="application/x-tex">d/4</annotation></semantics></math>，相角应为 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>π</mi><mi>/</mi><mn>4</mn></mrow><annotation encoding="application/x-tex">\pi/4</annotation></semantics></math>。用固定 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>π</mi><mi>/</mi><mn>4</mn></mrow><annotation encoding="application/x-tex">\pi/4</annotation></semantics></math> 和同一组已存储系数作参考，下表给出单独调用 <code>PhaseGrid(2).reaction</code> 时最大的复反力系数差。</p>
+<table>
+<colgroup>
+<col style="width: 15%" />
+<col style="width: 21%" />
+<col style="width: 21%" />
+<col style="width: 21%" />
+<col style="width: 21%" />
+</colgroup>
+<thead>
+<tr>
+<th>输入</th>
+<th style="text-align: right;">原相角误差 rad</th>
+<th style="text-align: right;">原 8 步误差 N</th>
+<th style="text-align: right;">原 32 步误差 N</th>
+<th style="text-align: right;">修正后 8、32、64 步误差 N</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>单精度，<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>d</mi><mo>=</mo><mn>4</mn><mo>×</mo><msup><mn>10</mn><mrow><mi>−</mi><mn>7</mn></mrow></msup></mrow><annotation encoding="application/x-tex">d=4\times10^{-7}</annotation></semantics></math></td>
+<td style="text-align: right;"><math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>−</mi><mn>0.0874</mn></mrow><annotation encoding="application/x-tex">-0.0874</annotation></semantics></math></td>
+<td style="text-align: right;">0.01447</td>
+<td style="text-align: right;"><math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>4.39</mn><mo>×</mo><msup><mn>10</mn><mrow><mi>−</mi><mn>4</mn></mrow></msup></mrow><annotation encoding="application/x-tex">4.39\times10^{-4}</annotation></semantics></math></td>
+<td style="text-align: right;">0</td>
+</tr>
+<tr>
+<td>双精度，<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>d</mi><mo>=</mo><mn>1.6000016</mn><mo>×</mo><msup><mn>10</mn><mrow><mi>−</mi><mn>11</mn></mrow></msup></mrow><annotation encoding="application/x-tex">d=1.6000016\times10^{-11}</annotation></semantics></math></td>
+<td style="text-align: right;"><math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>1.16</mn><mo>×</mo><msup><mn>10</mn><mrow><mi>−</mi><mn>5</mn></mrow></msup></mrow><annotation encoding="application/x-tex">1.16\times10^{-5}</annotation></semantics></math></td>
+<td style="text-align: right;"><math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>1.65</mn><mo>×</mo><msup><mn>10</mn><mrow><mi>−</mi><mn>6</mn></mrow></msup></mrow><annotation encoding="application/x-tex">1.65\times10^{-6}</annotation></semantics></math></td>
+<td style="text-align: right;"><math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>2.65</mn><mo>×</mo><msup><mn>10</mn><mrow><mi>−</mi><mn>7</mn></mrow></msup></mrow><annotation encoding="application/x-tex">2.65\times10^{-7}</annotation></semantics></math></td>
+<td style="text-align: right;">0</td>
+</tr>
+</tbody>
+</table>
+<p>零表示该算例在相同步数下两条离散路径相同。第一行的求解器内部本已提升精度，单独回放没有。第二行接近失锁边界，内部也受累加顺序影响。取掉正弦项后理论均值 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>4.000004</mn><mo>×</mo><msup><mn>10</mn><mrow><mi>−</mi><mn>12</mn></mrow></msup></mrow><annotation encoding="application/x-tex">4.000004\times10^{-12}</annotation></semantics></math> 高于原门槛 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>4</mn><mo>×</mo><msup><mn>10</mn><mrow><mi>−</mi><mn>12</mn></mrow></msup></mrow><annotation encoding="application/x-tex">4\times10^{-12}</annotation></semantics></math>，普通求和曾误判为失锁。将 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>d</mi><annotation encoding="application/x-tex">d</annotation></semantics></math> 降到 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>1.59</mn><mo>×</mo><msup><mn>10</mn><mrow><mi>−</mi><mn>11</mn></mrow></msup></mrow><annotation encoding="application/x-tex">1.59\times10^{-11}</annotation></semantics></math> 仍应拒绝。不同线性代数库的原始求和顺序可能不同。</p>
+<p>实现先提升到双精度。若初算的基波幅值不超过最大位移系数的 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msup><mn>10</mn><mrow><mi>−</mi><mn>4</mn></mrow></msup><annotation encoding="application/x-tex">10^{-4}</annotation></semantics></math>，先按二的幂缩放，再把每个面积乘积拆成高、低两部分，用 <code>math.fsum</code> 汇总。这个比例只控制是否多做一次线性代价的复算，失锁判据仍为 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msup><mn>10</mn><mrow><mi>−</mi><mn>12</mn></mrow></msup><annotation encoding="application/x-tex">10^{-12}</annotation></semantics></math>。面积为 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="false" form="prefix">(</mo><mn>0.1</mn><mo>,</mo><mn>0.2</mn><mo>,</mo><mn>0.7</mn><mo stretchy="false" form="postfix">)</mo></mrow><annotation encoding="application/x-tex">(0.1,0.2,0.7)</annotation></semantics></math> 的变体另用有理数核对乘积和。梯度分两步除以幅值，避免先平方溢出。牛顿回溯用带缩放的二范数，位移乘 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>s</mi><annotation encoding="application/x-tex">s</annotation></semantics></math>、刚度除以 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>s</mi><annotation encoding="application/x-tex">s</annotation></semantics></math>、柔度乘 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>s</mi><annotation encoding="application/x-tex">s</annotation></semantics></math> 后，单位一致的法向算例在 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>s</mi><mo>=</mo><msup><mn>10</mn><mrow><mi>−</mi><mn>180</mn></mrow></msup><mo>,</mo><mn>1</mn><mo>,</mo><msup><mn>10</mn><mn>180</mn></msup></mrow><annotation encoding="application/x-tex">s=10^{-180},1,10^{180}</annotation></semantics></math> 返回同一归一化解。两端只作浮点压力测试。</p>
+<h2>返回切线会改变验收吗？</h2>
+<p>单点法向保持闭合。给定位移 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>q</mi><annotation encoding="application/x-tex">q</annotation></semantics></math>、刚度 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>k</mi><annotation encoding="application/x-tex">k</annotation></semantics></math>、柔度 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>G</mi><annotation encoding="application/x-tex">G</annotation></semantics></math> 和自由位移 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>u</mi><annotation encoding="application/x-tex">u</annotation></semantics></math>，每个实系数都应满足 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>r</mi><mo>=</mo><mi>q</mi><mo>+</mo><mi>G</mi><mi>k</mi><mi>q</mi><mo>−</mo><mi>u</mi></mrow><annotation encoding="application/x-tex">r=q+Gkq-u</annotation></semantics></math>。初值相同，迭代预算为零，容差 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msup><mn>10</mn><mrow><mi>−</mi><mn>10</mn></mrow></msup><annotation encoding="application/x-tex">10^{-10}</annotation></semantics></math>。用双精度实际存下来的数构造有理数参考。</p>
+<table>
+<colgroup>
+<col style="width: 20%" />
+<col style="width: 26%" />
+<col style="width: 26%" />
+<col style="width: 26%" />
+</colgroup>
+<thead>
+<tr>
+<th>输入</th>
+<th style="text-align: right;">原回放</th>
+<th style="text-align: right;">原带切线</th>
+<th style="text-align: right;">两条路径复核后</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>q</mi><mo>=</mo><mn>1024</mn><mo>+</mo><mn>1.1</mn><mo>×</mo><msup><mn>10</mn><mrow><mi>−</mi><mn>10</mn></mrow></msup></mrow><annotation encoding="application/x-tex">q=1024+1.1\times10^{-10}</annotation></semantics></math>，<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>k</mi><mo>=</mo><msup><mn>2</mn><mrow><mi>−</mi><mn>10</mn></mrow></msup></mrow><annotation encoding="application/x-tex">k=2^{-10}</annotation></semantics></math>，<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>G</mi><mo>=</mo><msup><mn>2</mn><mn>20</mn></msup></mrow><annotation encoding="application/x-tex">G=2^{20}</annotation></semantics></math>，<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>u</mi><annotation encoding="application/x-tex">u</annotation></semantics></math> 取浮点的 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>q</mi><mo>+</mo><mi>G</mi><mi>k</mi><mi>q</mi></mrow><annotation encoding="application/x-tex">q+Gkq</annotation></semantics></math></td>
+<td style="text-align: right;"><math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>1.10</mn><mo>×</mo><msup><mn>10</mn><mrow><mi>−</mi><mn>10</mn></mrow></msup></mrow><annotation encoding="application/x-tex">1.10\times10^{-10}</annotation></semantics></math></td>
+<td style="text-align: right;">0</td>
+<td style="text-align: right;"><math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>1.10</mn><mo>×</mo><msup><mn>10</mn><mrow><mi>−</mi><mn>10</mn></mrow></msup></mrow><annotation encoding="application/x-tex">1.10\times10^{-10}</annotation></semantics></math></td>
+</tr>
+<tr>
+<td><math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>q</mi><mo>=</mo><mi>u</mi><mo>=</mo><msup><mn>2</mn><mn>21</mn></msup></mrow><annotation encoding="application/x-tex">q=u=2^{21}</annotation></semantics></math>，<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>k</mi><mo>=</mo><mn>1</mn></mrow><annotation encoding="application/x-tex">k=1</annotation></semantics></math>，<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>G</mi><mo>=</mo><msup><mn>2</mn><mrow><mi>−</mi><mn>54</mn></mrow></msup></mrow><annotation encoding="application/x-tex">G=2^{-54}</annotation></semantics></math></td>
+<td style="text-align: right;">0</td>
+<td style="text-align: right;">0</td>
+<td style="text-align: right;"><math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>1.16</mn><mo>×</mo><msup><mn>10</mn><mrow><mi>−</mi><mn>10</mn></mrow></msup></mrow><annotation encoding="application/x-tex">1.16\times10^{-10}</annotation></semantics></math></td>
+</tr>
+</tbody>
+</table>
+<p>两条路径都用 TwoSum 保留 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>G</mi><mi>F</mi><mo>−</mo><mi>u</mi></mrow><annotation encoding="application/x-tex">GF-u</annotation></semantics></math> 的加减舍入余量，先加 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>q</mi><annotation encoding="application/x-tex">q</annotation></semantics></math>，最后补回余量。严格容差下两例都拒绝，改为 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>2</mn><mo>×</mo><msup><mn>10</mn><mrow><mi>−</mi><mn>10</mn></mrow></msup></mrow><annotation encoding="application/x-tex">2\times10^{-10}</annotation></semantics></math> 时均接受。额外开销与接触系数个数成正比。这项补偿只处理三项相加，不能恢复柔度矩阵乘法、接触投影或输入存储丢失的精度。用 <code>python -m unittest tests.test_distributed_balance tests.test_warp_distributed</code> 复算。</p>
 <h2>弱基波下如何核验切线与牛顿回溯</h2>
 <p>取单点、单位面积、单位法向刚度与法向柔度，摩擦系数为零。所有切向自由响应及柔度均为零。若整周保持闭合，<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>F</mi><mi>n</mi></msub><mo>=</mo><msub><mi>q</mi><mi>n</mi></msub></mrow><annotation encoding="application/x-tex">F_n=q_n</annotation></semantics></math>，法向平衡方程为 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>2</mn><msub><mi>q</mi><mi>n</mi></msub><mo>−</mo><msub><mi>g</mi><mi>n</mi></msub><mo>=</mo><mn>0</mn></mrow><annotation encoding="application/x-tex">2q_n-g_n=0</annotation></semantics></math>。对任意法向扰动，<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>J</mi><mi>v</mi><mo>=</mo><msup><mi>J</mi><mi>T</mi></msup><mi>v</mi><mo>=</mo><mn>2</mn><mi>v</mi></mrow><annotation encoding="application/x-tex">Jv=J^T v=2v</annotation></semantics></math>，相位修正中的法向分量严格为零。这个等式也给出检查逆解的独立标准，比只在同一雅可比上回代更容易查出错误。</p>
 <p>保持 32 个相位区间和预载 200。取法向一阶正弦单位扰动 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>v</mi><annotation encoding="application/x-tex">v</annotation></semantics></math>，表内数字为 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="false" form="postfix">∥</mo><mi>J</mi><mi>v</mi><mo>−</mo><mn>2</mn><mi>v</mi><msub><mo stretchy="false" form="postfix">∥</mo><mi>∞</mi></msub></mrow><annotation encoding="application/x-tex">\|Jv-2v\|_\infty</annotation></semantics></math>。输入只列非零项，<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>a</mi><mi>h</mi></msub><mo>,</mo><msub><mi>b</mi><mi>h</mi></msub></mrow><annotation encoding="application/x-tex">a_h,b_h</annotation></semantics></math> 表示第 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>h</mi><annotation encoding="application/x-tex">h</annotation></semantics></math> 阶余弦和正弦系数。</p>

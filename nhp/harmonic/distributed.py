@@ -1,11 +1,14 @@
 """双切向接触的矩阵自由线性化 / Three-coordinate distributed Jenkins balance."""
 
 from dataclasses import dataclass, replace
+from itertools import chain
+from math import frexp, fsum, ldexp
 
 import numpy as np
 from scipy.linalg import norm
 from scipy.sparse.linalg import LinearOperator, gmres
 
+from .._roundoff import _product
 from ..forces.jenkins import ClosureError
 from ..forces.jenkins import project as replay
 from ..forces.jenkins_reference import ReferenceError
@@ -67,6 +70,12 @@ def _project_at_load(evaluate, x, law, offset, **options):
     return result
 
 
+def _phase_inputs(q, area):
+    if np.iscomplexobj(q) or np.iscomplexobj(area):
+        raise ValueError("Phase alignment requires real coefficients and area fractions")
+    return np.asarray(q, dtype=float), np.asarray(area, dtype=float)
+
+
 class _PhaseLockError(ArithmeticError):
     """The reference harmonic is too small to define the sampling phase."""
 
@@ -91,15 +100,27 @@ class PhaseGrid:
     def phase(self, q, area):
         if self.axis is None:
             return self.offset, None
-        a, b = area @ q[:, self.axis, 1:3]
+        q, area = _phase_inputs(q, area)
+        ref = q[:, self.axis, 1:3]
+        a, b = area @ ref
+        peak = np.max(abs(q))
         amplitude = np.hypot(a, b)
-        if amplitude <= 1e-12 * np.max(abs(q)):
+        if amplitude <= 1e-4 * peak and peak > 0:
+            # A near cancellation can move the angle or even flip the lock
+            # decision. Scale by a power of two before splitting products.
+            exponent = frexp(peak)[1]
+            high, low = _product(area[:, None], np.ldexp(ref, -exponent))
+            a, b = (ldexp(fsum(chain(x, y)), exponent) for x, y in zip(high.T, low.T, strict=True))
+            amplitude = np.hypot(a, b)
+        if amplitude <= 1e-12 * peak:
             raise _PhaseLockError("Cannot lock a vanishing first harmonic")
         grad = np.zeros(q.shape)
-        grad[:, self.axis, 1:3] = area[:, None] * np.array([-b, a]) / amplitude**2
+        direction = np.array([-b, a]) / amplitude
+        grad[:, self.axis, 1:3] = area[:, None] * direction / amplitude
         return self.offset + np.arctan2(b, a), grad
 
     def reaction(self, q, area, law, *, preload_offset=None):
+        q, area = _phase_inputs(q, area)
         preload_offset = _offsets(preload_offset, area, law)
         angle, _ = self.phase(q, area)
         trial = rotate(q, angle) * _stiffness(law)
@@ -272,7 +293,13 @@ class JenkinsBalance:
         return self._compatibility(q, force)
 
     def _compatibility(self, q, force):
-        return q + pairs((self.g @ force[..., None])[..., 0] - self.free)
+        # TwoSum recovers the rounding of the subtraction. Add that part
+        # after cancellation with q, identically for replay and Newton.
+        motion = (self.g @ force[..., None])[..., 0]
+        high = motion - self.free
+        part = high - motion
+        low = (motion - (high - part)) - (self.free + part)
+        return (q + pairs(high)) + pairs(low)
 
     def mixed_step(self, q, *, displacement_tol=1e-9, force_tol=1e-8):
         """同时校正位移与力 / One mixed Newton step near a regular solution.
@@ -335,7 +362,7 @@ class JenkinsBalance:
             if not with_tangent:
                 lin = self.linearize(q, fallback=fallback)
             change = lin.solve(r)
-            norm = np.linalg.norm(r)
+            size = norm(r.ravel(), check_finite=False)
             for j in range(9):
                 scale = 0.5**j
                 trial = q - scale * change
@@ -347,7 +374,7 @@ class JenkinsBalance:
                         err = self.residual(trial)
                 except (ClosureError, ReferenceError, TangentError, _PhaseLockError):
                     continue
-                if np.linalg.norm(err) < (1 - 1e-4 * scale) * norm:
+                if norm(err.ravel(), check_finite=False) < (1 - 1e-4 * scale) * size:
                     q, r = trial, err
                     if with_tangent:
                         lin = candidate
@@ -440,9 +467,9 @@ class JenkinsBalance:
             return _parameter_columns(g, inputs)
 
         op = LinearOperator((q.size, q.size), matvec=product, rmatvec=adjoint, dtype=float)
-        residual = q + _transfer(self.g, force) - pairs(self.free)
         derivative = LinearOperator(op.shape, matvec=forward, rmatvec=backward, dtype=float)
         orbit = Orbit(phasors(q), phasors(force), opened, slipped, defect, 0, self.preload_offset)
+        residual = self._compatibility(q, orbit.reaction.reshape(self.free.shape))
         state = Linearization(residual, op, partials, orbit, derivative, changes)
         return self._prepare(state, local, angle, grad, correction)
 

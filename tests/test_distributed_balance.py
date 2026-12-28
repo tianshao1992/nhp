@@ -2,6 +2,7 @@
 
 import unittest
 from dataclasses import replace
+from fractions import Fraction
 from unittest.mock import patch
 
 import numpy as np
@@ -45,6 +46,97 @@ class DistributedBalanceTests(unittest.TestCase):
             self.assertTrue(orbit.slipped[0])
             self.assertLess(np.max(abs(lin.residual)), 1e-10)
             self.assertAlmostEqual(orbit.work[0] / s, 4 * np.pi * b, delta=1e-9)
+
+    def test_weak_reference_matches_exact_phase_and_fixed_grid_replay(self):
+        for dtype, delta in ((np.float32, 4e-7), (np.float64, 1.6000016e-11)):
+            area = np.full(4, 0.25, dtype=dtype)
+            q = np.zeros((4, 3, 3), dtype=dtype)
+            q[:, 2, 1] = [4, delta, -4, 0]
+            q[:, 2, 2] = [0, delta, 0, 0]
+            q[:, 1, 1:] = [1.7, 0.8]
+            grid = PhaseGrid(2)
+            self.assertAlmostEqual(grid.phase(q, area)[0], np.pi / 4, delta=2e-15)
+            for steps in (8, 32, 64):
+                law = Law(1, 1, 2, 0.3, steps)
+                fixed = PhaseGrid(None, np.pi / 4)
+                ref = fixed.reaction(q.astype(float), area.astype(float), law)
+                eq = JenkinsBalance(np.zeros((2, 12, 12)), np.zeros((2, 12)), area, law, grid=grid)
+                for force in (grid.reaction(q, area, law), eq.orbit(q).reaction):
+                    np.testing.assert_allclose(force, ref, rtol=0, atol=1e-13)
+            q[:, 2, 2] = 0
+            self.assertEqual(grid.phase(q, area)[0], 0)
+            q[1, 2, 1] = 1.59e-11
+            with self.assertRaisesRegex(ArithmeticError, "Cannot lock"):
+                grid.phase(q, area)
+
+    def test_reference_cancellation_includes_roundoff_of_area_products(self):
+        area = np.array([0.1, 0.2, 0.7])
+        q = np.zeros((3, 3, 3))
+        q[:, 2, 1] = [-7, 1e-10, 1]
+        q[1, 2, 2] = 1e-10
+        a, b = [
+            float(sum(Fraction(w) * Fraction(x) for w, x in zip(area, col, strict=True)))
+            for col in q[:, 2, 1:].T
+        ]
+        for power in (-590, 0, 590):
+            angle, grad = PhaseGrid(2).phase(np.ldexp(q, power), area)
+            self.assertAlmostEqual(angle, np.arctan2(b, a), delta=2e-15)
+            expected = area[:, None] * np.array([-b, a]) / (a * a + b * b)
+            np.testing.assert_allclose(np.ldexp(grad[:, 2, 1:], power), expected, rtol=3e-15)
+
+    def test_scaled_phase_and_newton_return_the_same_closed_branch(self):
+        for s in (1e-180, 1.0, 1e180):
+            q = np.zeros((1, 3, 3))
+            q[0, 0, 1:] = [s, 2 * s]
+            _, grad = PhaseGrid(0).phase(q, np.ones(1))
+            np.testing.assert_allclose(s * grad[0, 0, 1:], [-0.4, 0.2], rtol=2e-15)
+            self.assertAlmostEqual(np.vdot(grad, distributed._rate(q)), -1, delta=1e-15)
+            q[0, 0] = [-s, s, 0]
+            g = np.zeros((2, 3, 3))
+            g[:, 0, 0] = s
+            free = np.zeros((2, 3))
+            free[:, 0] = [-1.55 * s, 0.6 / np.pi * s]
+            law = Law(1 / s, 1 / s, 1, 0, 32)
+            for axis in (None, 0):
+                eq = JenkinsBalance(g, free, [1.0], law, grid=PhaseGrid(axis))
+                for flag in (False, True):
+                    with self.subTest(scale=s, axis=axis, tangent=flag):
+                        result = eq.newton(phasors(q), with_tangent=flag, tol=1e-9 * s, limit=4)
+                        orbit = result[0] if flag else result
+                        np.testing.assert_allclose(
+                            orbit.displacement[:, 0, 0] / s,
+                            [-0.775, 0.3 / np.pi],
+                            atol=1e-12,
+                            rtol=0,
+                        )
+                        self.assertEqual(orbit.opened[0], 0)
+
+    def test_newton_and_replay_retain_small_compatibility_defects(self):
+        # In the first case part of q is lost when added to G F. In the second
+        # both parenthesizations lose G F next to the larger displacement.
+        for x, stiffness, compliance, prescribed in (
+            (1024 + 1.1e-10, 2.0**-10, 2.0**20, None),
+            (2.0**21, 1.0, 2.0**-54, 2.0**21),
+        ):
+            q = np.zeros((1, 3, 3))
+            q[0, 0, 1] = q[0, 0, 2] = x
+            g = np.zeros((2, 3, 3))
+            g[1, 0, 0] = compliance
+            drive = x + compliance * (stiffness * x) if prescribed is None else prescribed
+            free = np.zeros((2, 3), complex)
+            free[1, 0] = drive * (1 - 1j)
+            law = Law(stiffness, stiffness, 2 * stiffness * x, 0, 32)
+            eq = JenkinsBalance(g, free, [1.0], law)
+            ref = float(
+                Fraction(x) * (1 + Fraction(compliance) * Fraction(stiffness)) - Fraction(drive)
+            )
+            self.assertGreater(ref, 1e-10)
+            for residual in (eq.residual(q), eq.linearize(q).residual):
+                np.testing.assert_array_equal(residual[0, 0, 1:], [ref, ref])
+            for flag in (False, True):
+                with self.assertRaisesRegex(ArithmeticError, "Newton residual"):
+                    eq.newton(phasors(q), limit=0, tol=1e-10, with_tangent=flag)
+                eq.newton(phasors(q), limit=0, tol=2e-10, with_tangent=flag)
 
     def test_lost_phase_rejects_a_trial_but_not_the_whole_newton_step(self):
         g = np.zeros((2, 3, 3))
