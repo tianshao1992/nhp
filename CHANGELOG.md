@@ -34,6 +34,15 @@ python -m docs.build_pages
 
 </details>
 
+## 2026-12-29 · 离心与热预载下的叶盘气动反馈
+
+**影响** 同步[旋转预应力、非厄米反馈与参考图核验](docs/rotor_aerodynamics.md)。图区间最大响应和固定频率下的幅值偏差需分开报告。重新生成包含分布接触与旋转叶盘两章的离线合集。
+
+**复核** 本机执行 `python -m unittest tests.test_finite_spin tests.test_rotor_reference tests.test_wave_feedback tests.test_wave_mistuning tests.test_pressure_map tests.test_aero`，31 项通过。覆盖合成 H20 刚度、初应力、行波方向、显式整环残差、图像坐标和本地 TD-45 输入。未重新下载厂商图或求解全套流固耦合问题。
+
+- [501e886](https://github.com/tianshao1992/nhp/commit/501e886251192a9b2360a767081a0475c08e8c99) Merge main through 63bfce7 and check spin, pressure and aerodynamic feedback
+- [63bfce7](https://github.com/tianshao1992/nhp/commit/63bfce79a6be9726f5269c57bd650e4afa2b675b) Verify rotating mistuned response with thermal prestress and non-Hermitian aerodynamic feedback
+
 ## 2026-12-29 · 接触导数的柔度快照
 
 **影响** [分布接触平衡](docs/distributed_balance.md)的 `JenkinsBalance.g` 改为只读属性。已有可写视图能改写标为只读的原数组，使主机切线、设备副本和延迟参数列不一致。构造模型时固定缓冲区，跨模式可传入 `eq.g` 复用。改变柔度需重新构造模型。
