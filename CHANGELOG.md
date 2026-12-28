@@ -34,6 +34,16 @@ python -m docs.build_pages
 
 </details>
 
+## 2026-12-29 · 气动反馈、失谐叶冠与涡轮实测
+
+**影响** 增加热转子压力和复气动力对照，区分叶片刚度偏差与预压偏差。补入 SO-3 跨升降速、DGEN 380 低速测量和 380 MW 级末级叶片的跨背压对照。
+
+**复核** 已实跑 TD45 两个工况各六个原方程检查点、八叶盘开离分支和三类公开测量。按 `research/mistuning/README.md` 复算。官方曲线用于数值对照，光强脉冲未标定为位移。升速校正不保证降速受益，物理接触参数仍需独立辨识。
+
+- [7a8bf74](https://github.com/tianshao1992/nhp/commit/7a8bf74806e4bb2d875d01ec6164e9b91f9defac) Verify low speed turbofan probe alignment and steam turbine blade holdouts across back pressures
+- [e7e06d9](https://github.com/tianshao1992/nhp/commit/e7e06d96419d12d9eee97ce4f588e5917e667fff) Check paired SO-3 peak trends and follow distinct shroud opening branches
+- [63bfce7](https://github.com/tianshao1992/nhp/commit/63bfce79a6be9726f5269c57bd650e4afa2b675b) Verify rotating mistuned response with thermal prestress and non-Hermitian aerodynamic feedback
+
 ## 2026-12-29 · 旋转机械的接触、激励与几何核验
 
 **影响** 增加航空叶轮 T10、汽轮机临界转速及八叶联合失谐。Rotor 67 区分外部压力与振动诱导的气动力。厂商全环显式相位对应本库阶次 −2，旧的 +2 作为独立对照保留。
