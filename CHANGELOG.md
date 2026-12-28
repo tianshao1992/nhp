@@ -34,6 +34,14 @@ python -m docs.build_pages
 
 </details>
 
+## 2026-12-29 · TD‑45 筛查与独立核验共用物理频率
+
+**影响** [排列筛查](docs/rotor_batch.md)识别与额定等距网格逐点吻合、未出现重合的低精度副本。非标准输入保留实际频点，超出频带时拒绝。残差和峰值复核使用相同的双精度频移，不改变通用凝聚接口。
+
+**复核** 已运行 `python -m unittest tests.test_batch_band tests.test_condensed_band tests.test_wave_mistuning tests.test_wave_feedback`，34 项通过。另以四波两模态合成模型在 CuPy 上验证主机与设备网格、单精度与双精度输入、混合与双精度求解。拒绝 251 点缩为 118 个不同值的半精度网格。
+
+- [d732a48](https://github.com/tianshao1992/nhp/commit/d732a48b5a6715a71dbeffc108b73ec57317b5fe) Use one TD45 screening grid for batched, direct and reconstructed responses
+
 ## 2026-12-29 · 近共振时的接触切换与动刚度相消
 
 **影响** [接触谐波](docs/fem.md) 在刚度和惯性相减后恢复频率平方与质量乘积的低位。场平衡存在相消风险时直接按原始矩阵复算实部、虚部及载荷范数。显式端口的位移相容与独立力回放要求保留。
