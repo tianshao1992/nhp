@@ -44,9 +44,9 @@ python -m docs.build_pages
 
 ## 2026-12-29 · 气动激励方向与行波
 
-**影响** 合入[外部压力映射](research/mistuning/pressure.md)和[叶片气动系数](research/mistuning/aero.md)，区分外部激励、行波阶次和运动相关的气动力。
+**影响** 合入[外部压力映射](research/mistuning/pressure.md)和[叶片气动系数](research/mistuning/aero.md)，区分外部激励、行波阶次和运动相关的气动力。厂商全环显式相位对应本库阶次 −2，旧的 +2 作为独立对照保留。
 
-**复核** 本机执行 `python -m unittest tests.test_aero tests.test_pressure_map tests.test_wave_mistuning`，18 项通过。使用已有 TD-45 数据核对表面方向、复力投影和单叶悬臂响应，未重算流场。
+**复核** 本机执行 `python -m unittest tests.test_aero tests.test_pressure_map tests.test_wave_mistuning`，18 项通过。使用已有 TD-45 数据核对表面方向、复力投影和单叶悬臂响应，未重算流场。主线记录气动系数与图 45.21 仍有约 4.22% 的差异。其首轮本机回归的 1,027 项包含当时尚未提交的局部试验，不能当成固定快照的验收结果。
 
 - [169d250](https://github.com/tianshao1992/nhp/commit/169d250499fa5cd9f617d737486ecfe60a4d7c25) Merge main through 20070c9 and verify pressure mapping and wave orientation
 - [20070c9](https://github.com/tianshao1992/nhp/commit/20070c9553a399241b57412d03b7b622eb81024a) Separate external pressure mapping, travelling wave orientation and blade aerodynamic feedback
