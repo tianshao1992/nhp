@@ -28,6 +28,53 @@ class BatchBandTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 grid_peaks(grid, invalid)
 
+    def test_visible_secondary_peak_can_beat_the_largest_sample(self):
+        grid = np.arange(11, dtype=float)
+        power = np.maximum(64 - (grid - 2) ** 2, 64.1 - (grid - 8.45) ** 2)
+        other = 64.05 - (grid - 5) ** 2
+        amp = np.sqrt(np.column_stack((power, other)))
+        self.assertEqual(amp[:, 0].argmax(), 2)
+        self.assertEqual(amp.max(axis=0).argmax(), 1)
+        for scale in (1.0, 1e-180, 1e180):
+            y = scale * np.stack((amp, amp[:, ::-1]))
+            freq, peak = grid_peaks(grid, y)
+            np.testing.assert_allclose(freq, [[8.45, 5], [5, 8.45]], atol=1e-12, rtol=0)
+            np.testing.assert_allclose((peak / scale) ** 2, [[64.1, 64.05], [64.05, 64.1]])
+            np.testing.assert_array_equal(peak.argmax(axis=1), [0, 1])
+
+    def test_multiple_peaks_keep_equal_earliest_maximum_and_unfitted_edges(self):
+        grid = np.arange(11, dtype=float)
+        twin = np.maximum(64 - (grid - 2.25) ** 2, 64 - (grid - 8.25) ** 2)
+        edge = twin.copy()
+        edge[0] = 65
+        y = np.sqrt(np.column_stack((twin, edge, np.full(11, 2), np.zeros(11))))
+        freq, height = grid_peaks(grid, y[None])
+        np.testing.assert_allclose(freq, [[2.25, 0, 0, 0]], atol=1e-12)
+        np.testing.assert_allclose(height**2, [[64, 65, 2, 0]], atol=1e-12)
+
+    def test_competing_resonances_match_the_analytical_peak_on_the_finer_grid(self):
+        # The unforced high coordinate has zero truncation error. A wrong
+        # winner here is caused by peak selection, not by the pencil solve.
+        lam = (2 * np.pi * np.array([517.0358874474507, 540.1962583723621, 528.96, 1700])) ** 2
+        d = np.diag((1 + 0.01j) * lam)
+        f = 1e-6 * lam
+        f[-1] = 0
+        c = np.array([[1, 1.0047380489345275, 0, 0], [0, 0, 1.0270139202681972, 0]])
+        errors = []
+        for count in (251, 501, 1001):
+            grid = np.linspace(503.76, 553.76, count)
+            out = batch_band(d[None], f, c, 3, grid, recover=True)
+            direct = (f / (d.diagonal() - (2 * np.pi * grid[:, None]) ** 2)) @ c.T
+            np.testing.assert_allclose(out.response[0], direct, rtol=1e-11, atol=1e-16)
+            if count == 251:
+                self.assertEqual(abs(direct).max(axis=0).argmax(), 1)
+            freq, peak = grid_peaks(grid, abs(out.response))
+            self.assertEqual(peak.argmax(), 0)
+            self.assertAlmostEqual(freq[0, 0], 540.46, delta=2e-5)
+            errors.append(abs(peak[0, 0] * 1e6 - 102.7193616257441))
+        self.assertLess(errors[0], 1e-4)
+        self.assertLess(errors[-1], errors[0])
+
     def test_quartic_power_and_nonconcave_fallback(self):
         t = np.arange(-2, 3, dtype=float)
         q = t - 0.37

@@ -202,7 +202,7 @@ for p in (points[0], points[-1]):
 <li><strong>同一频率上为什么有 27 组周期解？</strong> <a href="#shroud-loops">四条闭合路径和两个擦边窗口</a>用 12,480 个自由度的八叶盘检验弧长、谐波截断和开闭分段对漏解的影响。</li>
 <li><strong>折点两侧都可能失稳吗？</strong> <a href="#shroud-window">打靶、擦边和永久粘着</a>逐根比较事件顺序、分离时长、相位对齐后的接头位移和扰动谱。</li>
 <li><strong>改动叶片材料后还要重算静平衡吗？</strong> <a href="#rotor-material">热态重平衡与材料降阶基</a>比较 22 片叶的刚度定义、静力卷积、同阶换基和换位筛选。</li>
-<li><strong>十万种叶序怎样筛选？</strong> <a href="#rotor-batch">批量凝聚和峰位插值</a>对照 GPU 与单线程 CPU，追查频率网格引起的主控叶片误判。</li>
+<li><strong>十万种叶序怎样筛选？</strong> <a href="#rotor-batch">批量凝聚和峰位插值</a>对照 GPU 与单线程 CPU，逐一核查同一测点的多个候选峰和频率网格引起的主控叶片误判。</li>
 <li><strong>频率很接近，幅值为何仍有偏差？</strong> <a href="#impeller-response">13 扇区航空燃机叶轮</a>比较两种叶冠约束与三种线性求解路径。</li>
 </ol>
 <p><a href="#lab07">移动端点与二阶导数</a> · <a href="#precision">七组标准对照</a> · <a href="#check">高刚度残差检查</a></p>
@@ -12058,7 +12058,7 @@ v\simeq\sum_{j=0}^{6}t^j X_j\binom{1}{u}.
 <h2>只增加频率分辨率，会改判哪一片叶？</h2>
 <p>对三个模型各选原序、两个最高、两个最低以及两组最接近并列的随机排列。合并后共 14 个排列，交叉验证 42 个模型与排列组合。用 2501 点初筛和峰值导数校正，并用极点法在 5001 点识别所有可见极大值再校正。随后在投影峰频求 747,120 个独立坐标的平衡解。物理相对残差最大 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>2.34</mn><mo>×</mo><msup><mn>10</mn><mrow><mi>−</mi><mn>7</mn></mrow></msup></mrow><annotation encoding="application/x-tex">2.34\times10^{-7}</annotation></semantics></math>，22 个叶尖复响应相对差最大 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>1.22</mn><mo>×</mo><msup><mn>10</mn><mrow><mi>−</mi><mn>5</mn></mrow></msup></mrow><annotation encoding="application/x-tex">1.22\times10^{-5}</annotation></semantics></math>。没有在全部物理坐标重新寻峰。</p>
 <p>42 例中有 5 例主控叶片随寻峰加密而改变。这批刻意挑选了难例，不能用 5/42 估计总体误判率。以 M 的第 81374 行为例，含 4 行对照、从 0 编号。0.2 Hz 网格上峰值 72.70735 μm，主控为第 5 片。连续校正后 516.63904 Hz、72.71458 μm，主控为第 13 片。全阶同频结果为 72.71370 μm，主控仍是第 13 片。</p>
-<p>可选 <code>--interpolate</code> 在每片叶的网格峰左右各取两个样本，对归一化的振幅平方构造四次多项式 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>P</mi><mo stretchy="false" form="prefix">(</mo><mi>t</mi><mo stretchy="false" form="postfix">)</mo></mrow><annotation encoding="application/x-tex">P(t)</annotation></semantics></math>，<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>t</mi><annotation encoding="application/x-tex">t</annotation></semantics></math> 以步长为单位。从中心点起用四次 Newton 校正求 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msup><mi>P</mi><mo>′</mo></msup><mo>=</mo><mn>0</mn></mrow><annotation encoding="application/x-tex">P&#39;=0</annotation></semantics></math>。若不满足严格凹性充分条件 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>2</mn><msub><mi>c</mi><mn>2</mn></msub><mo>+</mo><mn>6</mn><mo stretchy="false" form="prefix">|</mo><msub><mi>c</mi><mn>3</mn></msub><mo stretchy="false" form="prefix">|</mo><mi>+</mi><mn>12</mn><mo stretchy="false" form="prefix">|</mo><msub><mi>c</mi><mn>4</mn></msub><mo stretchy="false" form="prefix">|</mo><mo>&lt;</mo><mn>0</mn></mrow><annotation encoding="application/x-tex">2c_2+6|c_3|+12|c_4|&lt;0</annotation></semantics></math>，校正越界或测点靠近端部，就保留原样本。原始列与估计列分开存储。此估计不能替代原方程的峰值校正，也不能识别完全藏在网格之间的极窄峰。</p>
+<p>原有 <code>--interpolate</code> 在每片叶的最高网格峰左右各取两个样本，对归一化的振幅平方构造四次多项式 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>P</mi><mo stretchy="false" form="prefix">(</mo><mi>t</mi><mo stretchy="false" form="postfix">)</mo></mrow><annotation encoding="application/x-tex">P(t)</annotation></semantics></math>，<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>t</mi><annotation encoding="application/x-tex">t</annotation></semantics></math> 以步长为单位。从中心点起用四次 Newton 校正求 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msup><mi>P</mi><mo>′</mo></msup><mo>=</mo><mn>0</mn></mrow><annotation encoding="application/x-tex">P&#39;=0</annotation></semantics></math>。若不满足严格凹性充分条件 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>2</mn><msub><mi>c</mi><mn>2</mn></msub><mo>+</mo><mn>6</mn><mo stretchy="false" form="prefix">|</mo><msub><mi>c</mi><mn>3</mn></msub><mo stretchy="false" form="prefix">|</mo><mi>+</mi><mn>12</mn><mo stretchy="false" form="prefix">|</mo><msub><mi>c</mi><mn>4</mn></msub><mo stretchy="false" form="prefix">|</mo><mo>&lt;</mo><mn>0</mn></mrow><annotation encoding="application/x-tex">2c_2+6|c_3|+12|c_4|&lt;0</annotation></semantics></math>，校正越界或测点靠近端部，就保留原样本。原始列与估计列分开存储。此估计不能替代原方程的峰值校正，也不能识别完全藏在网格之间的极窄峰。</p>
 <p>三套模型分别检查所有插值改变主控叶片的排列、估计峰值最接近并列的 200 组、固定种子的 300 个随机排列和上述 14 组。组间重合的只计一次。这些样本在<strong>同一个 396 阶模型</strong>中用极点展开搜索，逐个用直接复刚度方程的驻点和曲率再验。下表中的误差只针对这个参照。</p>
 <table>
 <colgroup>
@@ -12102,6 +12102,45 @@ v\simeq\sum_{j=0}^{6}t^j X_j\binom{1}{u}.
 </tbody>
 </table>
 <p>共核查 1536 组、61,308 个网格可见的局部极大值。137 次主控叶片变化均与复核一致。独立随机抽出的三组各 300 个排列，原网格分别错判 0、1、0 次。尚未对 30 万个随机工况全部做极点复核，不能据此宣称插值消除了全部误判。</p>
+<h2>同一片叶上的次高样本能否反超？</h2>
+<p>上面的 1536 组抽检沿用每通道只校正一个网格峰的方法。新版 <code>grid_peaks</code> 在同一通道内保留每个网格可见的局部极大值，先逐峰校正，再跨通道比较。距边界不足两个步长、未通过凹性或斜率检查的点不参与校正。原始最高样本始终保留。相同高度的离散候选按频率先后取第一个。原始扫频和不开启插值的路径保持不变。此前那批整盘统计没有按新方法重算。</p>
+<p>取合成对角模型，<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>λ</mi><mi>j</mi></msub><mo>=</mo><mo stretchy="false" form="prefix">(</mo><mn>2</mn><mi>π</mi><msub><mi>f</mi><mi>j</mi></msub><msup><mo stretchy="false" form="postfix">)</mo><mn>2</mn></msup></mrow><annotation encoding="application/x-tex">\lambda_j=(2\pi f_j)^2</annotation></semantics></math>，<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>f</mi><mi>j</mi></msub><annotation encoding="application/x-tex">f_j</annotation></semantics></math> 依次为 517.0358874474507、540.1962583723621、528.96 和 1700 Hz。前三阶载荷分别为 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msup><mn>10</mn><mrow><mi>−</mi><mn>6</mn></mrow></msup><msub><mi>λ</mi><mi>j</mi></msub></mrow><annotation encoding="application/x-tex">10^{-6}\lambda_j</annotation></semantics></math>，最后一阶为零。损耗因子为 0.01，保留前三阶。第一个测点观察 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>x</mi><mn>1</mn></msub><mo>+</mo><mn>1.0047380489345275</mn><msub><mi>x</mi><mn>2</mn></msub></mrow><annotation encoding="application/x-tex">x_1+1.0047380489345275x_2</annotation></semantics></math>，第二个观察 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>1.0270139202681972</mn><msub><mi>x</mi><mn>3</mn></msub></mrow><annotation encoding="application/x-tex">1.0270139202681972x_3</annotation></semantics></math>。逐阶响应为</p>
+<p><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>x</mi><mi>j</mi></msub><mo stretchy="false" form="prefix">(</mo><mi>f</mi><mo stretchy="false" form="postfix">)</mo><mo>=</mo><mfrac><msub><mi>b</mi><mi>j</mi></msub><mrow><mo stretchy="false" form="prefix">(</mo><mn>1</mn><mo>+</mo><mn>0.01</mn><mi>i</mi><mo stretchy="false" form="postfix">)</mo><msub><mi>λ</mi><mi>j</mi></msub><mo>−</mo><mo stretchy="false" form="prefix">(</mo><mn>2</mn><mi>π</mi><mi>f</mi><msup><mo stretchy="false" form="postfix">)</mo><mn>2</mn></msup></mrow></mfrac><mi>.</mi></mrow><annotation encoding="application/x-tex">
+x_j(f)=\frac{b_j}{(1+0.01i)\lambda_j-(2\pi f)^2}.
+</annotation></semantics></math></p>
+<p>在 503.76 至 553.76 Hz 之间等距取 251 点。对照直接传递函数的驻点 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mrow><mi mathvariant="normal">Re</mi><mo>&#8289;</mo></mrow><mo stretchy="false" form="prefix">(</mo><msup><mi>y</mi><mo>′</mo></msup><mover><mi>y</mi><mo accent="true">‾</mo></mover><mo stretchy="false" form="postfix">)</mo><mo>=</mo><mn>0</mn></mrow><annotation encoding="application/x-tex">\operatorname{Re}(y&#39;\bar y)=0</annotation></semantics></math> 和负曲率。未受激的高阶坐标完全解耦，本例只隔离选峰误差。</p>
+<table>
+<thead>
+<tr>
+<th>方法</th>
+<th style="text-align: right;">第一个测点的峰频 Hz</th>
+<th style="text-align: right;">第一个测点的峰高 μm</th>
+<th style="text-align: right;">全局主控测点</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>只细化最高样本</td>
+<td style="text-align: right;">516.759926</td>
+<td style="text-align: right;">102.683422</td>
+<td style="text-align: right;">2</td>
+</tr>
+<tr>
+<td>细化网格可见局部峰</td>
+<td style="text-align: right;">540.460008</td>
+<td style="text-align: right;">102.719281</td>
+<td style="text-align: right;">1</td>
+</tr>
+<tr>
+<td>驻点复核</td>
+<td style="text-align: right;">540.460000</td>
+<td style="text-align: right;">102.719362</td>
+<td style="text-align: right;">1</td>
+</tr>
+</tbody>
+</table>
+<p>第二个测点峰高为 102.701392 μm。原方法精确地找到了左峰，却漏掉更高的右峰。在 51、101、126、201、251、401、501、1001 点八种网格中，选对第一测点峰区的次数由 5 增到 7，选对主控测点的次数由 6 增到 8。51 点时仍选错峰区。将两测点峰高调到相对差约 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>2</mn><mo>×</mo><msup><mn>10</mn><mrow><mi>−</mi><mn>7</mn></mrow></msup></mrow><annotation encoding="application/x-tex">2\times10^{-7}</annotation></semantics></math> 时仍可能错判，需加密或直接求驻点。</p>
+<p>新增一次邻点比较、按候选数计算的五点校正，以及与振幅数组等大的双精度暂存区。CUDA 对每个候选写入独立频点，再对每个通道取最大值。用 <code>python -m unittest tests.test_batch_band</code> 复算双峰、等高、边界、极端尺度和复位移对照。该合成例没有验证真实叶盘中全部排列的排序。</p>
 <h2>复算</h2>
 <p>按 TD‑45 的说明在本机准备获准使用的原包。进入仓库根目录，输出目录请使用未占用的文件名。</p>
 <pre class="bash"><code>python -m unittest tests.test_batch_band tests.test_condensed_band
