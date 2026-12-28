@@ -34,6 +34,14 @@ python -m docs.build_pages
 
 </details>
 
+## 2026-12-29 · 分布接触的三机配对计时
+
+**影响** [分布接触与伴随](docs/distributed_balance.md)增加三台机器的同机配对和可运行的梯度示例，分别报告只构造线性化、再取四个显式列和再算逐点梯度的代价。对照固定版本 `db64d70` 与 `2c94fe8`。
+
+**复核** 三机各测两种规模、两条后端路径和三种工作量，每组预热一对、正式十对。核对输入分量、平衡残差、开离与滑移点数、梯度和 60 个表中数值。本机运行 128 点、384 点及原有伴随示例。计时不包括有限元分解、求参考伴随或完整 Newton 迭代。
+
+- [aaeb95a](https://github.com/tianshao1992/nhp/commit/aaeb95a55d199f100358222f319b9ffc44e08d5f) Compare distributed linearization and gradient workloads on three machines
+
 ## 2026-12-29 · SO-3 叶尖定时与叶冠开离解支
 
 **影响** 合入[低速叶尖定时和高速峰值](research/mistuning/so3.md)、[叶冠开离与解支](research/mistuning/contact_survey.md)。两组 SO-3 工况的观测方式不同，不能跨试验按叶片编号配对。
