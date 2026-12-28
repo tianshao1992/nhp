@@ -147,22 +147,13 @@ class Ring:
             Friction((0, 1), kx=0.1, ky=0.22, n0=load, mu=0.3, integration="event") for load in p
         ]
 
-        def contact(q):
-            local = [prepare(law, coeff, 128) for law, coeff in zip(laws, q.reshape(self.shape))]
-            f = np.stack([part.force for part in local]).ravel()
-            k = block_diag(*[part.jacobian[:, : 4 * nh] for part in local])
-            fp = block_diag(
-                *[part.jacobian[:, 4 * nh + part.parameters.index("n0"), None] for part in local]
-            )
-            return f, k, fp
-
         def equations(q):
-            f, k, _ = contact(q)
+            f, k, _ = contact_blocks(laws, q.reshape(self.shape))
             return q - self.q0 + self.g @ f, np.eye(len(q)) + self.g @ k
 
         x0 = self.q0 if seed is None else np.asarray(seed).reshape(self.q0.shape)
         q = root(equations, x0, jac=True, tol=1e-11).x
-        f, k, fp = contact(q)
+        f, k, fp = contact_blocks(laws, q.reshape(self.shape))
         error = np.max(abs(q - self.q0 + self.g @ f))
         if not error < 1e-9:
             raise ArithmeticError(f"Residual {error}")
@@ -180,6 +171,18 @@ class Ring:
             raise ArithmeticError("axial amplitude derivative undefined at zero")
         da = (y[:, None].conj() * dy).real / a[:, None]
         return State(q.reshape(self.shape), a, da, error)
+
+
+def contact_blocks(laws, q, *, stacked=False):
+    """共享接触切线 / Joint forces and their displacement and preload derivatives."""
+    width = 4 * q.shape[1]
+    local = [prepare(law, coeff, 128) for law, coeff in zip(laws, q, strict=True)]
+    f = np.stack([part.force for part in local]).ravel()
+    k = [part.jacobian[:, :width] for part in local]
+    fp = [part.jacobian[:, width + part.parameters.index("n0"), None] for part in local]
+    if stacked:
+        return f, np.stack(k), np.stack(fp)
+    return f, block_diag(*k), block_diag(*fp)
 
 
 def compare(hz, mean=0.5, *, reciprocal=True):

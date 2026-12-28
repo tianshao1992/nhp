@@ -88,7 +88,10 @@ def locate_section(linearize, left, right, event, *, tol=1e-10):
 
     def value(s):
         if s not in points:
-            points[s] = correct_section(linearize, left.state + s * chord, chord, tol=tol)
+            # Relaxing an event tolerance must not also loosen the HB correction.
+            points[s] = correct_section(
+                linearize, left.state + s * chord, chord, tol=min(tol, 1e-10)
+            )
         result = event(points[s])
         if not np.isfinite(result):
             raise ArithmeticError("Nonfinite event value")
@@ -131,6 +134,62 @@ def trace_sections(
             return
         point = trial
     raise ArithmeticError("Point budget exhausted before the target section")
+
+
+def first_return(linearize, start, left, right, *, radius, tol=1e-7):
+    """Detect a forward return to the initial normal plane in scaled coordinates.
+
+    Only accept a re-solved intersection near the original *state* with
+    consistent orientation. Call on consecutive steps after leaving the seed.
+    """
+    if not 0 < tol < radius < np.inf:
+        raise ValueError("Need 0 < closure tolerance < search radius")
+    normal = start.tangent
+    distance = (right.state - start.state) @ normal
+    if (
+        not (left.state - start.state) @ normal < 0 <= distance
+        or np.linalg.norm(right.state - start.state) > radius
+        or right.tangent @ normal < 0.8
+    ):
+        return None
+    hit = correct_section(linearize, right.state - distance * normal, normal)
+    if np.linalg.norm(hit.state - start.state) <= tol and hit.tangent @ normal > 0.99:
+        return hit
+    return None
+
+
+def split_sections(linearize, path, monitor, *, tol=1e-10):
+    """在状态切换处分段。Insert signed crossings before looking for paired folds.
+
+    The monitor may return one signed margin per joint. Resolve at most one
+    crossing per margin per step. Tangencies without a sign change still
+    require local refinement. The original points and orientation are kept.
+    """
+    if not 0 < tol < np.inf:
+        raise ValueError("Expected a positive finite section tolerance")
+    result = []
+    a = None
+    for right in path:
+        b = np.atleast_1d(monitor(right))
+        if b.ndim != 1 or not np.isfinite(b).all():
+            raise ArithmeticError("Expected finite switching margins")
+        if a is not None:
+            left = result[-1]
+            if a.shape != b.shape:
+                raise ValueError("Switching margins changed size")
+            cuts = []
+            for i in np.flatnonzero(((a < 0) & (b > 0)) | ((a > 0) & (b < 0))):
+
+                def event(p, i=i):
+                    return np.atleast_1d(monitor(p))[i]
+
+                cuts.append(locate_section(linearize, left, right, event, tol=tol))
+            for point in sorted(cuts, key=lambda p: left.tangent @ (p.state - left.state)):
+                if min(np.linalg.norm(point.state - v.state) for v in (result[-1], right)) > tol:
+                    result.append(point)
+        result.append(right)
+        a = b
+    return result
 
 
 def section_events(linearize, path, events, *, tol=1e-10):
