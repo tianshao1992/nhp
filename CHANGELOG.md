@@ -34,6 +34,14 @@ python -m docs.build_pages
 
 </details>
 
+## 2026-12-29 · 双侧限位的事件积分与移动交点导数
+
+**影响** [双侧限位](docs/algorithms.md) 可传 `DoubleGap(..., integration="event")`。上下两侧分别定位和积分，解析切线与自动微分都支持。默认仍为采样法。重合限位在静止状态保持线性位移切线。
+
+**复核** 已执行 `tests.test_double_gap`、`tests.test_analytic_derivatives`、事件复用、间隙骨架、接触射击等 14 个模块的 95 项测试。32 点漏采两处接触的反例中，事件法的反力基波和振幅导数与闭式公式一致。高次截断误差仍需独立核对，擦边时高阶导数可能奇异。
+
+- [8a561d8](https://github.com/tianshao1992/nhp/commit/8a561d807f935fd86ecf9ed7e96ce1065a280841) Integrate symmetric gap contacts and moving tangents between Fourier samples
+
 ## 2026-12-29 · TD‑45 筛查与独立核验共用物理频率
 
 **影响** [排列筛查](docs/rotor_batch.md)识别与额定等距网格逐点吻合、未出现重合的低精度副本。非标准输入保留实际频点，超出频带时拒绝。残差和峰值复核使用相同的双精度频移，不改变通用凝聚接口。
