@@ -5,6 +5,7 @@ from math import tau
 
 import numpy as np
 from scipy.linalg import expm
+from scipy.optimize import brentq
 from scipy.sparse.linalg import LinearOperator, eigsh, splu
 
 from nhp.forces import Friction
@@ -57,8 +58,7 @@ class Modes:
     load: np.ndarray
     observe: np.ndarray
 
-    def seed(self, hz, preload, q):
-        """Re-solve HB on this same modal system before closing the time-domain cycle."""
+    def _flexibility(self, hz, q):
         if (
             q.ndim != 4
             or q.shape[0] != 8
@@ -70,33 +70,50 @@ class Modes:
         h = np.arange(q.shape[1])
         w = (tau * hz * h)[:, None]
         lam = self.values
-        g = 1e6 / (lam - w * w + 1j * w * (ALPHA + BETA * lam))
-        kernel = ((self.observe * g[:, None, :]) @ self.load.T).reshape(len(h), 8, 3, 8, 3)
+        return 1e6 / (lam - w * w + 1j * w * (ALPHA + BETA * lam))
+
+    def seed(self, hz, preload, q, *, fixed_stick=False):
+        """Re-solve HB on this same modal system before closing the time-domain cycle."""
+        g = self._flexibility(hz, q)
+        kernel = ((self.observe * g[:, None, :]) @ self.load.T).reshape(len(g), 8, 3, 8, 3)
         hb = Ring(kernel).solve(preload, seed=q)
+        return hb, *self.initial(hz, preload, hb.q, fixed_stick=fixed_stick)
+
+    def initial(self, hz, preload, q, *, fixed_stick=False):
+        """仅构造打靶初值 / Project an HB shape without assuming it solves this model."""
+        g = self._flexibility(hz, q)
+        h = np.arange(len(g))
         events, forces = [], []
-        for j, (p, u) in enumerate(zip(preload, hb.q, strict=True)):
+        offsets = {}
+        for j, (p, u) in enumerate(zip(preload, q, strict=True)):
             law = Friction((0, 1), kx=KT, ky=KN, n0=p, mu=MU, integration="event")
             part = prepare(law, u, None, matrix_free=True)
             forces.append(part.force[:, 0] - 1j * part.force[:, 1])
             panels = list(part.panels(0))
             if len(panels) == 1:
+                if fixed_stick and panels[0][2] == "elastic":
+                    # Keep the selected physical offset, including the tangential DC shift.
+                    offsets[j] = float(panels[0][3][0] - KT * u[0, 0, 0])
+                    continue
                 raise ArithmeticError("Unresolved permanent memory or inactive joint")
             for k, (angle, _, state, c, _) in enumerate(panels):
                 if state != panels[k - 1][2]:
                     # The projection omits DC in tangential stick. Restore it in w=T−kt q_t.
                     events.append((angle % tau, j, state, float(c[0] - KT * u[0, 0, 0])))
-        phase, times, changes, modes, memory = _section(events)
+        phase, times, changes, modes, memory = _section(events, offsets)
         r = np.zeros((len(h), 8, 3), complex)
         r[:, :, :2] = -np.stack(forces, axis=1)
         r[1, :, 2] = EO4
         x = g * (r.reshape(len(h), -1) @ self.load) * np.exp(1j * h[:, None] * phase)
-        cycle = Cycle(self, hz, preload, phase, modes)
+        cycle = Cycle(self, hz, preload, phase, modes, fixed_stick=tuple(offsets))
         initial = np.r_[cycle.freq * x.real.sum(axis=0), -h @ x.imag, memory]
-        return hb, cycle, Orbit(initial, times, changes)
+        return cycle, Orbit(initial, times, changes)
 
 
-def _section(events):
+def _section(events, offsets=None):
     """Put the section inside the longest interval free of events on any joint."""
+    if not events:
+        raise ArithmeticError("At least one switching joint is required")
     angles = np.sort([e[0] for e in events])
     widths = np.diff(np.r_[angles, angles[0] + tau])
     i = np.argmax(widths)
@@ -104,11 +121,13 @@ def _section(events):
     ordered = sorted(((a - phase) % tau, j, m, c) for a, j, m, c in events)
     modes = [""] * 8
     memory = np.zeros(8)
+    for j, w in (offsets or {}).items():
+        modes[j], memory[j] = "elastic", w
     for _, j, m, c in ordered:
         modes[j] = m
         memory[j] = c if m == "elastic" else 0.0
     if not all(modes):
-        raise ArithmeticError("Every joint must switch during the cycle")
+        raise ArithmeticError("Every joint requires events or a permanent stick offset")
     return (
         phase,
         np.array([e[0] for e in ordered]),
@@ -134,19 +153,28 @@ class Return:
     reversal: int
     min_margin: float
     open_fraction: np.ndarray
+    fixed_stick: tuple[int, ...] = ()
 
     @property
     def radius(self):
         return float(np.max(abs(np.linalg.eigvals(self.matrix))))
 
+    @property
+    def transverse(self):
+        """Return restricted to perturbations that preserve each permanent offset."""
+        rows = np.ones(len(self.matrix), dtype=bool)
+        rows[np.asarray(self.fixed_stick, dtype=int) - 8] = False
+        return self.matrix[np.ix_(rows, rows)]
+
 
 class Cycle:
     """z = [D x, dx/dθ, w, cos θ, sin θ, 1], D = diag(ω_i/Ω), w = T−kt q_t in stick."""
 
-    def __init__(self, basis, hz, preload, phase, modes):
+    def __init__(self, basis, hz, preload, phase, modes, *, fixed_stick=()):
         if not 0 < hz < np.inf or len(modes) != 8 or np.shape(preload) != (8,):
             raise ValueError("Expected a positive frequency and eight joint states")
         self.basis = basis
+        self.fixed_stick = fixed_stick
         self.phase, self.modes, self.p = phase, modes, np.asarray(preload)
         self.n = n = len(basis.values)
         self.size = 2 * n + 8
@@ -198,8 +226,8 @@ class Cycle:
             return MU * self.dn[j] - SIGN[before] * self.de[j], SIGN[before] * MU * n - e
         raise ArithmeticError(f"Unsupported or simultaneous switch {before} -> {after}")
 
-    def propagate(self, orbit, steps=0):
-        """Free switch times in the Newton system. Keep initial phase and forcing fixed."""
+    def propagate(self, orbit, steps=0, *, sample=None, extrema=False):
+        """Keep the forcing phase fixed. sample=(event, row) adds one pre-switch observable."""
         size = self.size
         if len(orbit.times) != len(orbit.changes) or np.shape(orbit.initial) != (size,):
             raise ValueError("Mismatch between state, switch times and contact sequence")
@@ -209,16 +237,22 @@ class Cycle:
         if not np.isfinite(t).all() or np.min(np.diff(t)) <= 1e-10:
             raise ArithmeticError("Overlapping or out-of-window events")
         modes = list(self.modes)
-        r = np.empty(size + count)
-        jac = np.empty((len(r), len(r)))
-        dz = np.zeros((len(z), len(r)))
+        if sample is not None and not (
+            isinstance(sample[0], (int, np.integer))
+            and 0 <= sample[0] < count
+            and np.shape(sample[1]) == z.shape
+        ):
+            raise ValueError("Expected an event index and a linear row on the augmented state")
+        r = np.empty(size + count + int(sample is not None))
+        jac = np.empty((len(r), size + count))
+        dz = np.zeros((len(z), size + count))
         dz[:size, :size] = np.eye(size)
         margin = np.inf
         opened = np.zeros(8)
         for k, width in enumerate(np.diff(t)):
             a = self.matrix(modes)
             if steps:
-                margin = min(margin, self.check(a, z, modes, width, steps))
+                margin = min(margin, self.check(a, z, modes, width, steps, extrema=extrema))
                 opened += width * np.array([m == "open" for m in modes])
             transfer = expm(width * a)
             z = transfer @ z
@@ -234,6 +268,9 @@ class Cycle:
             guard, reset = self.switch(j, before, after)
             r[size + k] = guard @ z
             jac[size + k] = guard @ dz
+            if sample is not None and k == sample[0]:
+                r[-1] = sample[1] @ z
+                jac[-1] = sample[1] @ dz
             if steps:
                 self.check_switch(j, before, after, z, guard @ rate)
             # A non-sticking contact has no independent memory.
@@ -262,14 +299,16 @@ class Cycle:
         if not margin > 1e-8:
             raise ArithmeticError("Competing separation and friction switch")
 
-    def check(self, a, z, modes, width, steps):
+    def check(self, a, z, modes, width, steps, *, extrema=False):
         """Inspect every segment, including ones shorter than one nominal step."""
         count = max(8, int(np.ceil(width * steps / tau)))
-        inc = expm((width / (count + 1)) * a)
-        path = np.empty((count, len(z)))
-        for i in range(count):
-            z = inc @ z
-            path[i] = z
+        dt = width / (count + 1)
+        inc = expm(dt * a)
+        nodes = np.empty((count + 2, len(z)))
+        nodes[0] = z
+        for i in range(1, len(nodes)):
+            nodes[i] = inc @ nodes[i - 1]
+        path = nodes[1:-1]
         normal = path @ self.trial.T
         force = path @ (self.elastic + self.memory).T
         de, dn = path @ self.de.T, path @ self.dn.T
@@ -283,19 +322,43 @@ class Cycle:
                 margin = min(margin, np.min(SIGN[m] * de[:, j] - MU * dn[:, j]))
         if not margin > 0:
             raise ArithmeticError(f"Missed contact switch, sampled margin {margin:.4g}")
+        if extrema:
+            # 闭合段找 N* 极小值，分离段找极大值。Endpoint zeros alone are not events.
+            sign = np.array([-1 if mode == "open" else 1 for mode in modes])
+            rate = (nodes @ self.dn.T) * sign
+            for i, j in zip(*np.nonzero((rate[:-1] < 0) & (rate[1:] >= 0)), strict=True):
+                left = nodes[i]
+
+                def derivative(t):
+                    return self.dn[j] @ (expm(t * a) @ left)
+
+                root = brentq(derivative, 0, dt)
+                value = sign[j] * (self.trial[j] @ (expm(root * a) @ left))
+                if not value > 0:
+                    raise ArithmeticError(f"Missed normal extremum at joint {j + 1}: {value:g} N")
+                margin = min(margin, value)
         return margin
 
-    def shoot(self, orbit, *, steps=2048, tol=2e-10, maxiter=8):
+    def shoot(self, orbit, *, steps=2048, tol=2e-10, maxiter=8, extrema=False):
         """Correct state and timing together. A reordering between joints is recorded."""
         if steps < 16 or not 0 < tol < 1e-6 or not maxiter > 0:
             raise ValueError("Invalid cycle inspection or Newton controls")
         size = self.size
+        switching = {j for j, _ in orbit.changes}
+        if any(j in switching or self.modes[j] != "elastic" for j in self.fixed_stick):
+            raise ValueError("Only permanently sticking joints can have a fixed offset")
+        locked = 2 * self.n + np.asarray(self.fixed_stick, dtype=int)
         reversal = 0
         for _ in range(maxiter):
             r, jac, _, _ = self.propagate(orbit)
             if np.max(abs(r)) <= tol:
                 break
             jac[:size, :size] -= np.eye(size)
+            # 只约束校正量 / Δw=0 during Newton. Preserve the neutral direction in DP.
+            if len(locked):
+                jac[locked] = 0.0
+                jac[locked, locked] = 1.0
+                r[locked] = 0.0
             correction = np.linalg.solve(jac, -r)
             times = orbit.times + correction[size:]
             changes = orbit.changes
@@ -311,7 +374,7 @@ class Cycle:
             orbit = Orbit(orbit.initial + correction[:size], times, changes)
         else:
             raise ArithmeticError(f"Shooting did not close: {np.max(abs(r)):.4g}")
-        r, jac, margin, opened = self.propagate(orbit, steps=steps)
+        r, jac, margin, opened = self.propagate(orbit, steps=steps, extrema=extrema)
         ff, ft = jac[:size, :size], jac[:size, size:]
         gf, gt = jac[size:, :size], jac[size:, size:]
         # dθ/dz₀ = −g_θ⁻¹g_z. Holding event times fixed gives only ff.
@@ -323,6 +386,7 @@ class Cycle:
             reversal,
             margin,
             opened,
+            self.fixed_stick,
         )
 
     def perturb(self, orbit, direction):
@@ -347,9 +411,19 @@ class Replay:
     loss: np.ndarray
     work_error: float
     transitions: tuple
+    coefficients: np.ndarray | None = None
 
 
-def newmark(cycle, initial, steps, *, locate=True):
+def fourier_ports(values, phase, order):
+    """[step, joint, component] → HB layout. Remove the arbitrary section phase."""
+    if not isinstance(order, int) or not 0 < 2 * order < len(values):
+        raise ValueError("Specify a positive order below Nyquist")
+    rows = np.fft.rfft(values, axis=0, norm="forward")[: order + 1]
+    rows[1:] *= (2 * np.exp(-1j * phase * np.arange(1, order + 1)))[:, None, None]
+    return np.stack((rows.real, -rows.imag), axis=2).swapaxes(0, 1)
+
+
+def newmark(cycle, initial, steps, *, locate=True, order=None):
     """Independent average-acceleration replay, no HB forces or prescribed switch times."""
     if not isinstance(steps, int) or steps < 16:
         raise ValueError("Use at least 16 uniform steps")
@@ -431,7 +505,11 @@ def newmark(cycle, initial, steps, *, locate=True):
     transitions = tuple(
         (int(j), labels[status[t + 1, j]]) for t, j in zip(times, joints, strict=True)
     )
-    return Replay(end, amplitude, opening, loss, float(defect), transitions)
+    coeff = None
+    if order is not None:
+        ports = trace[:-1] @ np.vstack([e / KT, b / KN]).T
+        coeff = fourier_ports(ports.reshape(steps, 2, 8).swapaxes(1, 2), s.phase, order)
+    return Replay(end, amplitude, opening, loss, float(defect), transitions, coeff)
 
 
 @dataclass
@@ -462,17 +540,22 @@ class Fold:
         return cycle, shot
 
 
-def fold(modes, hz, preload, seed, *, df=0.005, dv=1e-6, tol=2e-12, maxiter=8):
+def fold(modes, hz, preload, seed, *, fixed_start=True, df=0.005, dv=1e-6, tol=2e-12, maxiter=8):
     """Jointly solve the physical event equations and their simple rank loss.
 
     s=(z0,times), F=(z(T)-z0,guards), J=F_s. For a simple smallest singular
     value, dσ=uᵀ(dJ)v. Use a central difference of J along v, with Hessian
     symmetry, to obtain the entire row of derivatives in only two evaluations.
+    With fixed_start=False use a nearby HB fold as the initial augmented state.
+    A change of discretization may put the old frequency beyond the new fold.
     """
     if not (0 < df < hz and 0 < dv < 1 and 0 < tol < 1e-6 and maxiter > 0):
         raise ValueError("Invalid frequency, differences or tolerance")
-    _, first, start = modes.seed(hz, preload, seed)
-    orbit = first.shoot(start, tol=tol).orbit
+    if fixed_start:
+        _, first, start = modes.seed(hz, preload, seed)
+        orbit = first.shoot(start, tol=tol).orbit
+    else:
+        first, orbit = modes.initial(hz, preload, seed)
     size = first.size
     y = np.r_[orbit.initial, orbit.times]
 
@@ -523,13 +606,24 @@ def fold(modes, hz, preload, seed, *, df=0.005, dv=1e-6, tol=2e-12, maxiter=8):
     )
 
 
-def same_sequence(orbit, replay):
-    """Check the transitions on each individual contact, even on a coarse grid."""
+def changed_joints(orbit, replay):
+    """Which contacts changed transition sequence? Return one-based joint labels."""
 
     def labels(path, j):
         return [mode for k, mode in path if k == j]
 
-    return all(labels(orbit.changes, j) == labels(replay.transitions, j) for j in range(8))
+    return tuple(
+        j + 1 for j in range(8) if labels(orbit.changes, j) != labels(replay.transitions, j)
+    )
+
+
+def same_sequence(orbit, replay):
+    """Allow interleaving changes between contacts, but no change on an individual joint."""
+    return not changed_joints(orbit, replay)
+
+
+class EventMismatch(ArithmeticError):
+    """The replay no longer follows the reference orbit's switching sequence."""
 
 
 def gain(cycle, shot, steps=8192, *, neutral=False, eps=1e-6, locate=True):
@@ -550,8 +644,12 @@ def gain(cycle, shot, steps=8192, *, neutral=False, eps=1e-6, locate=True):
         for sign in (-1, 1):
             u = shot.orbit.initial + sign * eps * d
             check = newmark(cycle, u, steps, locate=locate)
-            if not same_sequence(shot.orbit, check):
-                raise ArithmeticError("A Newmark perturbation changed or missed an event")
+            changed = changed_joints(shot.orbit, check)
+            if changed:
+                raise EventMismatch(
+                    f"A Newmark perturbation changed or missed an event at joints {changed}, "
+                    f"step count {steps}, signed perturbation {sign * eps:g}"
+                )
             total += sign * scale * check.end
     total /= 2 * eps
     return lam, float(np.linalg.norm(total)), float(np.linalg.norm(total - lam * direction))

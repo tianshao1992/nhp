@@ -45,6 +45,11 @@ CHAPTERS.extend(
         ("rotor-transfer", "面压力与旋转失谐算子", DOCS / "rotor_transfer.md"),
         ("rotor-peak", "叶片换位与峰值灵敏度", DOCS / "rotor_peak.md"),
         ("shroud-loops", "叶冠开离、闭合解支和极窄折返", DOCS / "shroud_loops.md"),
+        (
+            "shroud-window",
+            "窄区间判稳和永久粘着",
+            DOCS.parent / "research/mistuning/contact_window.md",
+        ),
         ("disk-mesh", "网格、峰值与多解核查", DOCS / "disk_refinement.md"),
         ("shroud-patches", "叶冠分区与微滑漏判", DOCS / "shroud_patches.md"),
         ("jenkins-tangent", "双切向摩擦的解析切线", DOCS / "jenkins_tangent.md"),
