@@ -317,7 +317,9 @@ def project(q, law):
     grid, transform = sampled_basis(nh, law.samples)
     trial = q.copy()
     trial[:, 0, 0] += law.preload
-    force = trial.copy()
+    # A closed normal force increment is q itself. Reconstructing it by
+    # subtracting a large static preload can erase a real Newton residual.
+    force = q.copy()
     opened, slipped, defect = np.zeros(n), np.zeros(n, bool), np.zeros(n)
     # Sum of harmonic moduli is an upper bound. Resolve every ambiguous normal event.
     harmonics = trial[:, 0, 1:].reshape(n, -1, 2)
@@ -338,9 +340,10 @@ def project(q, law):
             opened[i] = 1 - sum(right - left for left, right in windows) / tau
             force[i], slipped[i] = _open_arc(trial[i], windows, law, keep)
 
+    # Only open windows above integrated absolute normal forces.
+    force[opened != 0, 0, 0] -= law.preload
     if law.mu == 0:
         force[:, 1:] = 0
-        force[:, 0, 0] -= law.preload
         return force, opened, np.zeros(n, bool), defect
 
     history = trial @ grid[:, keep].T
@@ -356,5 +359,4 @@ def project(q, law):
                 history[moving, 1:], limit[moving], law.cycle
             )
             force[moving, 1:] = shear @ transform[keep].T
-    force[:, 0, 0] -= law.preload
     return force, opened, slipped, defect

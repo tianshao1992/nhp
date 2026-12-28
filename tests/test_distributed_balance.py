@@ -25,6 +25,76 @@ def problem():
 
 
 class DistributedBalanceTests(unittest.TestCase):
+    def test_closed_increment_cannot_disappear_in_the_preload(self):
+        # F = kn*q, so R = 101*q - free. One case used to admit a false
+        # equilibrium, the other rejected the true one even after correction.
+        g = np.zeros((2, 3, 3))
+        g[0, 0, 0] = 100.0
+        for preload, seed, load in ((1e6, 5e-11, 5e-11), (1e5, 0.3, 30.3)):
+            q = np.zeros((1, 3, 3))
+            q[0, 0, 0] = seed
+            free = np.zeros((2, 3))
+            free[0, 0] = load
+            for mu in (0.0, 0.3):
+                law = Law(1, 1, preload, mu, 32)
+                eq = JenkinsBalance(g, free, [1.0], law)
+                expected = 101 * seed - load
+                for r in (eq.residual(q), eq.linearize(q).residual):
+                    self.assertAlmostEqual(r[0, 0, 0], expected, delta=5e-15)
+                for tangent in (True, False):
+                    if abs(expected) > 1e-10:
+                        with self.assertRaisesRegex(ArithmeticError, "Newton residual"):
+                            eq.newton(phasors(q), limit=0, with_tangent=tangent)
+                    solved = eq.newton(phasors(q), limit=1, with_tangent=tangent)
+                    orbit = solved[0] if tangent else solved
+                    x = orbit.displacement[0, 0, 0].real
+                    self.assertAlmostEqual(101 * x, load, delta=1e-14 * load)
+                    self.assertEqual(orbit.reaction[0, 0, 0], x)
+
+    def test_offset_fallback_perturbs_the_increment_in_original_point_order(self):
+        # The prescribed FD step is much smaller than one ulp of the large load.
+        q = np.zeros((3, 3, 3))
+        q[:, 0, 0] = [0.5, -2.0, 0.25]
+        area = np.array([0.25, 0.25, 0.5])
+        eq = JenkinsBalance(
+            np.zeros((2, 9, 9)),
+            np.zeros((2, 9)),
+            area,
+            Law(1, 1, 0, 0, 32, method="chord"),
+            preload_offset=[2.0**54, 1.0, 2.0**54],
+        )
+        with self.assertWarnsRegex(RuntimeWarning, "Central differences"):
+            state = eq.linearize(q, fallback=2.0**-20)
+        np.testing.assert_array_equal(state.orbit.opened, [0, 1, 0])
+        np.testing.assert_array_equal(state.reaction[0, :, 0], area * [0.5, -1, 0.25])
+        np.testing.assert_array_equal(state.force_partials["preload"][:, 0, 0], area * [0, -1, 0])
+        np.testing.assert_array_equal(state.force_partials["kn"][:, 0, 0], area * [0.5, 0, 0.25])
+
+    def test_point_preload_combines_before_motion_and_is_subtracted_once(self):
+        p = 2.0**54
+        for h in (1, 3):
+            q = np.zeros((3, 3, 1 + 2 * h))
+            q[:, 0, 0] = [0.5, -4.0, -7.0]
+            q[:, 0, 1] = [0.1, 1.0, 0.1]
+            area = np.array([0.25, 0.5, 0.25])
+            offset = np.array([-p, -p + 4, -p + 6])
+            args = np.zeros((h + 1, 9, 9)), np.zeros((h + 1, 9)), area
+            for method in ("return", "continuous"):
+                law = Law(1, 1, p, 0, 32, method=method)
+                eq = JenkinsBalance(*args, law, preload_offset=offset)
+                orbit = eq.orbit(q)
+                replay = eq.grid.reaction(q, area, law, preload_offset=offset)
+                np.testing.assert_array_equal(orbit.contact_arcs(law), [-1, 1, 0])
+                np.testing.assert_allclose(orbit.opened, [0, 0.5, 1], atol=1e-14)
+                expected = area * [0.5, 1 / np.pi - 4, -6]
+                for reaction in (replay, orbit.reaction):
+                    np.testing.assert_allclose(reaction[0, :, 0], expected, rtol=0, atol=1e-14)
+                if method == "return":
+                    lin = eq.linearize(q)
+                    np.testing.assert_allclose(lin.reaction, replay, atol=1e-14)
+                    dp = lin.force_partials["preload"][:, 0, 0]
+                    np.testing.assert_allclose(dp, area * [0, -0.5, -1], atol=1e-14)
+
     def test_parameter_columns_are_cached_without_borrowing_mutable_inputs(self):
         args = problem()
         g, free, _, _ = args

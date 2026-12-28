@@ -37,6 +37,24 @@ class WarpDistributedTests(unittest.TestCase):
         cls.model = WarpJenkinsBalance
         cls.devices = ["cpu"] + (["cuda:0"] if wp.is_cuda_available() else [])
 
+    def test_large_offset_does_not_hide_a_closed_normal_increment(self):
+        g = np.zeros((2, 3, 3))
+        g[0, 0, 0] = 1.0
+        free = np.zeros((2, 3))
+        free[0, 0] = 0.5
+        q = pairs(free)
+        for device in self.devices:
+            for p, offset in ((2.0**54, None), (0.0, [2.0**54])):
+                eq = self.model(
+                    g, free, [1.0], Law(1, 1, p, 0, 32), device=device, preload_offset=offset
+                )
+                with self.assertRaisesRegex(ArithmeticError, "Newton residual"):
+                    eq.newton(phasors(q), limit=0)
+                state = eq.linearize(q)
+                self.assertEqual(state.residual[0, 0, 0], 0.5)
+                np.testing.assert_allclose(state.jacobian @ q.ravel(), 2 * q.ravel(), atol=1e-14)
+                np.testing.assert_allclose(state.force_partials["preload"], 0, atol=1e-14)
+
     def test_uneven_preload_keeps_the_static_reference_and_cached_orbit(self):
         # Known DC equilibrium. The same approach leaves only the first patch closed.
         g = np.zeros((2, 6, 6))

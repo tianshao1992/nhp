@@ -250,7 +250,7 @@ def _evaluate(q, law, derive, backend=None, fast_windows=False):
     keep = np.r_[0, 2 : w + 1]
     trial = q.copy()
     trial[:, 0, 0] += law.preload
-    force = trial.copy()
+    force = q.copy()  # exact normal increment for a fully closed cycle
     opened, slipped, defect = np.zeros(n), np.zeros(n, bool), np.zeros(n)
     jac = np.tile(np.eye(3 * w), (n, 1, 1)) if derive else None
     tol = 2e-10 * np.maximum(1, np.max(abs(trial), axis=(1, 2)))
@@ -299,7 +299,7 @@ def _evaluate(q, law, derive, backend=None, fast_windows=False):
             jac[:, w:] = 0
     elif np.any(full):
         _full(trial, law, keep, tol, result, jac, bad, backend)
-    force[:, 0, 0] -= law.preload
+    force[~full, 0, 0] -= law.preload
     return result, jac, bad
 
 

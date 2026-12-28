@@ -43,6 +43,30 @@ def _offsets(offset, area, law):
     return values
 
 
+def _project_at_load(evaluate, x, law, offset, **options):
+    """Project a fresh, rotated k*q. Combine static loads before adding motion."""
+    if offset is None:
+        return evaluate(x, law, **options)
+    local = law.preload + offset
+    if options.get("fallback") is not None:
+        # A finite difference must perturb the small increment, never a large
+        # absolute preload. Only the explicit FD option needs scalar-law batches.
+        order = np.argsort(local, kind="stable")
+        cuts = np.flatnonzero(np.diff(local[order])) + 1
+        batches = []
+        for rows in np.split(order, cuts):
+            point_law = replace(law, preload=local[rows[0]])
+            batches.append(evaluate(x[rows], point_law, **options))
+        restore = np.argsort(order)
+        return tuple(np.concatenate(parts)[restore] for parts in zip(*batches, strict=True))
+    dc = x[:, 0, 0].copy()
+    x[:, 0, 0] += local
+    result = evaluate(x, replace(law, preload=0.0), **options)
+    force, opened = result[:2]
+    force[:, 0, 0] = np.where(opened == 0, dc, force[:, 0, 0] - local)
+    return result
+
+
 @dataclass(frozen=True)
 class PhaseGrid:
     """采样相位 / Align the grid with the area's first harmonic along one axis.
@@ -75,11 +99,7 @@ class PhaseGrid:
         preload_offset = _offsets(preload_offset, area, law)
         angle, _ = self.phase(q, area)
         trial = rotate(q, angle) * _stiffness(law)
-        if preload_offset is not None:
-            trial[:, 0, 0] += preload_offset
-        f = replay(trial, law)[0]
-        if preload_offset is not None:
-            f[:, 0, 0] -= preload_offset
+        f = _project_at_load(replay, trial, law, preload_offset)[0]
         return phasors(area[:, None, None] * rotate(f, -angle))
 
 
@@ -197,20 +217,31 @@ class JenkinsBalance:
         """Fixed receptance shared by the residual, tangent and deferred derivatives."""
         return self._g
 
-    def scaled(self, q):
-        """力单位的试算系数 / Include point preload offsets only in the normal DC."""
+    def _increment(self, q):
         if np.shape(q) != self.shape or np.iscomplexobj(q) or not np.isfinite(q).all():
             raise ValueError("Expected real coefficients (points,3,1+2H)")
-        trial = self.k * q
+        return self.k * q
+
+    def scaled(self, q):
+        """力单位的试算系数 / Include point preload offsets only in the normal DC."""
+        trial = self._increment(q)
         if self.preload_offset is not None:
             trial[:, 0, 0] += self.preload_offset
         return trial
 
     def _reaction(self, f, angle):
-        result = rotate(f, -angle)
-        if self.preload_offset is not None:
-            result[:, 0, 0] -= self.preload_offset
-        return self.area[:, None, None] * result
+        return self.area[:, None, None] * rotate(f, -angle)
+
+    def _project(self, evaluate, aligned, **options):
+        return _project_at_load(
+            evaluate,
+            aligned,
+            self.law,
+            self.preload_offset,
+            backend=self._backend,
+            fast_windows=self.fast_windows,
+            **options,
+        )
 
     def reaction_dual(self, v):
         """Gᴴ v = conj(Gᵀ conj(v)). Avoid keeping another dense copy of G."""
@@ -221,11 +252,9 @@ class JenkinsBalance:
         return pairs(y)
 
     def orbit(self, q, iterations=0):
-        x = self.scaled(q)
+        x = self._increment(q)
         angle, _ = self.grid.phase(q, self.area)
-        f, opened, slipped, defect = project(
-            rotate(x, angle), self.law, backend=self._backend, fast_windows=self.fast_windows
-        )
+        f, opened, slipped, defect = self._project(project, rotate(x, angle))
         force = self._reaction(f, angle)
         return Orbit(
             phasors(q), phasors(force), opened, slipped, defect, iterations, self.preload_offset
@@ -326,21 +355,15 @@ class JenkinsBalance:
 
     def linearize(self, q, *, blocks=None, fallback=None):
         """J=I+G D. Include the rank-one phase change and its transpose."""
-        x = self.scaled(q)
+        x = self._increment(q)
         angle, grad = self.grid.phase(q, self.area)
         aligned = rotate(x, angle)
         if blocks is None:
-            f, opened, slipped, defect, blocks = project_and_tangent(
-                aligned,
-                self.law,
-                fallback=fallback,
-                backend=self._backend,
-                fast_windows=self.fast_windows,
+            f, opened, slipped, defect, blocks = self._project(
+                project_and_tangent, aligned, fallback=fallback
             )
         else:
-            f, opened, slipped, defect = project(
-                aligned, self.law, backend=self._backend, fast_windows=self.fast_windows
-            )
+            f, opened, slipped, defect = self._project(project, aligned)
         p, _, width = self.shape
         if (
             np.shape(blocks) != (p, 3 * width, 3 * width)

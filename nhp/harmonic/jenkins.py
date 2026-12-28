@@ -63,9 +63,9 @@ class Orbit:
     def contact_arcs(self, law):
         """Number of closed arcs per patch, 0 for separated and −1 for always closed."""
         normal = law.kn * self.displacement[:, :, 0].T
-        normal[:, 0] += law.preload
-        if self.preload_offset is not None:
-            normal[:, 0] += self.preload_offset
+        normal[:, 0] += (
+            law.preload if self.preload_offset is None else law.preload + self.preload_offset
+        )
         count = np.empty(len(normal), dtype=int)
         for j, row in enumerate(normal):
             arcs, full = closed_windows(np.stack([row.real, -row.imag], axis=1))
@@ -78,14 +78,16 @@ class Orbit:
             # Frictionless contact has no stick state, even though slipped is False.
             return np.zeros_like(self.opened)
         q = pairs(self.displacement.reshape(len(self.displacement), -1))
+        trial = q * _stiffness(law)
         if self.preload_offset is not None:
-            q[:, 0, 0] += self.preload_offset / law.kn
+            trial[:, 0, 0] += law.preload + self.preload_offset
+            law = replace(law, preload=0.0)
         stuck = (self.opened == 0) & ~self.slipped
         bound = np.zeros(len(stuck))
-        bound[stuck] = stick_violation(q[stuck] * _stiffness(law), law)
+        bound[stuck] = stick_violation(trial[stuck], law)
         # 闭合弧两端均为零切力。No constant offset can bridge different endpoints.
         for i in np.flatnonzero((self.opened > 0) & (self.opened < 1) & ~self.slipped):
-            normal = law.kn * q[i, 0]
+            normal = trial[i, 0].copy()
             normal[0] += law.preload
             coeff = np.insert(normal, 1, 0.0).reshape(-1, 2)
             elastic = law.kt * q[i, 1:, 1:]

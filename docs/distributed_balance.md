@@ -173,6 +173,43 @@ python -m unittest tests.test_distributed_balance tests.test_warp_distributed te
 python -m unittest tests.test_distributed_balance tests.test_warp_distributed
 ~~~
 
+### 预载很大时，零残差是否可信？
+
+每个接触点的有效预载为 $P_j=P+\Delta P_j$。令 $u_j$ 表示法向增量位移，正值表示压缩。面积加权前的反力增量为
+
+$$
+ f_j(\theta)=\max(0,P_j+k_n u_j(\theta))-P_j .
+$$
+
+整周闭合时直接取 $k_n u_j$ 的傅里叶系数。此时若先加再减预载，直流的小增量可能完全消失，解析切线却仍为 $k_n$。有开离区间时，对闭合弧内的绝对力积分，再从直流扣一次 $P_j$。完全分离时直流为 $-P_j$。接触面积在最后乘一次。法向接触判定与摩擦上限仍使用绝对法向力。
+
+单点、单位面积、$k_n=1$、静柔度 $G=100$、无振荡，真实残差为 $R=101u-g$。用默认阈值 $10^{-10}$ 同时检查直接重放和带切线的 Newton。以下误差均由单点方程独立复算。
+
+| 预载、自由位移与初值 | 先加减预载 | 保留闭合增量 |
+|---|---|---|
+| $10^6$，$g=u_0=5\times10^{-11}$ | 报告零残差并接受，实际残差为 $5\times10^{-9}$ | 拒绝原点，校正一次后 $u=4.95049505\times10^{-13}$，残差低于 $7\times10^{-27}$ |
+| $10^5$，$g=30.3$，$u_0=0.3$ | 误报残差约 $2.91\times10^{-10}$，找不到下降步 | 直接接受正确解，残差低于 $4\times10^{-15}$ |
+
+~~~python
+import numpy as np
+from nhp.forces.jenkins import Law
+from nhp.harmonic.distributed import JenkinsBalance
+from nhp.harmonic.jenkins import phasors
+
+G, free = np.zeros((2, 3, 3)), np.zeros((2, 3))
+G[0, 0, 0], free[0, 0] = 100., 5e-11
+q = np.zeros((1, 3, 3))
+q[0, 0, 0] = free[0, 0]
+eq = JenkinsBalance(G, free, [1.], Law(1., 1., 1e6, .3, 32))
+assert eq.residual(q)[0, 0, 0] > 1e-10
+orbit, lin = eq.newton(phasors(q), limit=1, with_tangent=True)
+assert abs(101 * orbit.displacement[0, 0, 0] - free[0, 0]) < 1e-24
+~~~
+
+偏置必须先和名义预载合并。取 $P=2^{54}$，构造 $P_j=(0,4,6)$，位移直流 $(0.5,-4,-7)$，一阶余弦幅值 $(0.1,1,0.1)$。三点应依次整周闭合、开离半周、整周分离。中间点的正半波均值为 $1/\pi$。原次序将三点都判为半周开离。改后在一阶和三阶检查开离比例、增量反力与预载导数 $(0,-1/2,-1)$。这是放大舍入风险的构造工况。
+
+显式指定有限差分回退且有逐点偏置时，按有效预载分批，让差分步施加在增量上，最后恢复原点序。不同预载很多时会增加调用次数。真实接触擦边或预载偏差在输入前已舍去时，仍需检查输入精度和接触分支。可运行 `python -m unittest tests.test_distributed_balance tests.test_warp_distributed`。
+
 ## 4　可直接运行的例子
 
 一个接头，两阶谐波，外力只激励基波。以下示范面平均轴向相对位移的模。叶冠 EO4 中两侧反相，单叶轴向振幅还需除二。
