@@ -1,6 +1,6 @@
 # 航空燃机的 13 扇区离心叶轮
 
-[ANSYS 2025 R1，Technology Showcase 第 13 章](https://ansyshelp.ansys.com/public/Views/Secured/corp/v251/en/ans_tec/teclinearpertprobdesc.html) 提供带叶冠的离心叶轮，含 13 个主叶片和分流叶片。它适合做**独立划网的扇区与整环对照**，检查周期性、约束、预应力及激励。厂商模型采用叶冠与叶轮绑定，不包含叶冠摩擦滑移、实测失谐或运行试验。本文只解析数据和校验几何，频率和位移参考量均来自厂商公开算例。
+[ANSYS 2025 R1，Technology Showcase 第 13 章](https://ansyshelp.ansys.com/public/Views/Secured/corp/v251/en/ans_tec/teclinearpertprobdesc.html) 提供带叶冠的离心叶轮，含 13 个主叶片和分流叶片。它适合做**独立划网的扇区与整环对照**，检查周期性、约束、预应力及激励。厂商模型采用叶冠与叶轮绑定，不包含叶冠摩擦滑移、实测失谐或运行试验。下文记录几何与厂商参照值。[独立模态与受迫响应](../../docs/impeller_response.md)另列修改网格后的数值对照和偏差。
 
 ## 复算与接口
 
