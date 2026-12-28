@@ -4,6 +4,8 @@
 
 [数据与命令](../research/mistuning/README.md) · [投影与扫频](../nhp/fem/mistuning.py) · [扇区降阶](../research/mistuning/reduction.py) · [全阶复核](../research/mistuning/full.py) · [回归测试](../tests/test_wave_mistuning.py)
 
+本文保留第一轮计算的 **NHP 阶次 $e=+2$** 和全点云四近邻插值。核查厂商全环调谐脚本后，发现它的显式相位在本文约定下对应 $e=-2$。仅翻转行波，静止失谐基线的控制叶片就从第 15 片换到第 19 片。两种方向及薄边两侧压力插值的单因素试验见[复压力与相位核对](../research/mistuning/pressure.md)。[气动复刚度](../research/mistuning/aero.md)来自叶片振动诱导的另一组压力，不能把它与外加激励混用。
+
 ## 1　从一片到整圈
 
 考虑三个不同的问题。[八叶盘](mistuning_transfer.md)改变接头预压，开口结构仍周期。[十三叶轮](../research/mistuning/wheel.md)实测的是隔离单叶频率。[Rotor 67](../research/full_annulus/td45.md)有实体网格、复压力与人工规定的刚度偏差，可以在相同外载下逐叶改变结构。对第 $j$ 片取
