@@ -6,7 +6,7 @@
 |---|---|---|---|
 | [Academic Rotor](academic.md) · [Dryad](https://doi.org/10.5061/dryad.crjdfn360) · [Zenodo](https://doi.org/10.5281/zenodo.5985624) | 20° 扇区重建 18 叶整盘，60,912 个自由度 | 装配稀疏 $M,K$。节径 0 至 9 各求四阶模态，并检查全环与节径算子的行波响应 | 网格 CC0，Zenodo 包标注 MIT。连续叶盘，没有给出滑移界面 |
 | [CalculiX FW05](fw05.md) · [官方示例](https://github.com/calculix/examples/tree/a079253398c05f96b019e8c07ce076e370ddeb75/cgx/turbine) | 30° 扇区重建 12 叶整体涡轮，121,669 节点 | 实际划分并拼接网格，检查 25,248 个 C3D20R 单元、周期面和体积 | 四个输入与 Ubuntu 软件包中标注 GPL-2 的文件一致。未运行模态和受迫响应 |
-| [ANSYS TD-45 Rotor 67](td45.md) · [输入清单](https://ansyshelp.ansys.com/public/Views/Secured/corp/v251/en/ans_tec/tecmistuninginput.html) | 厂商直接提供 22 叶风扇整盘及扇区，260,348 节点 | 逐一核对整盘实体和接触面连接。189 个叶侧节点均找到盘面投影 | ANSYS 保留权利，未获开放再分发授权。原接头为绑定，尚未做结构动力求解 |
+| [ANSYS TD-45 Rotor 67](td45.md) · [输入清单](https://ansyshelp.ansys.com/public/Views/Secured/corp/v251/en/ans_tec/tecmistuninginput.html) | 厂商直接提供 22 叶风扇整盘及扇区，260,348 节点 | 逐一核对整盘实体和接触面连接。189 个叶侧节点均找到盘面投影 | ANSYS 保留权利，未获开放再分发授权。原接头为绑定，见[静止失谐频响](../../docs/blade_mistuning.md) |
 
 ## 怎样推进到完整叶盘的非线性计算
 

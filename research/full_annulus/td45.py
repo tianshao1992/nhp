@@ -86,8 +86,8 @@ def compare_ring(sector, full):
     return xyz, blade, disk
 
 
-def surface(nodes, uv):
-    """八节点面形函数与导数 / Q8 map and tangents, corners first then midside nodes."""
+def shape(uv):
+    """八节点面形函数与导数 / Q8 weights, corners first then midside nodes."""
     u, v = uv.T
     i = np.array([-1, 1, 1, -1])
     j = np.array([-1, -1, 1, 1])
@@ -96,12 +96,16 @@ def surface(nodes, uv):
     n = (1 + x) * (1 + y) * (x + y - 1) / 4
     du = i * (1 + y) * (2 * x + y) / 4
     dv = j * (1 + x) * (x + 2 * y) / 4
-    weights = (
+    return (
         np.c_[n, a * (1 - v) / 2, b * (1 + u) / 2, a * (1 + v) / 2, b * (1 - u) / 2],
         np.c_[du, -u * (1 - v), b / 2, -u * (1 + v), -b / 2],
         np.c_[dv, -a / 2, -v * (1 + u), a / 2, -v * (1 - u)],
     )
-    return tuple(np.einsum("ij,ijk->ik", w, nodes) for w in weights)
+
+
+def surface(nodes, uv):
+    """曲面坐标与两个切向量 / Physical map and tangents."""
+    return tuple(np.einsum("ij,ijk->ik", w, nodes) for w in shape(uv))
 
 
 def normal(du, dv):
@@ -109,7 +113,7 @@ def normal(du, dv):
     return n / np.linalg.norm(n, axis=1, keepdims=True)
 
 
-def project(points, faces):
+def project(points, faces, *, weights=False):
     """逐面求法向投影 / Search every disk face for an interior stationary point."""
     x = np.repeat(points, len(faces), axis=0)
     nodes = np.tile(faces, (len(points), 1, 1))
@@ -126,7 +130,10 @@ def project(points, faces):
     valid = (np.abs(uv).max(axis=1) < 1) & (error < 1e-10)
     if not np.all(valid.reshape(len(points), -1).sum(axis=1) == 1):
         raise ValueError("Expected exactly one accepted normal projection per sample")
-    return n[valid], gap[valid], np.flatnonzero(valid) % len(faces), error[valid]
+    result = n[valid], gap[valid], np.flatnonzero(valid) % len(faces), error[valid]
+    if weights:
+        return *result, shape(uv[valid])[0]
+    return result
 
 
 def check_interface(xyz, blade, disk):
