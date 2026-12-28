@@ -34,6 +34,15 @@ python -m docs.build_pages
 
 </details>
 
+## 2026-12-29 · 同一测点的多个共振峰与短时滑移复核
+
+**影响** [批量峰值细化](docs/rotor_batch.md)先比较同一测点的网格可见局部峰，再跨测点排序。原始网格结果保留。上一版把每个通道内的次高样本都排除了，可能丢掉较高的连续峰。同步叶冠漏滑后的独立加密回放。
+
+**复核** `python -m unittest tests.test_batch_band tests.test_condensed_band tests.test_contact_window_rotor` 对应的两组检查分别通过 67 和 27 项。本机和 A40 均核对 NumPy 和 CuPy。合成双峰 251 点时，对照传递函数驻点，主控从误判的通道 2 恢复为通道 1，峰频相差约 8.23 × 10⁻⁶ Hz。51 点仍会选错峰区，极近并列仍须用驻点复核。原整盘样本未按新方法全部重算。
+
+- [6028fed](https://github.com/tianshao1992/nhp/commit/6028fedeeebf54b0c1eb670f123cc4d88967ec3d) Merge main through 0eda0d9 and verify short-slip replay refinement
+- [3f2699d](https://github.com/tianshao1992/nhp/commit/3f2699ddf9e359266d49087f385ec6ec0a87db40) Refine competing visible resonances before ranking blade response peaks
+
 ## 2026-12-29 · 航空燃机叶轮与失谐叶冠时域复核
 
 **影响** TD-13 扇区新增曲边网格检查、两种绑定和移位频响对照。八叶盘按接头记录漏检，显式启用步数加密时在首次错序后要求连续两档同序。
