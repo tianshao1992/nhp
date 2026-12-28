@@ -55,6 +55,12 @@ def operating_point(path=td45.DEFAULT, *, solver="scipy", mapped=True, spin=True
     CFX work projection always uses the prescribed separate blade solve.
     """
     sector, delta = rotor_steady.operating_point(path, solver=solver)
+    part, feedback = with_feedback(sector, path, solver=solver, mapped=mapped, spin=spin, hot=hot)
+    return part, delta, feedback
+
+
+def with_feedback(sector, path=td45.DEFAULT, *, solver="scipy", mapped=True, spin=True, hot=True):
+    """Attach TD-45 pressure and feedback to the default rotor_steady sector exactly once."""
     aero_mode = aero.study(path, solver=solver)
     x, cells, faces, _, panels, samples, tip, _ = rotor67.inputs(path)
     mass, inside, _ = _blade(x, cells, faces)
@@ -68,4 +74,4 @@ def operating_point(path=td45.DEFAULT, *, solver="scipy", mapped=True, spin=True
     if hot:
         trace = sparse.eye(x.size, format="csr")[:, inside]
         _, coordinate, _, _ = aero._first_mode(stiffness, mass, trace, tip, solver)
-    return sector, delta, aero.Feedback(coeff, coordinate)
+    return sector, aero.Feedback(coeff, coordinate)

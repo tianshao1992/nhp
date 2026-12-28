@@ -44,6 +44,7 @@ CHAPTERS.extend(
         ("rotor-aerodynamics", "旋转热预载与气动反馈", DOCS / "rotor_aerodynamics.md"),
         ("rotor-transfer", "面压力与旋转失谐算子", DOCS / "rotor_transfer.md"),
         ("rotor-peak", "叶片换位与峰值灵敏度", DOCS / "rotor_peak.md"),
+        ("rotor-material", "热态材料导数与同阶换基", DOCS / "rotor_material.md"),
         ("shroud-loops", "叶冠开离、闭合解支和极窄折返", DOCS / "shroud_loops.md"),
         (
             "shroud-window",

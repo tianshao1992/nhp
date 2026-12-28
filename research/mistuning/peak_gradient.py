@@ -85,7 +85,7 @@ def compare(basis, matrix, delta, blade, bracket, *, repeats=3, step=1e-6):
     return ref
 
 
-def pole_check(system, matrix):
+def pole_check(system, matrix, *, with_frequency=False):
     """Recheck all grid-visible maxima and endpoints with the full projected pencil."""
     k, force, output = system
     poles, v = np.linalg.eig((1 + 1j * arrangement.LOSS) * k + matrix)
@@ -95,7 +95,7 @@ def pole_check(system, matrix):
     hz = np.linspace(*arrangement.BAND, 5001)
     amp = abs((1 / (poles - (2 * np.pi * hz[:, None]) ** 2)) @ residue.T)
     candidates = np.argwhere((amp[1:-1] >= amp[:-2]) & (amp[1:-1] >= amp[2:]))
-    peaks = [(row.max(), row.argmax()) for row in amp[[0, -1]]]
+    peaks = [(amp[i].max(), amp[i].argmax(), hz[i]) for i in (0, -1)]
     for i, j in candidates:
 
         def value(f):
@@ -105,20 +105,30 @@ def pole_check(system, matrix):
             return abs(y), (y.conj() * yf).real
 
         f = brentq(lambda f: value(f)[1], hz[i], hz[i + 2])
-        peaks.append((value(f)[0], j))
-    return max(peaks), len(candidates)
+        peaks.append((value(f)[0], j, f))
+    best = max(peaks)
+    return (best if with_frequency else best[:2]), len(candidates)
+
+
+def exchanges(delta):
+    """Distinct two-position swaps. Return zero-based labels and aligned patterns."""
+    pairs = np.array(
+        [(i, j) for i, j in combinations(range(len(delta)), 2) if delta[i] != delta[j]],
+        dtype=int,
+    ).reshape(-1, 2)
+    patterns = np.tile(delta, (len(pairs), 1))
+    for row, (j, k) in zip(patterns, pairs, strict=True):
+        row[[j, k]] = row[[k, j]]
+    return pairs, patterns
 
 
 def swaps(basis, matrix, delta, ref, blade, *, fraction=1.0, check=False):
     """Compare a smooth, single-blade prediction with the recomputed blade envelope."""
     if not 0 < fraction <= 1:
         raise ValueError("Expected a swap fraction in (0,1]")
-    pairs = np.array(
-        [(i, j) for i, j in combinations(range(len(delta)), 2) if delta[i] != delta[j]]
-    )
-    patterns = np.tile(delta, (len(pairs), 1))
-    for row, (j, k) in zip(patterns, pairs, strict=True):
-        row[[j, k]] = row[[k, j]]
+    pairs, patterns = exchanges(delta)
+    if not len(pairs):
+        raise ValueError("At least two different deviations are required")
     change = fraction * (patterns - delta)
     predicted = ref.amplitude + change @ ref.damplitude
     hz = np.linspace(*arrangement.BAND, 2501)
