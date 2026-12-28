@@ -34,6 +34,15 @@ python -m docs.build_pages
 
 </details>
 
+## 2026-12-29 · 航空燃机叶轮与失谐叶冠时域复核
+
+**影响** TD-13 扇区新增曲边网格检查、两种绑定和移位频响对照。八叶盘按接头记录漏检，显式启用步数加密时在首次错序后要求连续两档同序。
+
+**复核** 运行 `python -m unittest tests.test_curved_t10 tests.test_impeller_response tests.test_contact_window_rotor`。见 `docs/impeller_response.md` 和 `research/mistuning/contact_window.md`。移位法对照相同模型，网格和绑定仍有偏差。截面统计与条件返回谱不证明全阶稳定或解集完备。
+
+- [5a24cb2](https://github.com/tianshao1992/nhp/commit/5a24cb2f9b2095acf746f7465a02bdb5af263f13) Refine independent shroud replays after missed slip and compare 200 section states
+- [43996c3](https://github.com/tianshao1992/nhp/commit/43996c3068b513e51f701ba36b06871dc3978271) Check curved impeller elements, prestressed modes and shifted frequency response against TD13
+
 ## 2026-12-29 · 失谐整环候选排序与争峰复核
 
 **影响** 固定质量和载荷时，批量计算小型频带矩阵，按叶片插值后对争峰候选做极点法复核。保留网格边界、相邻近峰及精度不足的风险说明。
