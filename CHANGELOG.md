@@ -34,6 +34,14 @@ python -m docs.build_pages
 
 </details>
 
+## 2026-12-29 · 弱散热下的分层净热量与均温
+
+**影响** [分层稀疏求解](docs/reuse_and_checks.md)中，常量模态的误差会被很弱的截面散热放大。`solve_layers` 对正负热源并存的列先精确累加整数或用 `math.fsum` 补偿浮点消去，再归一化。保留真实的微小净输入。接口、其他频阶和求解后端选择不变。
+
+**复核** 运行 `python -m unittest tests.test_layers tests.test_pardiso tests.test_cudss_sequence tests.test_sequence_benchmark tests.test_residual`。本机首轮 54 项通过、3 项 CUDA 跳过，另在 CUDA 上通过分层与锁相两项检查。A40 与 RTX 3090 各通过含 TD-45、接触和分层求解的 70 项专项。七层非镜像平衡例中，全场最大绝对误差由 1.40 × 10⁻⁴ 降至 4.45 × 10⁻¹⁶ 以内。638,728 阶单线程 PARDISO 对照未观察到稳定提速。
+
+- [e88613d](https://github.com/tianshao1992/nhp/commit/e88613dcd43c22e436b4977157227676221ae3dc) Recover mixed-sign net heat before solving the constant layer mode
+
 ## 2026-12-29 · 叶冠周期解与双燕尾单边接触
 
 **影响** 合入[叶冠折点与闭合支](docs/shroud_loops.md)、[双燕尾摩擦](research/mistuning/botto_friction.md)和[静态接触重分配](research/mistuning/botto_static.md)。合并后按两侧章节表重建离线合集。试件的面形与静力假设仍需独立验证。
