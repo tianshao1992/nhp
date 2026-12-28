@@ -34,6 +34,16 @@ python -m docs.build_pages
 
 </details>
 
+## 2026-12-29 · 扫频输入复用、风扇探头和背压留出试验
+
+**影响** [分布平衡模型](docs/distributed_balance.md)构造时固定自由响应和接触面积，外部工作数组可继续用于其他频点。`eq.free` 和 `eq.area` 为只读数组，变更工况须重建模型。同步 [DGEN 380 光学探头](research/mistuning/dgen380.md)和[低压汽轮机](research/mistuning/lp380.md)的逐叶检验。
+
+**复核** 先复现两点静态反例，再执行 `python -m unittest tests.test_distributed_balance tests.test_warp_distributed tests.test_jenkins_policy tests.test_jenkins_closure tests.test_shroud_peaks tests.test_shroud_pressure tests.test_shroud_work_sensitivity tests.test_warp_shroud_bench`，主机与 Warp CPU 共 54 项通过。另执行 `python -m unittest tests.test_lp380 tests.test_dgen380 tests.test_so3`，使用已有信号归档和论文图，13 项通过。光学重复特征与论文提取值不能代替独立实机的气动载荷验证。
+
+- [a7fa0c1](https://github.com/tianshao1992/nhp/commit/a7fa0c1bdaa8770bef396717f7f42f294601a6ff) Merge main through 7a8bf74 and validate probe alignment and pressure holdouts
+- [bb7f88c](https://github.com/tianshao1992/nhp/commit/bb7f88c22d9de45ba38d1430d2c77247f9924e9d) Keep distributed balance loads and areas stable across reused frequency buffers
+- [7a8bf74](https://github.com/tianshao1992/nhp/commit/7a8bf74806e4bb2d875d01ec6164e9b91f9defac) Verify low speed turbofan probe alignment and steam turbine blade holdouts across back pressures
+
 ## 2026-12-29 · 分布接触的三机配对计时
 
 **影响** [分布接触与伴随](docs/distributed_balance.md)增加三台机器的同机配对和可运行的梯度示例，分别报告只构造线性化、再取四个显式列和再算逐点梯度的代价。对照固定版本 `db64d70` 与 `2c94fe8`。
