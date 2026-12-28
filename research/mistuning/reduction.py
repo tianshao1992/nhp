@@ -63,8 +63,13 @@ def reduce(sector, count, *, solver="scipy", modes=None, steps=3, enrich=3, seed
     Krylov basis from real/imaginary pressure and the observation force. Include
     the stiffness forces of the first enrich Ritz modes of the seed wave.
     """
-    if count < 2 or steps < 1 or enrich < 0 or (modes is not None and modes < 1):
+    dim = sector.t0.shape[1]
+    if count < 2 or steps < 1 or enrich < 0 or (modes is not None and not 1 <= modes <= dim):
         raise ValueError("Invalid sector count or reduction order")
+    # ARPACK cannot extract N−1 complex modes. Only densify small teaching models.
+    near_full = modes is not None and modes >= dim - 1
+    if near_full and dim > 512:
+        raise ValueError("Request fewer modes for a sparse sector")
     seed = min(seed % count, (-seed) % count)
     order = [seed] + [j for j in range(count // 2 + 1) if j != seed]
     probe = np.zeros(len(sector.force))
@@ -75,8 +80,10 @@ def reduce(sector, count, *, solver="scipy", modes=None, steps=3, enrich=3, seed
     for n in order:
         t = sector.trace(n, count)
         k, m = ((t.conj().T @ a @ t).tocsr() for a in (sector.k, sector.m))
-        with factor(k, solver) as solve:
-            if modes is not None:
+        if near_full:
+            lam, v = eigh(k.toarray(), m.toarray(), subset_by_index=(0, modes - 1))
+        elif modes is not None:
+            with factor(k, solver) as solve:
                 inverse = LinearOperator(k.shape, matvec=solve, dtype=k.dtype)
                 lam, v = eigsh(
                     k,
@@ -89,7 +96,8 @@ def reduce(sector, count, *, solver="scipy", modes=None, steps=3, enrich=3, seed
                 )
                 # 复重根可能不正交 / Restore VᴴMV=I also within repeated eigenspaces.
                 lam, v = ritz(v, k, m)
-            else:
+        else:
+            with factor(k, solver) as solve:
                 x = t.conj().T @ loads
                 v = np.empty((len(x), 0), dtype=t.dtype)
                 for _ in range(steps):

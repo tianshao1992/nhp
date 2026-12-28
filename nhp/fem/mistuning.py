@@ -5,6 +5,8 @@ from numbers import Integral
 from warnings import warn
 
 import numpy as np
+from scipy.linalg import lu_factor, lu_solve
+from scipy.optimize import brentq
 
 
 def _real(values, name):
@@ -75,7 +77,8 @@ class WaveBasis:
         wave = ids // k
         # u_j = sum_n exp(-2πinj/N) ψ_n q_n / sqrt(N)
         coupling = np.fft.fft(delta)[(wave[None, :] - wave[:, None]) % n] / n
-        stiffness = coupling * self.blade[np.ix_(ids, ids)]
+        blade = self.blade if count == k else self.blade[np.ix_(ids, ids)]
+        stiffness = coupling * blade
         stiffness.flat[:: len(ids) + 1] += self.lam.ravel()[ids]
         drive = np.zeros((n, count), complex)
         drive[eo % n] = np.sqrt(n) * self.drive[eo % n, :count]
@@ -139,3 +142,84 @@ def sweep(stiffness, drive, output, hz, loss, *, feedback=None, direct=False):
     if np.any(denominator == 0):
         raise np.linalg.LinAlgError("Frequency on an undamped pole")
     return (1 / denominator) @ residues.T
+
+
+@dataclass(frozen=True)
+class BladePeak:
+    """A local maximum on one blade. Derivatives are per unit relative stiffness."""
+
+    hz: float
+    amplitude: float
+    dhz: np.ndarray
+    damplitude: np.ndarray
+
+
+def blade_peak(basis, delta, eo, loss, blade, bracket, *, feedback=None):
+    """Refine a single interior peak of one blade on a mass-normalized pencil.
+
+    叶片从 0 编号，频率用 Hz。固定基底、损耗和反馈，仅改变各叶片的刚度系数。
+    Pass a positive pair bracketing a smooth maximum or a previously located
+    scalar frequency. In both cases check the slope and curvature on this blade.
+    """
+    n, k = basis.lam.shape
+    bounds = _real(bracket, "frequency bracket")
+    loss = _real(loss, "loss factor")
+    if (
+        isinstance(blade, bool)
+        or not isinstance(blade, Integral)
+        or not 0 <= blade < n
+        or not (
+            (bounds.ndim == 0 and bounds > 0)
+            or (bounds.shape == (2,) and 0 < bounds[0] < bounds[1])
+        )
+        or loss.ndim
+        or loss <= 0
+    ):
+        raise ValueError("Need a valid blade, positive loss and frequency or bracket in Hz")
+    stiffness, force, output = basis.system(delta, eo)
+    c = output[blade]
+    factor = 1 + 1j * loss
+    d = factor * _hermitian(stiffness)
+    if feedback is not None:
+        a = np.asarray(feedback)
+        if a.shape != d.shape or not np.isfinite(a).all():
+            raise ValueError("Expected a finite feedback matrix matching K")
+        d += a
+    diagonal = d.diagonal().copy()
+    beta = 8 * np.pi**2
+
+    def response(hz):
+        np.fill_diagonal(d, diagonal - (2 * np.pi * hz) ** 2)
+        lu = lu_factor(d)
+        x = lu_solve(lu, force)
+        xf = lu_solve(lu, beta * hz * x)
+        return lu, x, xf
+
+    def slope(hz):
+        _, x, xf = response(hz)
+        return ((c @ x).conj() * (c @ xf)).real
+
+    if bounds.ndim == 0:
+        hz = float(bounds)
+    else:
+        if not slope(bounds[0]) > 0 > slope(bounds[1]):
+            raise ValueError("Bracket must straddle a rising and a falling slope")
+        hz = brentq(slope, *bounds, xtol=1e-12)
+    lu, x, xf = response(hz)
+    xff = lu_solve(lu, beta * (x + 2 * hz * xf))
+    y, yf, yff = c @ x, c @ xf, c @ xff
+    curvature = abs(yf) ** 2 + (y.conj() * yff).real
+    if not (curvature < 0 and abs(y) > 0 and abs((y.conj() * yf).real / curvature) < 1e-8):
+        raise ArithmeticError("Unresolved or degenerate peak")
+
+    # 所有叶片共用一个分解。K_j v = U_jᴴ B U_j v, j indexes physical sectors.
+    waves = np.repeat(np.fft.fft(np.eye(n), norm="ortho"), k, axis=0)
+
+    def columns(v):
+        return factor * waves.conj() * (basis.blade @ (waves * v[:, None]))
+
+    dx = lu_solve(lu, -columns(x))
+    dxf = lu_solve(lu, beta * hz * dx - columns(xf))
+    dy = c @ dx
+    mixed = (dy.conj() * yf + y.conj() * (c @ dxf)).real
+    return BladePeak(hz, abs(y), -mixed / curvature, (y.conj() * dy).real / abs(y))
