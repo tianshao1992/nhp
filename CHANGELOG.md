@@ -34,6 +34,15 @@ python -m docs.build_pages
 
 </details>
 
+## 2026-12-29 · SO-3 叶尖定时与叶冠开离解支
+
+**影响** 合入[低速叶尖定时和高速峰值](research/mistuning/so3.md)、[叶冠开离与解支](research/mistuning/contact_survey.md)。两组 SO-3 工况的观测方式不同，不能跨试验按叶片编号配对。
+
+**复核** 执行 `python -m unittest tests.test_contact_survey_rotor tests.test_so3 tests.test_mistuned_contact`，20 项通过。使用核验过的本地低速测量、论文矢量图和 H8 网格，未重做全部参数扫描。高速峰值来自图中标签，未取得该试验的原始时序。
+
+- [9cf3f67](https://github.com/tianshao1992/nhp/commit/9cf3f679e3f9365be15ed47b47801dbbd891971d) Merge main through e7e06d9 and verify SO-3 blade data and shroud branches
+- [e7e06d9](https://github.com/tianshao1992/nhp/commit/e7e06d96419d12d9eee97ce4f588e5917e667fff) Check paired SO-3 peak trends and follow distinct shroud opening branches
+
 ## 2026-12-29 · 离心与热预载下的叶盘气动反馈
 
 **影响** 同步[旋转预应力、非厄米反馈与参考图核验](docs/rotor_aerodynamics.md)。图区间最大响应和固定频率下的幅值偏差需分开报告。重新生成包含分布接触与旋转叶盘两章的离线合集。
