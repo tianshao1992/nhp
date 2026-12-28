@@ -34,6 +34,14 @@ python -m docs.build_pages
 
 </details>
 
+## 2026-12-29 · 端口整数编号和重合限位的平衡验收
+
+**影响** [限位端口](docs/contact_krylov.md)在读入位移与装配反力时按整数索引处理字节数组，避免误当掩码。解析与自动微分的事件限位拒绝非有限间隙或刚度。双侧间隙为零时精确保留线性关系，单谐波接近半周期的积分改用余弦比计算半角。
+
+**复核** 本机已运行 `tests.test_port_indices`、`tests.test_gap_krylov`、导数与场重构等八个模块 63 项测试。原两端口算例漏算第一端口反力，现与整数列表和独立恢复相符。单位载荷、重合限位且总动刚度为零的反例现在拒绝。极端病态问题仍需独立回代，单谐波的闭式精度不能外推至多谐波。
+
+- [c8d1b95](https://github.com/tianshao1992/nhp/commit/c8d1b95460227158782d8ab4cb2ca3866bb980cb) Preserve integer port IDs and exact coincident stops in contact equilibrium
+
 ## 2026-12-29 · 有限扫速、应变和叶尖信号的独立对照
 
 **影响** 合入主线的 [Diamond 变速穿越共振研究](docs/diamond.md)。在独立编码器与应变、叶尖通道上区分扫频滞后与峰位差。同步更新高阶接触、事件限位和变速试验的阅读入口与离线合集。
