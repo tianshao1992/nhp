@@ -5,7 +5,7 @@ import unittest
 import numpy as np
 from scipy import sparse
 
-from nhp.fem.mistuning import WaveBasis, sweep
+from nhp.fem.mistuning import WaveBasis, blade_peak, sweep
 from research.mistuning.full import balance, static_inverse
 from research.mistuning.reduction import Sector, augment, reduce
 from research.mistuning.rotor67 import pressure
@@ -42,6 +42,62 @@ def direct(s, delta, eo, hz, loss):
 
 
 class WaveTests(unittest.TestCase):
+    def test_small_full_basis_and_repeated_peak_search(self):
+        sector = model()
+        delta = np.array([0.03, 0.05, -0.05, -0.03, 0.12])
+        basis, _ = reduce(sector, len(delta), modes=2)
+        with self.assertRaises(ValueError):
+            reduce(sector, len(delta), modes=3)
+        hz = np.linspace(0.33, 0.4, 51)
+        expected = direct(sector, delta, -1, hz, 0.05)
+        calc = sweep(*basis.system(delta, -1), hz, 0.05)
+        np.testing.assert_allclose(calc, expected, atol=2e-12)
+        matrix = np.eye(10) * (0.01 + 0.01j)
+        matrix[0, 2] = 0.12j
+
+        def peak(d):
+            return blade_peak(basis, d, -1, 0.05, 2, (0.343, 0.364), feedback=matrix)
+
+        ref = peak(delta)
+        scale = 1e-5
+        for j, unit in enumerate(np.eye(len(delta))):
+            lo, hi = peak(delta - scale * unit), peak(delta + scale * unit)
+            fd = (np.array([hi.hz, hi.amplitude]) - np.array([lo.hz, lo.amplitude])) / (2 * scale)
+            np.testing.assert_allclose([ref.dhz[j], ref.damplitude[j]], fd, rtol=1e-6, atol=2e-9)
+        # A locally flat or rising segment is not a peak.
+        with self.assertRaisesRegex(ValueError, "slope"):
+            blade_peak(basis, delta, -1, 0.05, 2, (0.1, 0.11), feedback=matrix)
+        for blade, window in ((-1, (0.1, 0.5)), (5, (0.1, 0.5)), (0, (0.3, 0.2))):
+            with self.assertRaises(ValueError):
+                blade_peak(basis, delta, -1, 0.05, blade, window)
+
+    def test_isolated_mode_dimensions_and_analytic_peak(self):
+        lam = (2 * np.pi) ** 2
+        b = WaveBasis(np.array([[lam]]), np.array([[lam]]), np.ones((1, 1)), np.ones((1, 1)))
+        p = blade_peak(b, [0.21], 0, 0.02, 0, (1.0, 1.2))
+        self.assertAlmostEqual(p.hz, 1.1)
+        self.assertAlmostEqual(p.amplitude, 1 / (0.02 * lam * 1.21))
+        self.assertAlmostEqual(p.dhz[0], 1 / 2.2)
+        self.assertAlmostEqual(p.damplitude[0], -p.amplitude / 1.21)
+        with self.assertRaises(ArithmeticError):
+            blade_peak(b, [0.21], 0, 0.02, 0, 1.08)
+
+    def test_mixed_derivative_with_nonhermitian_feedback(self):
+        from research.mistuning.peak_gradient import autograd_peak
+
+        b, _ = reduce(model(), 5, modes=2)
+        delta = np.array([0.03, 0.05, -0.05, -0.03, 0.12])
+        matrix = np.eye(10) * (0.01 + 0.01j)
+        matrix[0, 2] = 0.12j
+        ref = blade_peak(b, delta, -2, 0.01, 2, (0.35, 0.36), feedback=matrix)
+        hz = ref.hz
+        fixed = blade_peak(b, delta, -2, 0.01, 2, hz, feedback=matrix)
+        df, da = autograd_peak(b, matrix, delta, 2, hz)
+        np.testing.assert_allclose(df, fixed.dhz, atol=1e-11)
+        np.testing.assert_allclose(da, fixed.damplitude, atol=1e-9)
+        with self.assertRaises(ArithmeticError):
+            autograd_peak(b, matrix, delta, 2, hz + 0.01)
+
     def test_repeated_complex_modes_preserve_mass(self):
         eye = sparse.eye(12, format="csr")
         k = sparse.diags([1.0, 1.0, 1.0, *range(2, 11)])
