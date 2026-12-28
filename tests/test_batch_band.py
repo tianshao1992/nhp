@@ -194,6 +194,44 @@ class BatchBandTests(unittest.TestCase):
         with self.assertRaises(AssertionError):
             layout_batch.compare_screen(ref, row)
 
+    def test_fixed_band_grid_is_shared_by_batch_interpolation_and_cpu_check(self):
+        lam = (2 * np.pi * np.array([[510.0, 1600.0], [528.0, 1810.0], [544.0, 1620.0]])) ** 2
+        basis = WaveBasis(lam, np.eye(6) * 1e4, np.ones_like(lam), np.ones_like(lam))
+        feedback = np.zeros((6, 6))
+        patterns = np.array([[0.01, -0.05, 0.02]])
+        target = np.linspace(*arrangement.BAND, 251)
+        stored = target.astype(np.float32)
+        original = stored.copy()
+        model = layout_batch.LayoutBatch(basis, feedback, stored)
+        np.testing.assert_array_equal(model.hz, target)
+        row = layout_batch.screen(model, patterns, interpolate=True)
+        with contextlib.redirect_stdout(io.StringIO()):
+            ref = arrangement.screen(basis, feedback, patterns, stored)
+        layout_batch.compare_screen(ref, row)
+        self.assertLess(max(layout_batch.audit(model, basis, feedback, patterns)), 1e-8)
+        np.testing.assert_array_equal(stored, original)
+
+        changed = stored.copy()
+        changed[20] = np.nextafter(changed[20], np.float32(np.inf))
+        for invalid in (changed, target.astype(np.float16), target + 1j, [], target[:-1]):
+            with self.assertRaises(ValueError):
+                layout_batch.LayoutBatch(basis, feedback, invalid)
+
+        # Interior-only requests denote the actual values supplied, not a full grid.
+        system = basis.system(patterns[0], arrangement.EO)
+        with contextlib.redirect_stdout(io.StringIO()):
+            arrangement.compare(system, feedback, np.arange(0, 6, 2), stored[10:-10], repeats=1)
+
+    def test_nonuniform_full_band_is_not_resampled_for_raw_sweeps(self):
+        grid = np.array([503.76, 510.0, 511.0, 513.0, 542.0, 553.76])
+        lam = (2 * np.pi * np.array([[510.0, 1600.0], [528.0, 1810.0]])) ** 2
+        basis = WaveBasis(lam, np.eye(4), np.ones_like(lam), np.ones_like(lam))
+        model = layout_batch.LayoutBatch(basis, np.zeros((4, 4)), grid)
+        np.testing.assert_array_equal(model.hz, grid)
+        self.assertEqual(model.solve(np.zeros((1, 2))).response.shape, (1, 6, 2))
+        with self.assertRaisesRegex(ValueError, "uniform"):
+            layout_batch.screen(model, np.zeros((1, 2)), interpolate=True)
+
     def test_blade_pattern_permutation_and_partial_last_batch(self):
         rng = np.random.default_rng(82)
         lam = (

@@ -14,6 +14,24 @@ BAND = (503.76, 553.76)
 EO, LOSS = rotating.EO, rotating.LOSS
 
 
+def screening_grid(hz):
+    """Decode a reduced-precision copy of the prescribed uniform TD45 sweep.
+
+    Only an exact, one-to-one match to the entire rounded design is a grid
+    encoding. Preserve arbitrary interior probes at the given frequencies.
+    """
+    values = np.asarray(hz)
+    if values.ndim != 1 or not values.size or values.dtype.kind not in "iuf":
+        raise ValueError("Expected a nonempty real frequency grid")
+    if values.dtype.kind == "f" and values.dtype.itemsize < 8 and values.size >= 2:
+        nominal = np.linspace(*BAND, values.size)
+        if np.array_equal(values, nominal.astype(values.dtype)):
+            if np.any(values[1:] <= values[:-1]):
+                raise ValueError("Stored frequencies coincide. Supply a higher precision grid")
+            return nominal
+    return values.astype(float, copy=False)
+
+
 def layouts(delta, count, seed):
     """Listed layout, mirror, sorted, interleaved high-low, then iid random permutations."""
     if count < 0:
@@ -36,6 +54,7 @@ def condensed(system, feedback, keep, hz, *, degree=6, recover=False):
 
 def compare(system, feedback, keep, hz, repeats=3):
     """Include all factorizations and test the complete pencil, with one warm-up."""
+    hz = screening_grid(hz)
     timings = {mode: [] for mode in ("direct", "poles", "condensed")}
     for j in range(repeats + 1):
         result = {}
@@ -68,6 +87,7 @@ def compare(system, feedback, keep, hz, repeats=3):
 
 def screen(basis, feedback, patterns, hz, *, degree=6):
     """Keep the largest and runner-up *blade* maxima, not two adjacent samples."""
+    hz = screening_grid(hz)
     n, k = basis.lam.shape
     keep = np.arange(0, n * k, k)
     start = perf_counter()
