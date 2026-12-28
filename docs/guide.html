@@ -257,7 +257,7 @@ for p in (points[0], points[-1]):
 </tr>
 <tr>
 <td>新增模型或接入有限元矩阵</td>
-<td><a href="#map">架构</a> · <a href="#fe">有限元接口、长行相消与逐列残差验收</a> · <a href="../demo/basics/README.md">14 本基础算例</a> · <a href="#examples">导出与批量对照</a></td>
+<td><a href="#map">架构</a> · <a href="#fe">有限元接口、长行相消与固定界面逐列验收</a> · <a href="../demo/basics/README.md">14 本基础算例</a> · <a href="#examples">导出与批量对照</a></td>
 </tr>
 </tbody>
 </table>
@@ -9579,6 +9579,43 @@ K_{ii}\Psi=-K_{ib},\qquad K_{ii}\Phi=M_{ii}\Phi\Lambda,
 <li>此接口处理双精度实对称正定的内部刚度块，使用 32 位索引。它不能用来分解跨越共振后的不定动刚度、一般复数行波块或非对称摩擦切线。检查计算模式时见<a href="#rotor-fe">叶盘与矩阵类型</a>。</li>
 <li>每次调用仅分解一次 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>K</mi><mrow><mi>i</mi><mi>i</mi></mrow></msub><annotation encoding="application/x-tex">K_{ii}</annotation></semantics></math>。静力与惯性修正批量回代，ARPACK 每次只取一列。<a href="../nhp/fem/_cudss.py">cuDSS 后端</a>在同一 CUDA 流上复用这块显存，返回独立的主机数组。分解和求解均检查 cuDSS 状态，退出时释放句柄。改变刚度、约束或界面后须重新分解。</li>
 </ul>
+<h2>刚度很大时，固定界面残差为何会显示为零？</h2>
+<p>单根极硬的弹簧使两个内部坐标几乎同步。弹簧力由两个接近的数之差决定，分别计算刚度乘积再相减会丢掉小量。取内部刚度 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>K</mi><mrow><mi>i</mi><mi>i</mi></mrow></msub><mo>=</mo><mrow><mo stretchy="true" form="prefix">[</mo><mtable><mtr><mtd columnalign="center" style="text-align: center"><mi>s</mi><mo>+</mo><mn>1</mn></mtd><mtd columnalign="center" style="text-align: center"><mi>−</mi><mi>s</mi></mtd></mtr><mtr><mtd columnalign="center" style="text-align: center"><mi>−</mi><mi>s</mi></mtd><mtd columnalign="center" style="text-align: center"><mi>s</mi><mo>+</mo><mn>1</mn></mtd></mtr></mtable><mo stretchy="true" form="postfix">]</mo></mrow></mrow><annotation encoding="application/x-tex">K_{ii}=\begin{bmatrix}s+1&amp;-s\\-s&amp;s+1\end{bmatrix}</annotation></semantics></math>、单位质量和右端 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="false" form="prefix">(</mo><mn>1</mn><mo>,</mo><mn>0</mn><msup><mo stretchy="false" form="postfix">)</mo><mi>T</mi></msup></mrow><annotation encoding="application/x-tex">(1,0)^T</annotation></semantics></math>。对返回列 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="false" form="prefix">(</mo><mi>x</mi><mo>,</mo><mi>y</mi><mo stretchy="false" form="postfix">)</mo></mrow><annotation encoding="application/x-tex">(x,y)</annotation></semantics></math>，用存储浮点数的精确有理数值复算</p>
+<p><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>r</mi><mn>1</mn></msub><mo>=</mo><mi>x</mi><mo>+</mo><mi>s</mi><mo stretchy="false" form="prefix">(</mo><mi>x</mi><mo>−</mo><mi>y</mi><mo stretchy="false" form="postfix">)</mo><mo>−</mo><mn>1</mn><mo>,</mo><mspace width="2.0em"></mspace><msub><mi>r</mi><mn>2</mn></msub><mo>=</mo><mi>y</mi><mo>−</mo><mi>s</mi><mo stretchy="false" form="prefix">(</mo><mi>x</mi><mo>−</mo><mi>y</mi><mo stretchy="false" form="postfix">)</mo><mi>.</mi></mrow><annotation encoding="application/x-tex">
+r_1=x+s(x-y)-1,\qquad r_2=y-s(x-y).
+</annotation></semantics></math></p>
+<table>
+<thead>
+<tr>
+<th style="text-align: right;">弹簧刚度 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>s</mi><annotation encoding="application/x-tex">s</annotation></semantics></math></th>
+<th style="text-align: right;">普通稀疏乘法的残差范数</th>
+<th style="text-align: right;">逐项复算</th>
+<th>按 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msup><mn>10</mn><mrow><mi>−</mi><mn>8</mn></mrow></msup><annotation encoding="application/x-tex">10^{-8}</annotation></semantics></math> 验收</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: right;"><math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msup><mn>10</mn><mn>7</mn></msup><annotation encoding="application/x-tex">10^7</annotation></semantics></math></td>
+<td style="text-align: right;"><math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>9.31</mn><mo>×</mo><msup><mn>10</mn><mrow><mi>−</mi><mn>10</mn></mrow></msup></mrow><annotation encoding="application/x-tex">9.31\times10^{-10}</annotation></semantics></math></td>
+<td style="text-align: right;"><math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>4.01</mn><mo>×</mo><msup><mn>10</mn><mrow><mi>−</mi><mn>10</mn></mrow></msup></mrow><annotation encoding="application/x-tex">4.01\times10^{-10}</annotation></semantics></math></td>
+<td>均通过</td>
+</tr>
+<tr>
+<td style="text-align: right;"><math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>7</mn><mo>×</mo><msup><mn>10</mn><mn>8</mn></msup></mrow><annotation encoding="application/x-tex">7\times10^8</annotation></semantics></math></td>
+<td style="text-align: right;">0</td>
+<td style="text-align: right;"><math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>2.73</mn><mo>×</mo><msup><mn>10</mn><mrow><mi>−</mi><mn>8</mn></mrow></msup></mrow><annotation encoding="application/x-tex">2.73\times10^{-8}</annotation></semantics></math></td>
+<td>复算拒绝</td>
+</tr>
+</tbody>
+</table>
+<p>此处用 CPU SuperLU，舍入细节随分解实现变化。第二例可以排除仅靠换分解器达标的可能。若残差足够小，和与差方程要求 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>x</mi><mo>,</mo><mi>y</mi></mrow><annotation encoding="application/x-tex">x,y</annotation></semantics></math> 都在 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="false" form="prefix">[</mo><mn>1</mn><mi>/</mi><mn>4</mn><mo>,</mo><mn>3</mn><mi>/</mi><mn>4</mn><mo stretchy="false" form="postfix">]</mo></mrow><annotation encoding="application/x-tex">[1/4,3/4]</annotation></semantics></math>，它们的差必为 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msup><mn>2</mn><mrow><mi>−</mi><mn>54</mn></mrow></msup><annotation encoding="application/x-tex">2^{-54}</annotation></semantics></math> 的整数倍。由 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="false" form="prefix">|</mo><msub><mi>r</mi><mn>1</mn></msub><mo>−</mo><msub><mi>r</mi><mn>2</mn></msub><mo stretchy="false" form="prefix">|</mo><mo>≤</mo><msqrt><mn>2</mn></msqrt><mo stretchy="false" form="postfix">∥</mo><mi>r</mi><msub><mo stretchy="false" form="postfix">∥</mo><mn>2</mn></msub></mrow><annotation encoding="application/x-tex">|r_1-r_2|\le\sqrt{2}\|r\|_2</annotation></semantics></math> 得到残差下界</p>
+<p><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><munder><mi mathvariant="normal">min</mi><mrow><mi>j</mi><mo>∈</mo><mi>ℤ</mi></mrow></munder><mo stretchy="false" form="prefix">|</mo><mo stretchy="false" form="prefix">(</mo><mn>2</mn><mi>s</mi><mo>+</mo><mn>1</mn><mo stretchy="false" form="postfix">)</mo><mi>j</mi><mspace width="0.167em"></mspace><msup><mn>2</mn><mrow><mi>−</mi><mn>54</mn></mrow></msup><mo>−</mo><mn>1</mn><mo stretchy="false" form="prefix">|</mo><mi>/</mi><msqrt><mn>2</mn></msqrt><mo>=</mo><mn>2.73437</mn><mo>×</mo><msup><mn>10</mn><mrow><mi>−</mi><mn>8</mn></mrow></msup><mi>.</mi></mrow><annotation encoding="application/x-tex">
+\min_{j\in\mathbb Z}|(2s+1)j\,2^{-54}-1|/\sqrt2
+=2.73437\times10^{-8}.
+</annotation></semantics></math></p>
+<p>这是返回双精度物理坐标的限制。可以另选相对位移坐标或更高精度的表示。反复迭代后继续用同一表示，仍无法满足这里的方程门槛。</p>
+<p><a href="../nhp/fem/reduction.py">验收代码</a>逐列检查静力、模态和惯性修正。用行非零项数、机器精度与 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="false" form="prefix">|</mo><mi>A</mi><mo stretchy="false" form="prefix">|</mo><mspace width="0.167em"></mspace><mo stretchy="false" form="prefix">|</mo><mi>x</mi><mo stretchy="false" form="prefix">|</mo></mrow><annotation encoding="application/x-tex">|A|\,|x|</annotation></semantics></math> 估计稀疏乘法的舍入量级。可能影响判定时，将各乘积拆成高低两部分，把右端与所有项一并求和。模态复算保留 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>λ</mi><msub><mi>M</mi><mrow><mi>i</mi><mi>i</mi></mrow></msub><mi>ϕ</mi></mrow><annotation encoding="application/x-tex">\lambda M_{ii}\phi</annotation></semantics></math> 的乘积余项，惯性修正从 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>M</mi><mrow><mi>i</mi><mi>b</mi></mrow></msub><mo>+</mo><msub><mi>M</mi><mrow><mi>i</mi><mi>i</mi></mrow></msub><mi mathvariant="normal">Ψ</mi></mrow><annotation encoding="application/x-tex">M_{ib}+M_{ii}\Psi</annotation></semantics></math> 重新计算。仍用原门槛，静力与修正为 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msup><mn>10</mn><mrow><mi>−</mi><mn>8</mn></mrow></msup><annotation encoding="application/x-tex">10^{-8}</annotation></semantics></math>，模态为 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msup><mn>10</mn><mrow><mi>−</mi><mn>6</mn></mrow></msup><annotation encoding="application/x-tex">10^{-6}</annotation></semantics></math>。零载荷列要求零缺陷。代价为附加的绝对值矩阵乘法和风险列的分批复算，统计中的分解与模态计时均不含最后验收。</p>
+<p>运行 <code>python -m unittest tests.test_fem_reduction tests.test_residual</code> 复算。<a href="../tests/test_fem_reduction.py">测试</a>还将单位右端移至质量耦合块，检查惯性修正，另以同向振型检查误拒。这里假设输入已正确装配、乘积处于双精度正常指数范围。通过这些方程不能保证截断后完整频响已收敛。</p>
 <h2>稀疏线性求解 / Sparse linear solves</h2>
 <table>
 <colgroup>

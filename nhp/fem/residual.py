@@ -36,6 +36,43 @@ def _column(a, x, b):
     return out
 
 
+def _action_error(a, x):
+    """Columnwise rounding allowance for a real CSR action, including a few sums."""
+    # The magnitude sum also incurs rounding. Use eps rather than eps/2
+    # and keep slack for scaling, subtraction and normal-range norm evaluation.
+    weight = (np.diff(a.indptr) + 8.0) * np.finfo(float).eps
+    magnitude = abs(a) @ abs(x)
+    return _column_norms(magnitude * (weight if x.ndim == 1 else weight[:, None]))
+
+
+def _sum_actions(b, *terms):
+    """Accumulate b + sum(alpha * A @ x) before rounding. Real CSR and real vectors."""
+    out = np.empty_like(b, dtype=float)
+    start = 0
+    with np.errstate(over="raise", invalid="raise"):
+        while start < len(b):
+            stop = min(
+                int(np.searchsorted(a.indptr, int(a.indptr[start]) + 65536, side="right")) - 1
+                for _, a, _ in terms
+            )
+            stop = max(start + 1, stop)
+            parts = []
+            for alpha, a, x in terms:
+                if not alpha:
+                    continue
+                ptr = a.indptr[start : stop + 1]
+                entries = slice(ptr[0], ptr[-1])
+                u, v = a.data[entries], x[a.indices[entries]]
+                factors = (alpha * v,) if abs(alpha) == 1 else _product(alpha, v)
+                products = tuple(chain.from_iterable(_product(u, t) for t in factors))
+                parts.append((ptr - ptr[0], products))
+            for i in range(stop - start):
+                row = (v[ptr[i] : ptr[i + 1]] for ptr, values in parts for v in values)
+                out[start + i] = fsum(chain((b[start + i],), *row))
+            start = stop
+    return out
+
+
 def _complex_terms(a, x, rows, shift=None):
     """Real and imaginary product expansions for -Ax or A(σx) on a CSR row batch."""
     ptr = a.indptr[rows.start : rows.stop + 1]

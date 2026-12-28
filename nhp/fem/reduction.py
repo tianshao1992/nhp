@@ -8,7 +8,7 @@ import numpy as np
 from scipy.sparse.linalg import LinearOperator, eigsh, splu
 
 from ._symmetry import symmetric
-from .residual import _column_norms
+from .residual import _action_error, _column_norms, _sum_actions
 
 
 def _factor(k, width, cuda, pardiso_threads):
@@ -46,13 +46,33 @@ def _extra_modes(r, phi, m):
     return z @ (axes[:, keep] / np.sqrt(values[keep]))
 
 
-def _residual(lhs, rhs):
-    """最差列的相对残差 / Avoid masking a weakly coupled interface coordinate."""
-    scale = _column_norms(rhs)
-    error = _column_norms(lhs - rhs)
+def _relative(error, scale):
     if not np.isfinite(scale).all() or np.any((scale == 0) & (error != 0)):
         return np.inf
     return np.max(error / np.where(scale == 0, 1.0, scale))
+
+
+def _balance(k, x, b, tol, *, mass=None):
+    """Check Kx = b + M y diag(s) without hiding cancellation in either side."""
+    risk = _action_error(k, x) + np.finfo(float).eps * _column_norms(b)
+    if mass is None:
+        rhs = b
+    else:
+        m, y, s = mass
+        rhs = b + (m @ y) * s
+        risk += _action_error(m, y) * abs(s)
+    defect = rhs - k @ x
+    size, goal = _column_norms(defect), tol * _column_norms(rhs)
+    # The right-hand side also sets the tolerance. Replay questionable
+    # columns only, before reducing to the worst relative residual.
+    safe = 2 * risk < np.minimum(goal, abs(size - goal))
+    for j in np.flatnonzero(~safe):
+        terms = [(-1, k, x[:, j])]
+        if mass is not None:
+            terms.append((s[j], m, y[:, j]))
+            rhs[:, j] = _sum_actions(b[:, j], terms[-1])
+        defect[:, j] = _sum_actions(b[:, j], *terms)
+    return _relative(_column_norms(defect), _column_norms(rhs))
 
 
 def _fixed_modes(k, m, solve, count):
@@ -103,15 +123,12 @@ def craig_bampton(fe, boundary, modes, *, cuda=False, enrich=False, pardiso_thre
     k.sort_indices()
     rhs = -fe.K[i][:, b].toarray(order="F")
 
-    def inertia(psi):
-        # 频率平方的一阶系数 / Kii R = Mib + Mii Psi.
-        return np.asfortranarray(fe.M[i][:, b].toarray() + m @ psi)
-
     start = perf_counter()
     with _factor(k, len(b), cuda, pardiso_threads) as solve:
         psi = solve(rhs)
         if enrich:
-            correction_rhs = inertia(psi)
+            mib = fe.M[i][:, b].toarray()
+            correction_rhs = np.asfortranarray(mib + m @ psi)
             correction = solve(correction_rhs)
         split = perf_counter()
         lam, phi = _fixed_modes(k, m, solve, modes)
@@ -121,13 +138,15 @@ def craig_bampton(fe, boundary, modes, *, cuda=False, enrich=False, pardiso_thre
     stats = {
         "static_s": split - start,
         "modes_s": end - split,
-        "static_residual": _residual(k @ psi, rhs),
-        "modal_residual": _residual(k @ phi, (m @ phi) * lam),
+        "static_residual": _balance(k, psi, rhs, 1e-8),
+        "modal_residual": _balance(k, phi, np.zeros_like(phi), 1e-6, mass=(m, phi, lam)),
     }
     if not (stats["static_residual"] < 1e-8 and stats["modal_residual"] < 1e-6):
         raise ArithmeticError(f"check Kii, Mii and the solve, got {stats}")
     if enrich:
-        stats["correction_residual"] = _residual(k @ correction, correction_rhs)
+        stats["correction_residual"] = _balance(
+            k, correction, mib, 1e-8, mass=(m, psi, np.ones(len(b)))
+        )
         if not stats["correction_residual"] < 1e-8:
             raise ArithmeticError("inaccurate dynamic constraint correction")
         phi = np.column_stack((phi, _extra_modes(correction, phi, m)))
