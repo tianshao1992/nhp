@@ -34,6 +34,16 @@ python -m docs.build_pages
 
 </details>
 
+## 2026-12-29 · 旋转机械的接触、激励与几何核验
+
+**影响** 增加航空叶轮 T10、汽轮机临界转速及八叶联合失谐。Rotor 67 区分外部压力与振动诱导的气动力。厂商全环显式相位对应本库阶次 −2，旧的 +2 作为独立对照保留。
+
+**复核** 首轮本机回归 1,027 项通过，其中包含此后待提交的局部试验。按 `research/mistuning/README.md` 可单独核验压力、预压和转速。气动系数与图 45.21 仍有约 4.22% 的差异，源数据和试验输出未提交。
+
+- [20070c9](https://github.com/tianshao1992/nhp/commit/20070c9553a399241b57412d03b7b622eb81024a) Separate external pressure mapping, travelling wave orientation and blade aerodynamic feedback
+- [630fac1](https://github.com/tianshao1992/nhp/commit/630fac187d69efa2206110a7d8cbbd18ab23240b) Verify joint opening and energy balance with simultaneous blade and preload mistuning
+- [f76f418](https://github.com/tianshao1992/nhp/commit/f76f418fb5255a1953ab8dc6f198c0a3abb73659) Audit TD-13 curved elements and recover steam blade Campbell intersections
+
 ## 2026-12-29 · 逐叶刚度失谐、快速扫频和实测叶片对照
 
 **影响** 增加[整环失谐求解与复核](docs/blade_mistuning.md)和[叶片数据入口](research/mistuning/README.md)。实对称周期结构可复用反向行波，逐叶改变刚度时保留各空间阶次的相互作用。TD-45 用静止结构与规定压力做数值试验。测量数据只在本地读取。
