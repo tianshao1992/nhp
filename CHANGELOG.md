@@ -34,6 +34,16 @@ python -m docs.build_pages
 
 </details>
 
+## 2026-12-29 · 叶根绑定、叶冠台架和表面压力
+
+**影响** 固定同一份 Rotor 67 原包，在热态工作点加入体插值、分块应力切线和面质心载荷。保留原总拉格朗日基线及独立的单叶气动对照。双侧叶冠台架用于验证谐波需求与载荷漂移。
+
+**复核** 实跑 `research.mistuning.rotor_controls` 的逐项对照与 22 叶官方四图，默认面压模型调谐与失谐包络相对差约 1.01% 和 1.30%。`tests.test_ahmed` 含本地论文的五项核验通过。厂商三角形排序与旋转刚度扰动细节仍待确认，台架合力也不足以识别全部接触状态。
+
+- [bdf8600](https://github.com/tianshao1992/nhp/commit/bdf8600a091b1ddfcd10adb00982ed6bdeba6b17) Trace Rotor 67 response differences to surface pressure and nominal rotating stiffness
+- [6394f85](https://github.com/tianshao1992/nhp/commit/6394f853d19cfc31cc4f66080098a759a32c0d43) Check bidirectional shroud loads and harmonic sufficiency on the dual-contact rig
+- [975ebb5](https://github.com/tianshao1992/nhp/commit/975ebb5500d7eaad325de6e984c8e5371fb65548) Resolve EO2 prestress bias with solid interpolation and batched spatial tangents
+
 ## 2026-12-29 · 气动反馈、失谐叶冠与涡轮实测
 
 **影响** 增加热转子压力和复气动力对照，区分叶片刚度偏差与预压偏差。补入 SO-3 跨升降速、DGEN 380 低速测量和 380 MW 级末级叶片的跨背压对照。
