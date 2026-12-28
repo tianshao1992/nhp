@@ -34,6 +34,18 @@ python -m docs.build_pages
 
 </details>
 
+## 2026-12-29 · 逐叶刚度失谐、快速扫频和实测叶片对照
+
+**影响** 增加[整环失谐求解与复核](docs/blade_mistuning.md)和[叶片数据入口](research/mistuning/README.md)。实对称周期结构可复用反向行波，逐叶改变刚度时保留各空间阶次的相互作用。TD-45 用静止结构与规定压力做数值试验。测量数据只在本地读取。
+
+**复核** `python -m unittest tests.test_wave_mistuning tests.test_td45 tests.test_research_fem` 的 14 项通过。`python -m research.mistuning.verify --solver pardiso` 的 9 个全阶校正点通过，另有一项关闭校正后超出预算。复算了 20 叶离心刚化、13 叶手锤记录、径流涡轮的留出速度谱及汽轮机图表。13 叶高两阶的重放仍有偏差，汽轮机试验编号仍需原始记录澄清。
+
+- [b1ce31f](https://github.com/tianshao1992/nhp/commit/b1ce31f905817439aba6957cd1af95f69b7ff21e) Couple mistuned blade stiffness across waves and verify fast Rotor 67 sweeps in physical coordinates
+- [9142bdb](https://github.com/tianshao1992/nhp/commit/9142bdbfceb6c95225c402c9e7704849b82170f3) Check centrifugal stiffening against code_aster and audit steam shroud measurements
+- [bbd4a23](https://github.com/tianshao1992/nhp/commit/bbd4a234f79bba9a9f1c9ed4541711bd3174c05d) Cross-validate measured radial turbine mobility on held-out impacts
+- [19e4999](https://github.com/tianshao1992/nhp/commit/19e4999844f0dfa29574a40d0613609bdf7934ab) Verify measured rotor scatter and replay thirteen manual impact tests
+- [b8a4885](https://github.com/tianshao1992/nhp/commit/b8a4885be4beb572ea322b21a6d73e6a277c3b10) Reuse reciprocal wave transfers and static blocks in mistuned shroud solves
+
 ## 2026-12-28 · 摩擦分离的时域多解和刚度稳定边界
 
 **影响** 在三自由度双斑块算例上增加[摩擦射击](docs/friction_shooting.md)、[冲量补偿差分](docs/friction_replay.md)和[局部幅值延拓](docs/friction_boundary.md)。按闭合相位与状态识别重复轨道，保留未通过的初值。仅接受第二斑块全开、第一斑块每段先粘后滑直到分离的事件序列。
