@@ -52,6 +52,25 @@ def operating_point(
     return replace(part, k=state.stiffness, blade=blade), delta
 
 
+def prepare(solver, *, solid_tie=False, mapped=False, **options):
+    """Keep legacy controls independent of the fixed TD45 centroid-load case."""
+    if mapped:
+        if solid_tie or options:
+            raise ValueError("The mapped case specifies its complete operating point")
+        from research.mistuning import rotor_transfer
+
+        print("Prestress and load model", rotor_transfer.__name__)
+        return rotor_transfer.operating_point(solver=solver)
+    build = operating_point
+    if solid_tie:
+        from research.mistuning import rotor_steady
+
+        build = rotor_steady.operating_point
+    print("Prestress model", build.__module__)
+    part, delta = build(solver=solver, **options)
+    return part, delta, aero.study(solver=solver)
+
+
 def compare(system, matrix, hz, repeats=3):
     """Direct complex solves vs right eigenvectors on the very same projected operator."""
     times = {False: [], True: []}
@@ -114,7 +133,9 @@ def main():
     parser.add_argument("--steps", type=int, default=2, help="Static load increments")
     parser.add_argument("--blocks", type=int, default=4, help="Inverse Krylov blocks per wave")
     parser.add_argument("--no-predictor", action="store_true")
-    parser.add_argument(
+    model = parser.add_mutually_exclusive_group()
+    model.add_argument("--mapped", action="store_true", help="Use the TD45 centroid load model")
+    model.add_argument(
         "--solid-tie",
         action="store_true",
         help="Use the complete TD45 solid tie, logarithmic stress and automatic integration model",
@@ -128,26 +149,24 @@ def main():
     parser.add_argument("--verify", action="store_true")
     args = parser.parse_args()
     start = perf_counter()
-    options = dict(method="IDW4", order=3) if args.legacy_load else {}
-    build = operating_point
-    if args.solid_tie:
-        from research.mistuning import rotor_steady
-
-        build = rotor_steady.operating_point
-    print("Prestress model", build.__module__)
-    part, delta = build(
-        solver=args.solver,
-        steps=args.steps,
-        rise=0.0 if args.cold else 28.0,
-        predictor=not args.no_predictor,
-        **options,
+    options = {}
+    if args.mapped:
+        if args.legacy_load or args.steps != 2 or args.cold or args.no_predictor:
+            parser.error("--mapped uses the fixed TD45 reference settings")
+    else:
+        options.update(
+            steps=args.steps, rise=0.0 if args.cold else 28.0, predictor=not args.no_predictor
+        )
+        if args.legacy_load:
+            options.update(method="IDW4", order=3)
+    part, delta, feedback = prepare(
+        args.solver, solid_tie=args.solid_tie, mapped=args.mapped, **options
     )
-    print("Read, assembly and prestress [s]", perf_counter() - start)
+    print("Read, assembly, prestress and aero [s]", perf_counter() - start)
     start = perf_counter()
     basis, free = reduce(part, len(delta), solver=args.solver, steps=args.blocks)
-    feedback = aero.study(solver=args.solver)
     matrix = feedback.project(part, free)
-    print("Reduction and feedback [s]", perf_counter() - start)
+    print("Reduction and projection [s]", perf_counter() - start)
     print("First fifteen tuned [Hz]", np.sqrt(np.sort(basis.lam.ravel())[:15]) / (2 * np.pi))
     hz = np.linspace(503.76, 553.76, 2501)
     print("EO, mistuned, aero, Hz, blade (1-based), peak [µm], maximum at 522.76 Hz [µm]")
