@@ -34,6 +34,17 @@ python -m docs.build_pages
 
 </details>
 
+## 2026-12-29 · 叶根绑定、叶冠台架和表面压力
+
+**影响** 固定同一份 Rotor 67 原包，在热态工作点加入体插值、分块应力切线和面质心载荷。保留原总拉格朗日基线及独立的单叶气动对照。双侧叶冠台架用于验证谐波需求与载荷漂移。
+
+**复核** 主线实跑 `research.mistuning.rotor_controls` 的逐项对照与 22 叶官方四图，默认面压模型调谐与失谐包络相对差约 1.01% 和 1.30%。`tests.test_ahmed` 含本地论文的五项核验通过。厂商三角形排序与旋转刚度扰动细节仍待确认，台架合力也不足以识别全部接触状态。合入后启用 TD-45 单扇区复算，单线程 PARDISO 下运行 `python -m unittest tests.test_rotor_mapping tests.test_spin_batch tests.test_rotor_steady tests.test_finite_spin`，20 项通过。
+
+- [5a15e50](https://github.com/tianshao1992/nhp/commit/5a15e50bf77e498f7f9a34ee768823e0dc9b1f94) Merge main through bdf8600 and verify pressure mapping and rotating stiffness controls
+- [bdf8600](https://github.com/tianshao1992/nhp/commit/bdf8600a091b1ddfcd10adb00982ed6bdeba6b17) Trace Rotor 67 response differences to surface pressure and nominal rotating stiffness
+- [6394f85](https://github.com/tianshao1992/nhp/commit/6394f853d19cfc31cc4f66080098a759a32c0d43) Check bidirectional shroud loads and harmonic sufficiency on the dual-contact rig
+- [975ebb5](https://github.com/tianshao1992/nhp/commit/975ebb5500d7eaad325de6e984c8e5371fb65548) Resolve EO2 prestress bias with solid interpolation and batched spatial tangents
+
 ## 2026-12-29 · 大预载下的反力增量、预应力模态与台架对照
 
 **影响** [分布接触](docs/distributed_balance.md)在整周闭合时直接保留法向增量，先合并各点静载再叠加位移。显式指定差分回退且有偏置时，按有效预载分组，避免差分步被较大静载吞掉。同步 [TD-45 单扇区](research/mistuning/rotor_steady.md)、[双侧叶冠台架](research/mistuning/ahmed.md)和相关复核说明。刷新合集及低压汽轮机公式。
@@ -42,9 +53,7 @@ python -m docs.build_pages
 
 - [7bccd61](https://github.com/tianshao1992/nhp/commit/7bccd61b7ba81ecc505ae6fa19f4a151f67d29dc) Merge main through 6394f85 and replay the bidirectional shroud signal checks
 - [a1bd88e](https://github.com/tianshao1992/nhp/commit/a1bd88e0488f9c1c3dad0d8287e90982aa94f899) Merge main through 975ebb5 and verify the TD45 single-sector prestressed EO2 mode
-- [6394f85](https://github.com/tianshao1992/nhp/commit/6394f853d19cfc31cc4f66080098a759a32c0d43) Check bidirectional shroud loads and harmonic sufficiency on the dual-contact rig
 - [8ecf6bb](https://github.com/tianshao1992/nhp/commit/8ecf6bbc751f5ea846f2af66f1a0213a64f3159a) Retain fully closed Jenkins increments and combine local preload before projection
-- [975ebb5](https://github.com/tianshao1992/nhp/commit/975ebb5500d7eaad325de6e984c8e5371fb65548) Resolve EO2 prestress bias with solid interpolation and batched spatial tangents
 - [ef2d0cd](https://github.com/tianshao1992/nhp/commit/ef2d0cd7ccc46e07e03dda8fbeaceb30b08d5e67) Merge main through 56cb4f5, refresh the layer guide and render turbine equations
 
 ## 2026-12-29 · 分层导热的镜像热源和常量模态
