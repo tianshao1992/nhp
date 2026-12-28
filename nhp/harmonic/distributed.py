@@ -67,6 +67,10 @@ def _project_at_load(evaluate, x, law, offset, **options):
     return result
 
 
+class _PhaseLockError(ArithmeticError):
+    """The reference harmonic is too small to define the sampling phase."""
+
+
 @dataclass(frozen=True)
 class PhaseGrid:
     """采样相位 / Align the grid with the area's first harmonic along one axis.
@@ -90,7 +94,7 @@ class PhaseGrid:
         a, b = area @ q[:, self.axis, 1:3]
         amplitude = np.hypot(a, b)
         if amplitude <= 1e-12 * np.max(abs(q)):
-            raise ArithmeticError("Cannot lock a vanishing first harmonic")
+            raise _PhaseLockError("Cannot lock a vanishing first harmonic")
         grad = np.zeros(q.shape)
         grad[:, self.axis, 1:3] = area[:, None] * np.array([-b, a]) / amplitude**2
         return self.offset + np.arctan2(b, a), grad
@@ -217,14 +221,16 @@ class JenkinsBalance:
         """Fixed receptance shared by the residual, tangent and deferred derivatives."""
         return self._g
 
-    def _increment(self, q):
+    def _coefficients(self, q):
         if np.shape(q) != self.shape or np.iscomplexobj(q) or not np.isfinite(q).all():
             raise ValueError("Expected real coefficients (points,3,1+2H)")
-        return self.k * q
+        # Promote before multiplying harmonics in _rate. Integer overflow
+        # and single-precision rounding can be amplified by the phase gradient.
+        return np.asarray(q, dtype=float)
 
     def scaled(self, q):
         """力单位的试算系数 / Include point preload offsets only in the normal DC."""
-        trial = self._increment(q)
+        trial = self.k * self._coefficients(q)
         if self.preload_offset is not None:
             trial[:, 0, 0] += self.preload_offset
         return trial
@@ -252,7 +258,8 @@ class JenkinsBalance:
         return pairs(y)
 
     def orbit(self, q, iterations=0):
-        x = self._increment(q)
+        q = self._coefficients(q)
+        x = self.k * q
         angle, _ = self.grid.phase(q, self.area)
         f, opened, slipped, defect = self._project(project, rotate(x, angle))
         force = self._reaction(f, angle)
@@ -338,7 +345,7 @@ class JenkinsBalance:
                         err = candidate.residual
                     else:
                         err = self.residual(trial)
-                except (ClosureError, ReferenceError, TangentError):
+                except (ClosureError, ReferenceError, TangentError, _PhaseLockError):
                     continue
                 if np.linalg.norm(err) < (1 - 1e-4 * scale) * norm:
                     q, r = trial, err
@@ -355,9 +362,11 @@ class JenkinsBalance:
 
     def linearize(self, q, *, blocks=None, fallback=None):
         """J=I+G D. Include the rank-one phase change and its transpose."""
-        x = self._increment(q)
+        q = self._coefficients(q)
+        x = self.k * q
         angle, grad = self.grid.phase(q, self.area)
         aligned = rotate(x, angle)
+        internal_tangent = blocks is None and fallback is None
         if blocks is None:
             f, opened, slipped, defect, blocks = self._project(
                 project_and_tangent, aligned, fallback=fallback
@@ -384,6 +393,11 @@ class JenkinsBalance:
         correction = None
         if grad is not None:
             correction = apply(local, _rate(q)) - _rate(force)
+            if internal_tangent:
+                # A closed normal spring commutes with phase rotation. Even
+                # float64 subtraction here can swamp a tiny reference harmonic.
+                # Retain the sampled shear terms and any caller-supplied blocks.
+                correction[opened == 0, 0] = 0.0
 
         def forward(v):
             change = apply(local, v)

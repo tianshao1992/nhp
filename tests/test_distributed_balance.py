@@ -25,6 +25,76 @@ def problem():
 
 
 class DistributedBalanceTests(unittest.TestCase):
+    def test_lost_phase_rejects_a_trial_but_not_the_whole_newton_step(self):
+        g = np.zeros((2, 3, 3))
+        g[:, 0, 0] = 1.0
+        free = np.zeros((2, 3))
+        free[:, 0] = [-1.55, 0.6 / np.pi]
+        law = Law(1.0, 1.0, 1.0, 0.0, 32)
+        eq = JenkinsBalance(g, free, [1.0], law, grid=PhaseGrid(0))
+        q = np.zeros(eq.shape)
+        q[0, 0, :2] = [-1.0, 1.0]
+        state = eq.linearize(q)
+        change = state.solve(state.residual)
+        # The first full step loses its reference, the half step decreases R.
+        with self.assertRaisesRegex(ArithmeticError, "Cannot lock"):
+            eq.residual(q - change)
+        self.assertLess(
+            np.linalg.norm(eq.residual(q - change / 2)), 0.6 * np.linalg.norm(state.residual)
+        )
+        for tangent in (False, True):
+            with self.subTest(tangent=tangent):
+                with self.assertRaisesRegex(ArithmeticError, "Cannot lock"):
+                    eq.newton(phasors(q - change), with_tangent=tangent)
+                result = eq.newton(phasors(q), with_tangent=tangent, limit=3)
+                orbit = result[0] if tangent else result
+                self.assertEqual(orbit.iterations, 3)
+                np.testing.assert_array_equal(orbit.opened, [0])
+                np.testing.assert_allclose(orbit.displacement[:, 0], free / 2, atol=1e-13, rtol=0)
+
+    def test_small_phase_reference_cannot_corrupt_the_closed_normal_tangent(self):
+        # Fully closed, frictionless, unit compliance and normal stiffness.
+        # J = 2I on the normal subspace regardless of the chosen grid.
+        for dtype, h, a, b, high in (
+            (np.int8, 2, 1, 0, 100),
+            (np.float32, 3, 1e-9, 0, 0.1),
+            (np.float64, 3, 1e-9, 3.5e-10, 0.1),
+        ):
+            with self.subTest(dtype=dtype):
+                g = np.zeros((h + 1, 3, 3))
+                g[:, 0, 0] = 1
+                eq = JenkinsBalance(
+                    g, np.zeros((h + 1, 3)), [1.0], Law(1, 1, 200, 0, 32), grid=PhaseGrid(0)
+                )
+                q = np.zeros(eq.shape, dtype=dtype)
+                q[0, 0, [1, 2, -2]] = [a, b, high]
+                v = np.zeros(eq.shape)
+                v[0, 0, 2] = 1
+                lin = eq.linearize(q)
+                j = lin.jacobian
+                step = 1e-5
+                diff = (eq.residual(q + step * v) - eq.residual(q - step * v)) / (2 * step)
+                np.testing.assert_allclose(diff, 2 * v, atol=2e-11, rtol=0)
+                np.testing.assert_allclose(j @ v.ravel(), 2 * v.ravel(), atol=2e-13, rtol=0)
+                np.testing.assert_allclose(lin.solve(v), v / 2, atol=2e-13, rtol=0)
+                for k in (-1, -2):
+                    w = np.zeros(eq.shape)
+                    w[0, 0, k] = 1
+                    np.testing.assert_allclose(j.T @ w.ravel(), 2 * w.ravel(), atol=2e-13, rtol=0)
+                    np.testing.assert_allclose(
+                        lin.solve(w, transpose=True), w / 2, atol=2e-13, rtol=0
+                    )
+
+    def test_single_precision_sliding_state_matches_its_promoted_coefficients(self):
+        eq = JenkinsBalance(*problem(), grid=PhaseGrid(2, 0.13))
+        q = pairs(eq.free).astype(np.float32)
+        v = np.random.default_rng(41).normal(size=q.size)
+        ref = eq.linearize(q.astype(float))
+        state = eq.linearize(q)
+        for op, expected in ((state.jacobian, ref.jacobian), (state.jacobian.T, ref.jacobian.T)):
+            np.testing.assert_allclose(op @ v, expected @ v, atol=2e-13, rtol=0)
+        np.testing.assert_array_equal(state.orbit.displacement, ref.orbit.displacement)
+
     def test_closed_increment_cannot_disappear_in_the_preload(self):
         # F = kn*q, so R = 101*q - free. One case used to admit a false
         # equilibrium, the other rejected the true one even after correction.

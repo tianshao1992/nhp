@@ -37,6 +37,46 @@ class WarpDistributedTests(unittest.TestCase):
         cls.model = WarpJenkinsBalance
         cls.devices = ["cpu"] + (["cuda:0"] if wp.is_cuda_available() else [])
 
+    def test_moving_phase_backtracking_and_closed_normal_products(self):
+        for device in self.devices:
+            with self.subTest(device=device):
+                g = np.zeros((2, 3, 3))
+                g[:, 0, 0] = 1.0
+                free = np.zeros((2, 3))
+                free[:, 0] = [-1.55, 0.6 / np.pi]
+                eq = self.model(
+                    g, free, [1.0], Law(1, 1, 1, 0, 32), grid=PhaseGrid(0), device=device
+                )
+                q = np.zeros(eq.shape)
+                q[0, 0, :2] = [-1.0, 1.0]
+                for tangent in (False, True):
+                    result = eq.newton(phasors(q), with_tangent=tangent, limit=3)
+                    orbit = result[0] if tangent else result
+                    np.testing.assert_allclose(
+                        orbit.displacement[:, 0], free / 2, atol=2e-12, rtol=0
+                    )
+                g = np.zeros((4, 3, 3))
+                g[:, 0, 0] = 1.0
+                eq = self.model(
+                    g,
+                    np.zeros((4, 3)),
+                    [1.0],
+                    Law(1, 1, 200, 0, 32),
+                    grid=PhaseGrid(0),
+                    device=device,
+                )
+                q = np.zeros(eq.shape, dtype=np.float32)
+                q[0, 0, [1, 2, -2]] = [1e-9, 3.5e-10, 0.1]
+                state = eq.linearize(q)
+                for transpose, k in ((False, 2), (True, -1)):
+                    v = np.zeros(eq.shape)
+                    v[0, 0, k] = 1
+                    op = state.jacobian.T if transpose else state.jacobian
+                    np.testing.assert_allclose(op @ v.ravel(), 2 * v.ravel(), atol=2e-12, rtol=0)
+                    np.testing.assert_allclose(
+                        state.solve(v, transpose=transpose), v / 2, atol=2e-12, rtol=0
+                    )
+
     def test_large_offset_does_not_hide_a_closed_normal_increment(self):
         g = np.zeros((2, 3, 3))
         g[0, 0, 0] = 1.0

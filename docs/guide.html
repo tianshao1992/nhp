@@ -12380,6 +12380,43 @@ dF=D_0\,dq+(D_0\Omega q-\Omega F)\,d\delta .
 </tbody>
 </table>
 <p>锁相保持同一波形在平移后的投影一致。波形变化时，粘滑切换仍可能跨过采样点。法向开闭事件仍由原有求根器确定。锁相不能代替短时滑移检验、谐波加密或分支追踪。</p>
+<h2>弱基波下如何核验切线与牛顿回溯</h2>
+<p>取单点、单位面积、单位法向刚度与法向柔度，摩擦系数为零。所有切向自由响应及柔度均为零。若整周保持闭合，<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>F</mi><mi>n</mi></msub><mo>=</mo><msub><mi>q</mi><mi>n</mi></msub></mrow><annotation encoding="application/x-tex">F_n=q_n</annotation></semantics></math>，法向平衡方程为 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>2</mn><msub><mi>q</mi><mi>n</mi></msub><mo>−</mo><msub><mi>g</mi><mi>n</mi></msub><mo>=</mo><mn>0</mn></mrow><annotation encoding="application/x-tex">2q_n-g_n=0</annotation></semantics></math>。对任意法向扰动，<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>J</mi><mi>v</mi><mo>=</mo><msup><mi>J</mi><mi>T</mi></msup><mi>v</mi><mo>=</mo><mn>2</mn><mi>v</mi></mrow><annotation encoding="application/x-tex">Jv=J^T v=2v</annotation></semantics></math>，相位修正中的法向分量严格为零。这个等式也给出检查逆解的独立标准，比只在同一雅可比上回代更容易查出错误。</p>
+<p>保持 32 个相位区间和预载 200。取法向一阶正弦单位扰动 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>v</mi><annotation encoding="application/x-tex">v</annotation></semantics></math>，表内数字为 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="false" form="postfix">∥</mo><mi>J</mi><mi>v</mi><mo>−</mo><mn>2</mn><mi>v</mi><msub><mo stretchy="false" form="postfix">∥</mo><mi>∞</mi></msub></mrow><annotation encoding="application/x-tex">\|Jv-2v\|_\infty</annotation></semantics></math>。输入只列非零项，<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>a</mi><mi>h</mi></msub><mo>,</mo><msub><mi>b</mi><mi>h</mi></msub></mrow><annotation encoding="application/x-tex">a_h,b_h</annotation></semantics></math> 表示第 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>h</mi><annotation encoding="application/x-tex">h</annotation></semantics></math> 阶余弦和正弦系数。</p>
+<table>
+<colgroup>
+<col style="width: 27%" />
+<col style="width: 36%" />
+<col style="width: 36%" />
+</colgroup>
+<thead>
+<tr>
+<th>输入与保留阶数</th>
+<th style="text-align: right;">原有计算</th>
+<th style="text-align: right;">提升精度并消去闭合区的法向相位修正</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>int8，二阶，<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>a</mi><mn>1</mn></msub><mo>=</mo><mn>1</mn><mo>,</mo><mspace width="0.222em"></mspace><msub><mi>a</mi><mn>2</mn></msub><mo>=</mo><mn>100</mn></mrow><annotation encoding="application/x-tex">a_1=1,\ a_2=100</annotation></semantics></math></td>
+<td style="text-align: right;">256</td>
+<td style="text-align: right;">0</td>
+</tr>
+<tr>
+<td>float32，三阶，<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>a</mi><mn>1</mn></msub><mo>=</mo><msup><mn>10</mn><mrow><mi>−</mi><mn>9</mn></mrow></msup><mo>,</mo><mspace width="0.222em"></mspace><msub><mi>a</mi><mn>3</mn></msub><mo>=</mo><mn>0.1</mn></mrow><annotation encoding="application/x-tex">a_1=10^{-9},\ a_3=0.1</annotation></semantics></math></td>
+<td style="text-align: right;">7.45</td>
+<td style="text-align: right;">0</td>
+</tr>
+<tr>
+<td>float64，三阶，<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>a</mi><mn>1</mn></msub><mo>=</mo><msup><mn>10</mn><mrow><mi>−</mi><mn>9</mn></mrow></msup><mo>,</mo><mspace width="0.222em"></mspace><msub><mi>b</mi><mn>1</mn></msub><mo>=</mo><mn>3.5</mn><mo>×</mo><msup><mn>10</mn><mrow><mi>−</mi><mn>10</mn></mrow></msup><mo>,</mo><mspace width="0.222em"></mspace><msub><mi>a</mi><mn>3</mn></msub><mo>=</mo><mn>0.1</mn></mrow><annotation encoding="application/x-tex">a_1=10^{-9},\ b_1=3.5\times10^{-10},\ a_3=0.1</annotation></semantics></math></td>
+<td style="text-align: right;"><math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>1.39</mn><mo>×</mo><msup><mn>10</mn><mrow><mi>−</mi><mn>8</mn></mrow></msup></mrow><annotation encoding="application/x-tex">1.39\times10^{-8}</annotation></semantics></math></td>
+<td style="text-align: right;"><math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>1.84</mn><mo>×</mo><msup><mn>10</mn><mrow><mi>−</mi><mn>17</mn></mrow></msup></mrow><annotation encoding="application/x-tex">1.84\times10^{-17}</annotation></semantics></math> 以内</td>
+</tr>
+</tbody>
+</table>
+<p>原来相位微分的临时数组沿用输入类型，<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>h</mi><msub><mi>a</mi><mi>h</mi></msub></mrow><annotation encoding="application/x-tex">h a_h</annotation></semantics></math> 可能溢出或提前舍入。即使在双精度下，两个旋转结果相减的误差也可能被 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>d</mi><mi>δ</mi></mrow><annotation encoding="application/x-tex">d\delta</annotation></semantics></math> 放大。现在先将实系数转成双精度，仅对内部解析切线的整周闭合法向行直接使用交换关系。切向采样项、部分开离点、自定义切线块和显式差分回退仍按原公式计算。双精度输入不必另复制，类型转换无法恢复读入前已丢失的有效数字。上表用主机与 Warp 主机后端复算，中心差分步长 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msup><mn>10</mn><mrow><mi>−</mi><mn>5</mn></mrow></msup><annotation encoding="application/x-tex">10^{-5}</annotation></semantics></math>，与解析结果最大差小于 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>4</mn><mo>×</mo><msup><mn>10</mn><mrow><mi>−</mi><mn>14</mn></mrow></msup></mrow><annotation encoding="application/x-tex">4\times10^{-14}</annotation></semantics></math>。</p>
+<p>另取预载 1，<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>g</mi><mi>n</mi></msub><mo>=</mo><mo stretchy="false" form="prefix">(</mo><mi>−</mi><mn>1.55</mn><mo>,</mo><mn>0.6</mn><mi>/</mi><mi>π</mi><mo>,</mo><mn>0</mn><mo stretchy="false" form="postfix">)</mo></mrow><annotation encoding="application/x-tex">g_n=(-1.55,0.6/\pi,0)</annotation></semantics></math>，初值 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>q</mi><mi>n</mi></msub><mo>=</mo><mo stretchy="false" form="prefix">(</mo><mi>−</mi><mn>1</mn><mo>,</mo><mn>1</mn><mo>,</mo><mn>0</mn><mo stretchy="false" form="postfix">)</mo></mrow><annotation encoding="application/x-tex">q_n=(-1,1,0)</annotation></semantics></math>，保留直流和一阶，按法向基波锁相。首个全步的基波小于 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>4</mn><mo>×</mo><msup><mn>10</mn><mrow><mi>−</mi><mn>16</mn></mrow></msup></mrow><annotation encoding="application/x-tex">4\times10^{-16}</annotation></semantics></math>，参考相位失效。原先求解就此中断。现在只拒绝该试探点，沿原方向减半，残差二范数从 1.31562 降至 0.65568。共接受三步，得到 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="false" form="prefix">(</mo><mi>−</mi><mn>0.775</mn><mo>,</mo><mn>0.3</mn><mi>/</mi><mi>π</mi><mo>,</mo><mn>0</mn><mo stretchy="false" form="postfix">)</mo></mrow><annotation encoding="application/x-tex">(-0.775,0.3/\pi,0)</annotation></semantics></math>，其最小法向力为 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>1</mn><mo>−</mo><mn>0.775</mn><mo>−</mo><mn>0.3</mn><mi>/</mi><mi>π</mi><mo>&gt;</mo><mn>0</mn></mrow><annotation encoding="application/x-tex">1-0.775-0.3/\pi&gt;0</annotation></semantics></math>。初值失锁仍会报错。没有更换锁相轴、重置初值或放宽残差容差。此例不涉及折点或多解的完整性。</p>
+<pre class="bash"><code>python -m unittest tests.test_distributed_balance tests.test_warp_distributed</code></pre>
 <h2>3　总导数和伴随</h2>
 <p>令目标为轴向基波幅值 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>A</mi><mo stretchy="false" form="prefix">(</mo><mi>q</mi><mo stretchy="false" form="postfix">)</mo></mrow><annotation encoding="application/x-tex">A(q)</annotation></semantics></math>。固定频率，参数只进入接触时，</p>
 <p><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>J</mi><msub><mi>q</mi><mi>p</mi></msub><mo>=</mo><mi>−</mi><mi>G</mi><msub><mi>F</mi><mi>p</mi></msub><mo>,</mo><mspace width="2.0em"></mspace><msup><mi>J</mi><mi>𝖳</mi></msup><mi>λ</mi><mo>=</mo><msubsup><mi>A</mi><mi>q</mi><mi>𝖳</mi></msubsup><mo>,</mo><mspace width="2.0em"></mspace><mfrac><mrow><mi>d</mi><mi>A</mi></mrow><mrow><mi>d</mi><mi>p</mi></mrow></mfrac><mo>=</mo><mi>−</mi><msup><mi>λ</mi><mi>𝖳</mi></msup><mi>G</mi><msub><mi>F</mi><mi>p</mi></msub><mi>.</mi></mrow><annotation encoding="application/x-tex">
