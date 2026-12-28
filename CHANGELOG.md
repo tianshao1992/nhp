@@ -34,6 +34,29 @@ python -m docs.build_pages
 
 </details>
 
+## 2026-12-29 · 叶冠周期解与双燕尾单边接触
+
+**影响** 合入[叶冠折点与闭合支](docs/shroud_loops.md)、[双燕尾摩擦](research/mistuning/botto_friction.md)和[静态接触重分配](research/mistuning/botto_static.md)。合并后按两侧章节表重建离线合集。试件的面形与静力假设仍需独立验证。
+
+**复核** 配置公共 H8 网格、scikit-fem 和原始双燕尾输入。先运行 `python -m unittest tests.test_botto_friction tests.test_botto tests.test_botto_fe` 共 17 项。再运行 `python -m unittest tests.test_section tests.test_contact_path tests.test_event_brackets tests.test_contact_return_rotor tests.test_contact_survey_rotor tests.test_mistuned_contact` 共 39 项。静力合入后运行 `python -m unittest tests.test_botto_static tests.test_botto_friction` 共 12 项。三批均通过，测试有重叠。对照了局部接触反力、分离边界和完整矩阵残差，未证明所有周期支均已找到。
+
+- [93414dc](https://github.com/tianshao1992/nhp/commit/93414dcc9c6a3e027a1b1077a8f4f99fffdc6574) Merge main through 4cdc166 and verify unilateral dovetail seating and contact compliance
+- [5822f7a](https://github.com/tianshao1992/nhp/commit/5822f7ade9faff6113a348a3c2215ad851a4fac9) Merge main through 9140e46 and replay mistuned contact folds and periodic branch controls
+- [4cdc166](https://github.com/tianshao1992/nhp/commit/4cdc16604cdff26234c6a51d56ac6bc117c27ad3) Redistribute unilateral seating forces with a reusable dovetail contact compliance
+- [4e1dc8d](https://github.com/tianshao1992/nhp/commit/4e1dc8d7689354a3a9146bf99580b3a878a0479b) Merge main through 3a899db and verify the held-out dovetail friction controls
+- [9140e46](https://github.com/tianshao1992/nhp/commit/9140e468f1f5ec15d3241b082dd9c338219d3d72) Resolve paired grazing folds and multiple periodic branches on the mistuned shroud ring
+
+## 2026-12-29 · 基波锁相、TD-45 跨平台复算与主线对照
+
+**影响** [移动网格](docs/distributed_balance.md)在相位微分前统一实系数精度，解析切线在整周闭合时直接使用法向弹簧的旋转不变性。试探点失锁时继续折半，初始点失锁仍报错。[TD-45](research/full_annulus/td45.md) 按完整相对路径读取两种分隔符并拒绝歧义。同步双燕尾输入、波带凝聚和叶片换位。
+
+**复核** 两台 Linux 机器在原包上复现同样三项读取错误。修正后用单线程 PARDISO 及 `NHP_TD45_STEADY=1`、`NHP_TD45_SOLVER=pardiso` 运行 `python -m unittest tests.test_td45 tests.test_aero tests.test_pressure_map tests.test_rotor_steady`，本机 21 项通过。波带和行波灵敏度专项 16 项通过。运行 `python -m unittest tests.test_distributed_balance tests.test_warp_distributed`，原失败用例改后通过，扩展接触专项 72 项通过。另在一台 CUDA 服务器按提交 37d50c4 核对上述四个 TD-45 模块、两个分布接触模块和 tests.test_layers 共 67 项，确认 Warp 核函数实际执行。专项与整库分开记录。
+
+- [37d50c4](https://github.com/tianshao1992/nhp/commit/37d50c4cd4bca2751948c949282fe39259fb0127) Protect phase-locked contact tangents and backtrack through undefined trial phases
+- [16dca40](https://github.com/tianshao1992/nhp/commit/16dca4086d3e2bec1ba721034463bdad98ca3f72) Merge main through 2242f95 and verify condensed bands and mistuning sensitivities
+- [da5b71b](https://github.com/tianshao1992/nhp/commit/da5b71b225f750944eeec0ba45604c3619788b94) Read TD-45 ZIP members consistently on Linux and Windows and reject ambiguous matches
+- [d3a6e6e](https://github.com/tianshao1992/nhp/commit/d3a6e6ee7692eae0351d5eef3f53c30edfe28d03) Merge main through 96712de and verify measured dovetail decays and reduced models
+
 ## 2026-12-29 · 整盘换位的峰值预测与双燕尾跨载荷复核
 
 **影响** 新增窄频带动态凝聚、逐叶峰值和频率导数。Rotor 67 在相同工作点对同一批偏差比较解析梯度、自动微分和重新寻峰。双燕尾试验从原始速度识别衰减，再按轴载分组留出，比较单滑块与并联微滑的频移和损耗。
