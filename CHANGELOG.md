@@ -34,6 +34,26 @@ python -m docs.build_pages
 
 </details>
 
+## 2026-12-29 · 二十节点单元的材料参数与装配复核
+
+**影响** 同步[二十叶整体叶盘](research/mistuning/blisk20.md)的预应力计算与材料接口。单独检出 `9142bdb` 时，H20 装配尚不接受材料关键字，需一并采用 `b1ce31f` 中的装配实现。
+
+**复核** 在同步分支先复现六面体与退化楔体的两处 `TypeError`。合入配套实现后执行 `python -m unittest tests.test_steam tests.test_blisk20 tests.test_wave_mistuning tests.test_research_fem`，24 项通过。包含缓存图表和单元合成载荷检查，未重算全叶盘的试验工况。
+
+- [76fec56](https://github.com/tianshao1992/nhp/commit/76fec5661efb0559a81e905c2a7a1f6d875a96e9) Merge main through b1ce31f with matched H20 material parameters and blade mistuning
+
+## 2026-12-29 · 逐叶刚度失谐、快速扫频和实测叶片对照
+
+**影响** 增加[整环失谐求解与复核](docs/blade_mistuning.md)和[叶片数据入口](research/mistuning/README.md)。实对称周期结构可复用反向行波，逐叶改变刚度时保留各空间阶次的相互作用。TD-45 用静止结构与规定压力做数值试验。测量数据只在本地读取。
+
+**复核** `python -m unittest tests.test_wave_mistuning tests.test_td45 tests.test_research_fem` 的 14 项通过。`python -m research.mistuning.verify --solver pardiso` 的 9 个全阶校正点通过，另有一项关闭校正后超出预算。复算了 20 叶离心刚化、13 叶手锤记录、径流涡轮的留出速度谱及汽轮机图表。13 叶高两阶的重放仍有偏差，汽轮机试验编号仍需原始记录澄清。
+
+- [b1ce31f](https://github.com/tianshao1992/nhp/commit/b1ce31f905817439aba6957cd1af95f69b7ff21e) Couple mistuned blade stiffness across waves and verify fast Rotor 67 sweeps in physical coordinates
+- [9142bdb](https://github.com/tianshao1992/nhp/commit/9142bdbfceb6c95225c402c9e7704849b82170f3) Check centrifugal stiffening against code_aster and audit steam shroud measurements
+- [bbd4a23](https://github.com/tianshao1992/nhp/commit/bbd4a234f79bba9a9f1c9ed4541711bd3174c05d) Cross-validate measured radial turbine mobility on held-out impacts
+- [19e4999](https://github.com/tianshao1992/nhp/commit/19e4999844f0dfa29574a40d0613609bdf7934ab) Verify measured rotor scatter and replay thirteen manual impact tests
+- [b8a4885](https://github.com/tianshao1992/nhp/commit/b8a4885be4beb572ea322b21a6d73e6a277c3b10) Reuse reciprocal wave transfers and static blocks in mistuned shroud solves
+
 ## 2026-12-29 · 叶冠伴随的按需参数列与失谐实测核验
 
 **影响** 分布接触的 `lin.partials` 首次读取时才传递各参数列。CPU 与 Warp 共享只读柔度时可复用存储，可写输入会在模型构造时复制。[峰值求导](docs/distributed_balance.md)复用一次反力伴随，单列处理频率。并入[十三叶轮盘](research/mistuning/wheel.md)与[径流涡轮](research/mistuning/radial.md)的试验数据核验。原始输入独立缓存。
@@ -42,8 +62,6 @@ python -m docs.build_pages
 
 - [210db50](https://github.com/tianshao1992/nhp/commit/210db50f6ce5d5a5b30f9d2bd54e36874f4f6cd1) Merge main through bbd4a23 with wheel and radial turbine measurement checks
 - [2c94fe8](https://github.com/tianshao1992/nhp/commit/2c94fe806d97fe6a9e2f2904f55cdb4716aadf64) Defer distributed parameter transfers and reuse one reaction dual for contact sensitivities
-- [bbd4a23](https://github.com/tianshao1992/nhp/commit/bbd4a234f79bba9a9f1c9ed4541711bd3174c05d) Cross-validate measured radial turbine mobility on held-out impacts
-- [19e4999](https://github.com/tianshao1992/nhp/commit/19e4999844f0dfa29574a40d0613609bdf7934ab) Verify measured rotor scatter and replay thirteen manual impact tests
 
 ## 2026-12-29 · 逐点预载、设备轨道与互易波传递
 
@@ -53,7 +71,6 @@ python -m docs.build_pages
 
 - [db64d70](https://github.com/tianshao1992/nhp/commit/db64d70b2becd050902259f7a441a621d1a75980) Merge main through b8a4885 and rebuild the integrated methods guide
 - [d44e612](https://github.com/tianshao1992/nhp/commit/d44e612b81589f9ec7fe5eaa80516eb9d73b6b2b) Merge main through 81e81ac and retain point preload, orbit and adjoint in Warp solves
-- [b8a4885](https://github.com/tianshao1992/nhp/commit/b8a4885be4beb572ea322b21a6d73e6a277c3b10) Reuse reciprocal wave transfers and static blocks in mistuned shroud solves
 
 ## 2026-12-28 · 割线探点的频率权重与分块求解计数
 
