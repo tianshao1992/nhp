@@ -8,6 +8,15 @@ import numpy as np
 from scipy.linalg import LinAlgWarning, lu_factor, lu_solve
 
 
+def _frequencies(hz):
+    # Match the complex128 pencil before forming (2πf)². Near resonance
+    # even a tiny shift error is amplified by the inverse loss factor.
+    values = np.asarray(hz)
+    if values.dtype.kind not in "iuf":
+        raise ValueError("Expected real frequencies in Hz")
+    return values.astype(float, copy=False)
+
+
 @dataclass(frozen=True)
 class BandResult:
     response: np.ndarray  # [frequency, output]
@@ -49,17 +58,16 @@ class CondensedBand:
             raise ValueError("Retain a nonempty proper subset of distinct coordinates")
         if not isinstance(degree, Integral) or isinstance(degree, bool) or degree < 0:
             raise ValueError("Expected a nonnegative expansion degree")
-        bounds = np.asarray(band)
-        if (
-            bounds.shape != (2,)
-            or bounds.dtype.kind not in "iuf"
-            or not 0 <= bounds[0] < bounds[1] < np.inf
-        ):
+        bounds = _frequencies(band)
+        if bounds.shape != (2,) or not 0 <= bounds[0] < bounds[1] < np.inf:
             raise ValueError("Expected an increasing pair of nonnegative frequencies in Hz")
         self.band = tuple(bounds)
-        lo, hi = (2 * np.pi * bounds) ** 2
-        self.center = (lo + hi) / 2
-        self.radius = (hi - lo) / 2
+        with np.errstate(over="ignore", under="ignore"):
+            lo, hi = (2 * np.pi * bounds) ** 2
+            self.radius = (hi - lo) / 2 if np.isfinite(hi) else np.inf
+        if not 0 < self.radius < np.inf:
+            raise ValueError("Band must span distinct finite squared angular frequencies")
+        self.center = lo / 2 + hi / 2
         self.norm = np.linalg.norm(f)
         self.low = keep.copy()
         high = self.high = np.setdiff1d(np.arange(len(f)), keep)
@@ -97,11 +105,10 @@ class CondensedBand:
         radius * t**(degree+1) * X_degree @ w. Use recover=True to test roundoff
         by substituting the reconstructed states into the original pencil.
         """
-        hz = np.asarray(hz)
+        hz = _frequencies(hz)
         if (
             hz.ndim != 1
             or not hz.size
-            or hz.dtype.kind not in "iuf"
             or not np.all((hz >= self.band[0]) & (hz <= self.band[1]))
             or not 0 < tol < 1
         ):
