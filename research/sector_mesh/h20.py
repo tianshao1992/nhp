@@ -6,11 +6,18 @@ from scipy import sparse
 from nhp.fem import FEMatrices
 
 
-def assemble_h20(x, cells):
+def assemble_h20(x, cells, *, young=200e9, poisson=0.3, density=7850.0):
     """x in m. Use a 2³ rule for stiffness and a 3³ rule for consistent mass."""
     from skfem import ElementHexS2
     from skfem.quadrature import get_quadrature
 
+    if not (
+        np.isfinite([young, poisson, density]).all()
+        and young > 0
+        and density > 0
+        and -1 < poisson < 0.5
+    ):
+        raise ValueError("Expected positive E, density and -1 < nu < 0.5")
     element = ElementHexS2()
     # ANSYS corner and edge nodes in the order of ElementHexS2.doflocs.
     cells = cells[:, [6, 2, 5, 7, 1, 3, 4, 0, 18, 13, 14, 9, 10, 17, 12, 19, 15, 8, 11, 16]]
@@ -29,8 +36,8 @@ def assemble_h20(x, cells):
             yield shape, grad @ np.linalg.inv(jac), det * weight
 
     # 三维各向同性弱式 / Integrate the 3×3 sub-block of each node pair.
-    mu = 200e9 / 2.6
-    lam = 1.5 * mu
+    mu = young / (2 * (1 + poisson))
+    lam = 2 * mu * poisson / (1 - 2 * poisson)
     k = np.zeros((len(cells), 20, 3, 20, 3))
     mass = np.zeros((len(cells), 20, 20))
     for _, g, w in rule(3):
@@ -40,7 +47,7 @@ def assemble_h20(x, cells):
             + mu * np.einsum("nab,ij->naibj", g @ g.transpose(0, 2, 1), np.eye(3))
         )
     for shape, _, w in rule(5):
-        mass += 7850 * w[:, None, None] * np.outer(shape, shape)
+        mass += density * w[:, None, None] * np.outer(shape, shape)
 
     def scatter(local, ids, size):
         rows, cols = np.broadcast_arrays(ids[:, :, None], ids[:, None, :])

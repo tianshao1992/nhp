@@ -19,6 +19,8 @@
 
 ## 从一个问题开始
 
+[失谐与转速研究总览](mistuning/README.md)收录可复算的台架测量和有限元基准。[22 叶风扇](../docs/blade_mistuning.md)用完整结构的平衡方程检查快速扫频的误差。
+
 **失谐叶盘**　[13 叶涡轮实测与原始锤击重放](mistuning/wheel.md)逐片比较两种测量方法。[径流涡轮的 100 次冲击](mistuning/radial.md)用一半试验预测另一半的复速度谱。[八叶盘预压离散](../docs/mistuning_transfer.md)核对反向行波复用与非线性接头的灵敏度。
 
 **转速与离心刚化**　[20 叶整体叶盘](mistuning/blisk20.md)在静止和 10,000 rpm 比较周期扇区与 code_aster 整盘计算。[80 叶末级汽轮机](mistuning/steam.md)核查两个降速试验的叶尖定时读数与应变测量，保留图表之间的矛盾。
