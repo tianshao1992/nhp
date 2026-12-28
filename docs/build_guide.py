@@ -50,6 +50,7 @@ CHAPTERS.extend(
         ("rotor-transfer", "面压力与旋转失谐算子", DOCS / "rotor_transfer.md"),
         ("rotor-peak", "叶片换位与峰值灵敏度", DOCS / "rotor_peak.md"),
         ("rotor-material", "热态材料导数与同阶换基", DOCS / "rotor_material.md"),
+        ("rotor-batch", "十万叶序筛选与主控叶片", DOCS / "rotor_batch.md"),
         ("shroud-loops", "叶冠开离、闭合解支和极窄折返", DOCS / "shroud_loops.md"),
         (
             "shroud-window",
