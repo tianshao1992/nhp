@@ -78,6 +78,25 @@ $$
 
 $\mu=0$ 时不返回该偏导。切换处的单侧斜率可能不同。折点附近 $J$ 可奇异，应改用增广约束。
 
+### 只在需要时把参数列传到位移端
+
+一次 Newton 校正只用 $R$ 和 $J$。原先每次线性化还为四个接触参数分别计算 $G F_p$。
+现在保留局部力偏导，第一次读取 `lin.partials` 时才一起计算所有位移偏导，后续读取复用同一个字典。主机与 Warp 共享该字典。
+只求标量响应的导数时，先算一次 $z=G^\mathsf{T}\lambda$，再对每个接触点求 $-z_i^\mathsf{T} F_{i,p}$。面积已经计入力偏导，各点求和就是全局导数。
+频率还会改变柔度和自由响应，[峰值计算](../papers/2006_direct_resonance/distributed.py)仍单独计算这一列。独立的全阶伴随检查保持原有回代。
+
+| 同一轮线性化的用途 | 原来额外的柔度乘法 | 现在额外的柔度乘法 |
+|---|---|---|
+| 仅 Newton 校正 | 4 次正向 | 0 |
+| 同时取四个接触参数的总导数与逐点贡献 | 4 次正向与 1 次转置 | 1 次转置 |
+| 显式读取四列 | 4 次正向 | 首次 4 次，重读 0 次 |
+
+表中 $\mu>0$，不含残差、频率列和 Krylov 乘法。构造平衡模型时，可写柔度或视图会复制成只读快照，以免延迟求值读到外部改动。传入自有存储的只读柔度可复用，使用期间不能重新开放写入。更换频率或柔度要重建模型。
+以 384 点、三阶、复双精度为例，每份柔度约 81 MiB，首次取列前另存四组局部力偏导约 0.25 MiB。若始终要全部显式列，这项改动没有减少矩阵乘法。
+
+用[制造解](../research/cuda_fem/warp_distributed_scale.py)的 `problem(384)` 固定三阶、128 个相位区间和同一条轨道。对照 `db64d70`，在 Core Ultra 9 290HX Plus 和 RTX 5090 Laptop 上各预热一次，同一进程交替顺序测十对，BLAS 单线程，CUDA 在计时两端同步。仅计 `linearize(q)`，CPU 中位数从 166.64 降至 136.81 ms，Warp CUDA 从 138.61 降至 116.97 ms。若再读取全部四列，CPU 为 167.57 与 166.33 ms，CUDA 为 144.46 与 142.67 ms，四分位区间均有重叠。
+384 点的最大位移残差为 $2.23\times10^{-16}$ µm 以内，四个导数与逐列收缩之差均小于 $10^{-15}$。同期还有其他测试负载，计时不含模型构造、完整 Newton 或有限元分解。128 点的 CUDA 线性化仅有 6 对改善，不能外推固定加速比。
+
 ## 4　可直接运行的例子
 
 一个接头，两阶谐波，外力只激励基波。以下示范面平均轴向相对位移的模。叶冠 EO4 中两侧反相，单叶轴向振幅还需除二。
@@ -99,9 +118,11 @@ a, b = q[0, 2, 1:3]
 grad = np.zeros_like(q)
 grad[0, 2, 1:3] = np.array([a, b]) / np.hypot(a, b)
 adj = lin.solve(grad, transpose=True)
+local = lin.contributions(eq.reaction_dual(adj))
 for name, r in lin.partials.items():
     direct = np.vdot(grad, lin.solve(-r))
-    print(name, direct, -np.vdot(adj, r))
+    np.testing.assert_allclose(local[name].sum(), -np.vdot(adj, r), atol=1e-11)
+    print(name, direct, local[name].sum())
 ~~~
 
 `eq.solve()` 沿用 Anderson 混合。`eq.newton()` 使用同一个全粘预测或外部给定的相量，做有回溯的 Newton–GMRES 校正。局部历史不闭合的试步不能接受。收敛时仍验未缩放的位移残差。任一方法都可能失败，不能据此断言无解。带步长的显式差分回退只用于诊断，默认遇到模糊切线会报告异常。

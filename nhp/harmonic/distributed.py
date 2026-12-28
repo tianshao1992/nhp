@@ -83,13 +83,36 @@ class PhaseGrid:
         return phasors(area[:, None, None] * rotate(f, -angle))
 
 
+def _transfer(g, v):
+    y = phasors(v).reshape(g.shape[:2])
+    return pairs((g @ y[..., None])[..., 0])
+
+
+def _parameter_columns(g, inputs):
+    return {k: _transfer(g, v) for k, v in inputs.items()}
+
+
+class _ParameterColumns:
+    """Keep the dataclass field and its dict API while deferring G F_p until first use."""
+
+    def __get__(self, state, owner=None):
+        if state is None:
+            raise AttributeError("partials")  # Required field, no dataclass default.
+        if callable(state._columns):
+            state._columns = state._columns()
+        return state._columns
+
+    def __set__(self, state, value):
+        state._columns = value
+
+
 @dataclass
 class Linearization:
     """Harmonic residual, its Jacobian and fixed-q partials (µm per unit)."""
 
     residual: np.ndarray
     jacobian: LinearOperator
-    partials: dict[str, np.ndarray]
+    partials: dict[str, np.ndarray] = _ParameterColumns()
     orbit: Orbit
     force_jacobian: LinearOperator
     force_partials: dict[str, np.ndarray]
@@ -154,6 +177,11 @@ class JenkinsBalance:
             raise ValueError("Use a boolean fast_windows option")
         self.fast_windows = fast_windows
         self.g, self.free, self.area = _system(g, free, area)
+        # Deferred columns and Krylov products must use the same fixed receptance.
+        # Reuse an owned read-only matrix across modes, never freeze a caller's array.
+        if self.g.flags.writeable or not self.g.flags.owndata:
+            self.g = self.g.copy()
+            self.g.flags.writeable = False
         self.law, self.grid = law, grid
         self.shape = len(self.area), 3, 2 * len(self.free) - 1
         self.k = _stiffness(law)
@@ -319,10 +347,6 @@ class JenkinsBalance:
             change = (a @ z.reshape(p, -1, 1)).reshape(self.shape)
             return rotate(change, -angle)
 
-        def transfer(a, v):
-            y = phasors(v).reshape(self.free.shape)
-            return pairs((a @ y[..., None])[..., 0])
-
         # δ′(q) rotates both the input displacement and output force.
         correction = None
         if grad is not None:
@@ -341,7 +365,7 @@ class JenkinsBalance:
             return change.ravel()
 
         def product(v):
-            return v.ravel() + transfer(self.g, forward(v).reshape(self.shape)).ravel()
+            return v.ravel() + _transfer(self.g, forward(v).reshape(self.shape)).ravel()
 
         def adjoint(v):
             return v.ravel() + backward(self.reaction_dual(v.reshape(self.shape)))
@@ -360,9 +384,16 @@ class JenkinsBalance:
             friction = force - shear
             friction[:, 0] = 0
             changes["mu"] = friction / self.law.mu
-        partials = {k: transfer(self.g, v) for k, v in changes.items()}
+        # The public force_partials remain writable. Retain independent inputs for
+        # the first read of partials, without copying G per linearization.
+        inputs = {k: v.copy() for k, v in changes.items()}
+        g = self.g
+
+        def partials():
+            return _parameter_columns(g, inputs)
+
         op = LinearOperator((q.size, q.size), matvec=product, rmatvec=adjoint, dtype=float)
-        residual = q + transfer(self.g, force) - pairs(self.free)
+        residual = q + _transfer(self.g, force) - pairs(self.free)
         derivative = LinearOperator(op.shape, matvec=forward, rmatvec=backward, dtype=float)
         orbit = Orbit(phasors(q), phasors(force), opened, slipped, defect, 0, self.preload_offset)
         state = Linearization(residual, op, partials, orbit, derivative, changes)

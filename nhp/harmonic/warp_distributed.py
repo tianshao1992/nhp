@@ -157,7 +157,7 @@ class WarpLinearization(Linearization):
         super().__init__(
             state.residual,
             jac,
-            state.partials,
+            lambda: state.partials,
             state.orbit,
             state.force_jacobian,
             state.force_partials,
@@ -248,8 +248,6 @@ class WarpJenkinsBalance(JenkinsBalance):
         if policy is not None:
             policy.bind(self)
         # One fixed set of port responses per frequency, shared by all Newton steps.
-        self.g = self.g.copy()
-        self.g.flags.writeable = False
         with wp.ScopedDevice(self.device):
             self._transfer = _upload(self.g.real), _upload(self.g.imag)
 

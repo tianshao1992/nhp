@@ -162,7 +162,7 @@ for p in (points[0], points[-1]):
 <li><strong>两次升阶都通过，还要继续算吗？</strong> <a href="#contact-adaptive">跨阶与时域复核</a>用反例解释错误停阶，比较两种幅值校正器。<a href="#lab17">实验 17</a>把相邻周期叠画后放大半差。</li>
 <li><strong>全粘的判断可靠吗？</strong> <a href="#lab18">实验 18</a>找出采样点之间的微滑。<a href="#shroud-patches">叶冠分区与全阶核查</a>把判据用于最多 256 对节点的八叶盘。</li>
 <li><strong>滑块记忆如何求导？</strong> <a href="#jenkins-tangent">双切向解析切线</a>从初始切力的周期闭合条件求雅可比，分开验证摩擦功、预载偏导与滑移判据。</li>
-<li><strong>怎样只解一次转置系统就得到多个灵敏度？</strong> <a href="#distributed-balance">分布接触与伴随</a>从三个实坐标的局部块构造全局算子，推导移动采样网格带来的秩一项。</li>
+<li><strong>怎样只解一次转置系统就得到多个灵敏度？</strong> <a href="#distributed-balance">分布接触与伴随</a>从三个实坐标的局部块构造全局算子，推导移动采样网格带来的秩一项，并比较按需计算参数列与复用反力伴随的成本。</li>
 <li><strong>闭合残差很小，横向切力就正确吗？</strong> <a href="#jenkins-closure">双圆盘几何初值</a>解释弱收缩时的伪切力，逐个采样点验证几何初值，再重放整个周期。</li>
 <li><strong>三个共振峰，还是一次时间离散误差？</strong> <a href="#lab19">实验 19</a>以分段解析基准分辨伪峰，再对照<a href="#shroud-peaks">双切向峰值、灵敏度和全阶回代</a>。</li>
 <li><strong>扫频遇到折返以后怎么办？</strong> <a href="#shroud-branches">相位延拓</a>从一条低幅解连续穿过两处折点，寻找同频的另外两条解。</li>
@@ -11557,6 +11557,41 @@ F_t(E,N,\mu)=\mu F_t(E/\mu,N,1),\qquad
 \partial_\mu F_t=(F_t-D_E F_t\,E)/\mu.
 </annotation></semantics></math></p>
 <p><math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>μ</mi><mo>=</mo><mn>0</mn></mrow><annotation encoding="application/x-tex">\mu=0</annotation></semantics></math> 时不返回该偏导。切换处的单侧斜率可能不同。折点附近 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>J</mi><annotation encoding="application/x-tex">J</annotation></semantics></math> 可奇异，应改用增广约束。</p>
+<h2>只在需要时把参数列传到位移端</h2>
+<p>一次 Newton 校正只用 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>R</mi><annotation encoding="application/x-tex">R</annotation></semantics></math> 和 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>J</mi><annotation encoding="application/x-tex">J</annotation></semantics></math>。原先每次线性化还为四个接触参数分别计算 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>G</mi><msub><mi>F</mi><mi>p</mi></msub></mrow><annotation encoding="application/x-tex">G F_p</annotation></semantics></math>。 现在保留局部力偏导，第一次读取 <code>lin.partials</code> 时才一起计算所有位移偏导，后续读取复用同一个字典。主机与 Warp 共享该字典。 只求标量响应的导数时，先算一次 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>z</mi><mo>=</mo><msup><mi>G</mi><mi>𝖳</mi></msup><mi>λ</mi></mrow><annotation encoding="application/x-tex">z=G^\mathsf{T}\lambda</annotation></semantics></math>，再对每个接触点求 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>−</mi><msubsup><mi>z</mi><mi>i</mi><mi>𝖳</mi></msubsup><msub><mi>F</mi><mrow><mi>i</mi><mo>,</mo><mi>p</mi></mrow></msub></mrow><annotation encoding="application/x-tex">-z_i^\mathsf{T} F_{i,p}</annotation></semantics></math>。面积已经计入力偏导，各点求和就是全局导数。 频率还会改变柔度和自由响应，<a href="../papers/2006_direct_resonance/distributed.py">峰值计算</a>仍单独计算这一列。独立的全阶伴随检查保持原有回代。</p>
+<table>
+<colgroup>
+<col style="width: 33%" />
+<col style="width: 33%" />
+<col style="width: 33%" />
+</colgroup>
+<thead>
+<tr>
+<th>同一轮线性化的用途</th>
+<th>原来额外的柔度乘法</th>
+<th>现在额外的柔度乘法</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>仅 Newton 校正</td>
+<td>4 次正向</td>
+<td>0</td>
+</tr>
+<tr>
+<td>同时取四个接触参数的总导数与逐点贡献</td>
+<td>4 次正向与 1 次转置</td>
+<td>1 次转置</td>
+</tr>
+<tr>
+<td>显式读取四列</td>
+<td>4 次正向</td>
+<td>首次 4 次，重读 0 次</td>
+</tr>
+</tbody>
+</table>
+<p>表中 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>μ</mi><mo>&gt;</mo><mn>0</mn></mrow><annotation encoding="application/x-tex">\mu&gt;0</annotation></semantics></math>，不含残差、频率列和 Krylov 乘法。构造平衡模型时，可写柔度或视图会复制成只读快照，以免延迟求值读到外部改动。传入自有存储的只读柔度可复用，使用期间不能重新开放写入。更换频率或柔度要重建模型。 以 384 点、三阶、复双精度为例，每份柔度约 81 MiB，首次取列前另存四组局部力偏导约 0.25 MiB。若始终要全部显式列，这项改动没有减少矩阵乘法。</p>
+<p>用<a href="../research/cuda_fem/warp_distributed_scale.py">制造解</a>的 <code>problem(384)</code> 固定三阶、128 个相位区间和同一条轨道。对照 <code>db64d70</code>，在 Core Ultra 9 290HX Plus 和 RTX 5090 Laptop 上各预热一次，同一进程交替顺序测十对，BLAS 单线程，CUDA 在计时两端同步。仅计 <code>linearize(q)</code>，CPU 中位数从 166.64 降至 136.81 ms，Warp CUDA 从 138.61 降至 116.97 ms。若再读取全部四列，CPU 为 167.57 与 166.33 ms，CUDA 为 144.46 与 142.67 ms，四分位区间均有重叠。 384 点的最大位移残差为 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>2.23</mn><mo>×</mo><msup><mn>10</mn><mrow><mi>−</mi><mn>16</mn></mrow></msup></mrow><annotation encoding="application/x-tex">2.23\times10^{-16}</annotation></semantics></math> µm 以内，四个导数与逐列收缩之差均小于 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msup><mn>10</mn><mrow><mi>−</mi><mn>15</mn></mrow></msup><annotation encoding="application/x-tex">10^{-15}</annotation></semantics></math>。同期还有其他测试负载，计时不含模型构造、完整 Newton 或有限元分解。128 点的 CUDA 线性化仅有 6 对改善，不能外推固定加速比。</p>
 <h2>4　可直接运行的例子</h2>
 <p>一个接头，两阶谐波，外力只激励基波。以下示范面平均轴向相对位移的模。叶冠 EO4 中两侧反相，单叶轴向振幅还需除二。</p>
 <pre class="python"><code>import numpy as np
@@ -11575,9 +11610,11 @@ a, b = q[0, 2, 1:3]
 grad = np.zeros_like(q)
 grad[0, 2, 1:3] = np.array([a, b]) / np.hypot(a, b)
 adj = lin.solve(grad, transpose=True)
+local = lin.contributions(eq.reaction_dual(adj))
 for name, r in lin.partials.items():
     direct = np.vdot(grad, lin.solve(-r))
-    print(name, direct, -np.vdot(adj, r))</code></pre>
+    np.testing.assert_allclose(local[name].sum(), -np.vdot(adj, r), atol=1e-11)
+    print(name, direct, local[name].sum())</code></pre>
 <p><code>eq.solve()</code> 沿用 Anderson 混合。<code>eq.newton()</code> 使用同一个全粘预测或外部给定的相量，做有回溯的 Newton–GMRES 校正。局部历史不闭合的试步不能接受。收敛时仍验未缩放的位移残差。任一方法都可能失败，不能据此断言无解。带步长的显式差分回退只用于诊断，默认遇到模糊切线会报告异常。</p>
 <pre class="bash"><code>python -m unittest tests.test_distributed_balance tests.test_jenkins_tangent</code></pre>
 <p>测试包含非对称复柔度、转置内积、正反方向求解、四种参数的独立重求、错误时间原点、零参考幅值与错误的线性求解返回值。</p>

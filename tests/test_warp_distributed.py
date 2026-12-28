@@ -9,6 +9,7 @@ import numpy as np
 
 from nhp.forces.jenkins import Law
 from nhp.forces.jenkins_tangent import TangentError
+from nhp.harmonic import distributed
 from nhp.harmonic.distributed import JenkinsBalance, PhaseGrid
 from nhp.harmonic.jenkins import pairs, phasors
 
@@ -102,6 +103,18 @@ class WarpDistributedTests(unittest.TestCase):
                         self.assertAlmostEqual(
                             terms.sum(), -np.vdot(v, ref.partials[key]), places=11
                         )
+
+    def test_device_and_host_share_one_deferred_dictionary(self):
+        data = mixed()
+        q = pairs(data[1])
+        eq = self.model(*data, device="cpu", grid=PhaseGrid(2, 0.13))
+        with patch.object(
+            distributed, "_parameter_columns", wraps=distributed._parameter_columns
+        ) as build:
+            state = eq.linearize(q)
+            build.assert_not_called()
+            self.assertIs(state.partials, state._host.partials)
+            build.assert_called_once()
 
     def test_newton_and_replay(self):
         data = mixed()

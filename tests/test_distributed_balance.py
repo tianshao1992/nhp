@@ -7,6 +7,7 @@ from unittest.mock import patch
 import numpy as np
 
 from nhp.forces.jenkins import Law
+from nhp.harmonic import distributed
 from nhp.harmonic.distributed import JenkinsBalance, PhaseGrid, rotate
 from nhp.harmonic.jenkins import pairs, phasors, solve_jenkins
 
@@ -24,6 +25,37 @@ def problem():
 
 
 class DistributedBalanceTests(unittest.TestCase):
+    def test_parameter_columns_are_cached_without_borrowing_mutable_inputs(self):
+        args = problem()
+        g, free, _, _ = args
+        eq = JenkinsBalance(*args, grid=PhaseGrid(2), preload_offset=[0.08, -0.04, 0.02])
+        q = pairs(free)
+        ref = eq.linearize(q)
+        columns = ref.partials
+        self.assertIs(type(columns), dict)
+        with patch.object(
+            distributed, "_parameter_columns", wraps=distributed._parameter_columns
+        ) as build:
+            state = eq.linearize(q)
+            build.assert_not_called()
+            g[:] = 0
+            state.force_partials["kn"][:] = 0
+            self.assertIs(state.partials, state.partials)
+            build.assert_called_once()
+            for key, column in columns.items():
+                np.testing.assert_array_equal(state.partials[key], column)
+            self.assertIs(replace(state).partials, state.partials)
+            build.assert_called_once()
+        self.assertFalse(eq.g.flags.writeable)
+        self.assertTrue(g.flags.writeable)
+        self.assertIs(JenkinsBalance(eq.g, *args[1:]).g, eq.g)
+        # Even a read-only view can have a mutable base.
+        view = g.view()
+        view.flags.writeable = False
+        copy = JenkinsBalance(view, *args[1:])
+        g[:] = 1
+        np.testing.assert_array_equal(copy.g, 0)
+
     def test_scaled_tangent_and_adjoint_residuals(self):
         data = problem()
         q = pairs(data[1])
