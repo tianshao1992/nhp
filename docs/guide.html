@@ -217,7 +217,7 @@ for p in (points[0], points[-1]):
 <li>两侧斜率没有趋零时，用 <code>PeakSearch</code> 在候选点两侧重新求解，改变间距，核验响应和状态序列。窗口内未确认到峰时保留缺失记录。</li>
 <li>如果频率本身折返，先沿伪弧长追踪，必要时改用相位截面。判断轨道稳定性还需另解扰动方程。</li>
 </ul>
-<p><a href="#lab06">两侧求峰实验</a> · <a href="#algorithms">频响、双侧限位事件积分与相位截面</a> · <a href="#lab03">稳定性实验</a></p>
+<p><a href="#lab06">两侧求峰实验</a> · <a href="#algorithms">频响、双侧限位、单谐波擦边积分与相位截面</a> · <a href="#lab03">稳定性实验</a></p>
 <h2>继续探索</h2>
 <table>
 <colgroup>
@@ -1700,6 +1700,49 @@ F_g=k[W(-x,g)-W(x,g)]e_0.
 </tbody>
 </table>
 <p>事件法需要两组交点和区间矩。解析后端只在局部系数与参数完全一致时复用，不把样本数减少等同于求解加速。它能消除这里的漏采样，但不能补上截断阶外的响应。接触区间很短时还需独立检验交点、加密谐波并核对力与位移。运行 <code>python -m unittest tests.test_double_gap tests.test_analytic_derivatives</code> 复算上述现象、非零均值下的切线及双侧接触解。</p>
+<h2>刚刚碰到限位时，怎样算出非零反力？</h2>
+<p>对于只保留直流和基波的位移 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>x</mi><mo>=</mo><mi>d</mi><mo>+</mo><mi>a</mi><mrow><mi mathvariant="normal">cos</mi><mo>&#8289;</mo></mrow><mi>θ</mi><mo>+</mo><mi>b</mi><mrow><mi mathvariant="normal">sin</mi><mo>&#8289;</mo></mrow><mi>θ</mi></mrow><annotation encoding="application/x-tex">x=d+a\cos\theta+b\sin\theta</annotation></semantics></math>，令 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>R</mi><mo>=</mo><mrow><mi mathvariant="normal">hypot</mi><mo>&#8289;</mo></mrow><mo stretchy="false" form="prefix">(</mo><mi>a</mi><mo>,</mo><mi>b</mi><mo stretchy="false" form="postfix">)</mo></mrow><annotation encoding="application/x-tex">R=\operatorname{hypot}(a,b)</annotation></semantics></math>。单侧限位满足 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>f</mi><mo>=</mo><mi>k</mi><mrow><mi mathvariant="normal">max</mi><mo>&#8289;</mo></mrow><mo stretchy="false" form="prefix">(</mo><mi>x</mi><mo>−</mo><mi>g</mi><mo>,</mo><mn>0</mn><mo stretchy="false" form="postfix">)</mo></mrow><annotation encoding="application/x-tex">f=k\max(x-g,0)</annotation></semantics></math>，这里先取 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>k</mi><mo>&gt;</mo><mn>0</mn></mrow><annotation encoding="application/x-tex">k&gt;0</annotation></semantics></math> 和 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>d</mi><mo>≤</mo><mi>g</mi></mrow><annotation encoding="application/x-tex">d\le g</annotation></semantics></math>。若 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>R</mi><mo>&gt;</mo><mi>g</mi><mo>−</mo><mi>d</mi></mrow><annotation encoding="application/x-tex">R&gt;g-d</annotation></semantics></math>，接触发生在峰值两侧，半宽为 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>α</mi><annotation encoding="application/x-tex">\alpha</annotation></semantics></math>。对闭合弧积分得到</p>
+<p><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>α</mi><mo>=</mo><mn>2</mn><mrow><mi mathvariant="normal">arcsin</mi><mo>&#8289;</mo></mrow><msqrt><mfrac><mrow><mi>R</mi><mo>−</mo><mo stretchy="false" form="prefix">|</mo><mi>d</mi><mo>−</mo><mi>g</mi><mo stretchy="false" form="prefix">|</mo></mrow><mrow><mn>2</mn><mi>R</mi></mrow></mfrac></msqrt><mo>,</mo><mspace width="2.0em"></mspace><msub><mi>F</mi><mn>0</mn></msub><mo>=</mo><mfrac><mrow><mi>k</mi><mi>R</mi></mrow><mi>π</mi></mfrac><mo stretchy="false" form="prefix">(</mo><mrow><mi mathvariant="normal">sin</mi><mo>&#8289;</mo></mrow><mi>α</mi><mo>−</mo><mi>α</mi><mrow><mi mathvariant="normal">cos</mi><mo>&#8289;</mo></mrow><mi>α</mi><mo stretchy="false" form="postfix">)</mo><mo>,</mo><mspace width="1.0em"></mspace><mo stretchy="false" form="prefix">(</mo><msub><mi>F</mi><mi>c</mi></msub><mo>,</mo><msub><mi>F</mi><mi>s</mi></msub><mo stretchy="false" form="postfix">)</mo><mo>=</mo><mfrac><mi>k</mi><mi>π</mi></mfrac><mo stretchy="false" form="prefix">(</mo><mi>α</mi><mo>−</mo><mrow><mi mathvariant="normal">sin</mi><mo>&#8289;</mo></mrow><mi>α</mi><mrow><mi mathvariant="normal">cos</mi><mo>&#8289;</mo></mrow><mi>α</mi><mo stretchy="false" form="postfix">)</mo><mo stretchy="false" form="prefix">(</mo><mi>a</mi><mo>,</mo><mi>b</mi><mo stretchy="false" form="postfix">)</mo><mi>.</mi></mrow><annotation encoding="application/x-tex">
+\alpha=2\arcsin\sqrt{\frac{R-|d-g|}{2R}},\qquad
+F_0=\frac{kR}{\pi}(\sin\alpha-\alpha\cos\alpha),\quad
+(F_c,F_s)=\frac{k}{\pi}(\alpha-\sin\alpha\cos\alpha)(a,b).
+</annotation></semantics></math></p>
+<p>这两个括号在接触刚开始时分别约为 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msup><mi>α</mi><mn>3</mn></msup><mi>/</mi><mn>3</mn></mrow><annotation encoding="application/x-tex">\alpha^3/3</annotation></semantics></math> 与 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>2</mn><msup><mi>α</mi><mn>3</mn></msup><mi>/</mi><mn>3</mn></mrow><annotation encoding="application/x-tex">2\alpha^3/3</annotation></semantics></math>。直接相减可能只剩舍入误差。还可能更早出错，例如用双精度的 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>0.6</mn><mo>,</mo><mn>0.8</mn></mrow><annotation encoding="application/x-tex">0.6,0.8</annotation></semantics></math> 作两个系数，计算得到的 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>R</mi><annotation encoding="application/x-tex">R</annotation></semantics></math> 舍入为 1，而这两个输入的精确平方和略大于 1。</p>
+<p><a href="../nhp/forces/gap_first.py">单谐波算法</a>在 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="false" form="prefix">|</mo><mi>R</mi><mo>−</mo><mo stretchy="false" form="prefix">|</mo><mi>d</mi><mo>−</mo><mi>g</mi><mo stretchy="false" form="prefix">|</mo><mo stretchy="false" form="prefix">|</mo><mo>≤</mo><msup><mn>10</mn><mrow><mi>−</mi><mn>4</mn></mrow></msup><mi>R</mi></mrow><annotation encoding="application/x-tex">|R-|d-g||\le 10^{-4}R</annotation></semantics></math> 时，从原始浮点输入用有理数求 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msup><mi>a</mi><mn>2</mn></msup><mo>+</mo><msup><mi>b</mi><mn>2</mn></msup><mo>−</mo><mo stretchy="false" form="prefix">(</mo><mi>d</mi><mo>−</mo><mi>g</mi><msup><mo stretchy="false" form="postfix">)</mo><mn>2</mn></msup></mrow><annotation encoding="application/x-tex">a^2+b^2-(d-g)^2</annotation></semantics></math>，再除以 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>R</mi><mo>+</mo><mo stretchy="false" form="prefix">|</mo><mi>d</mi><mo>−</mo><mi>g</mi><mo stretchy="false" form="prefix">|</mo></mrow><annotation encoding="application/x-tex">R+|d-g|</annotation></semantics></math>。小于 0.25 rad 时用至十五次的奇次级数。近乎整周接触时由全周期投影减去短开弧的有符号积分。负刚度的单侧力按 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mrow><mi mathvariant="normal">max</mi><mo>&#8289;</mo></mrow><mo stretchy="false" form="prefix">(</mo><mi>k</mi><mo stretchy="false" form="prefix">(</mo><mi>x</mi><mo>−</mo><mi>g</mi><mo stretchy="false" form="postfix">)</mo><mo>,</mo><mn>0</mn><mo stretchy="false" form="postfix">)</mo></mrow><annotation encoding="application/x-tex">\max(k(x-g),0)</annotation></semantics></math> 反转活动侧。双侧力仍按上面的两个正部作差。</p>
+<p>取 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>d</mi><mo>=</mo><mi>b</mi><mo>=</mo><mn>0</mn><mo>,</mo><mspace width="0.222em"></mspace><mi>a</mi><mo>=</mo><mi>k</mi><mo>=</mo><mn>1</mn><mo>,</mo><mspace width="0.222em"></mspace><mi>g</mi><mo>=</mo><mn>1</mn><mo>−</mo><msup><mn>2</mn><mrow><mi>−</mi><mn>53</mn></mrow></msup></mrow><annotation encoding="application/x-tex">d=b=0,\ a=k=1,\ g=1-2^{-53}</annotation></semantics></math>。参考由上式高精度计算。下表对比通用求根积分与单谐波公式。</p>
+<table>
+<thead>
+<tr>
+<th>路径</th>
+<th style="text-align: right;"><math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>F</mi><mi>c</mi></msub><annotation encoding="application/x-tex">F_c</annotation></semantics></math></th>
+<th style="text-align: right;"><math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>∂</mi><msub><mi>F</mi><mn>0</mn></msub><mi>/</mi><mi>∂</mi><mi>d</mi></mrow><annotation encoding="application/x-tex">\partial F_0/\partial d</annotation></semantics></math></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>原解析</td>
+<td style="text-align: right;">6.97367 × 10⁻²⁵</td>
+<td style="text-align: right;">4.42046 × 10⁻⁹</td>
+</tr>
+<tr>
+<td>原自动微分</td>
+<td style="text-align: right;">0</td>
+<td style="text-align: right;">6.94424 × 10⁻⁹</td>
+</tr>
+<tr>
+<td>两种后端采用闭式公式</td>
+<td style="text-align: right;">7.02133 × 10⁻²⁵</td>
+<td style="text-align: right;">4.74319 × 10⁻⁹</td>
+</tr>
+<tr>
+<td>参考</td>
+<td style="text-align: right;">7.02133 × 10⁻²⁵</td>
+<td style="text-align: right;">4.74319 × 10⁻⁹</td>
+</tr>
+</tbody>
+</table>
+<p>位移切线等于活动弧上的基函数乘积积分。两个端点的移动在切线的方向导数中都带有 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>1</mn><mi>/</mi><mo stretchy="false" form="prefix">(</mo><mi>R</mi><mrow><mi mathvariant="normal">sin</mi><mo>&#8289;</mo></mrow><mi>α</mi><mo stretchy="false" form="postfix">)</mo></mrow><annotation encoding="application/x-tex">1/(R\sin\alpha)</annotation></semantics></math> 因子。<a href="../nhp/forces/auto/gap.py">自动微分</a>对正则分支保留穿透量的一阶和二阶变化，只修正前向舍入值。小弧使用有理数判号会增加标量开销，同时省去了多项式求根。该路径只用于事件法且最高阶为 1，常值状态按活动侧单独处理。多谐波仍需通用求根。输入已丢失的精度无法恢复，接触宽度可能小于两个可表示相位的间距，诊断端点和积分精度须分开看。擦边点不保证二阶可导。</p>
+<p>运行 <code>python -m unittest tests.test_gap_first_harmonic tests.test_analytic_derivatives</code> 复核正反向刚度、周期边界、近整周接触、参数导数及精确相切。</p>
 <p><strong>把交点接入自动微分</strong>　设数值求根已经得到 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>θ</mi><mo>*</mo></msub><annotation encoding="application/x-tex">\theta_*</annotation></semantics></math>，且 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>G</mi><mi>θ</mi></msub><mo>≠</mo><mn>0</mn></mrow><annotation encoding="application/x-tex">G_\theta\ne0</annotation></semantics></math>。在摩擦实现的 <code>_implicit_phase</code> 中，下面的伪代码使数值根保持不变，同时让导数沿着 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>G</mi><mo>=</mo><mn>0</mn></mrow><annotation encoding="application/x-tex">G=0</annotation></semantics></math> 变化。</p>
 <pre class="text"><code>theta = 数值根
 重复两次

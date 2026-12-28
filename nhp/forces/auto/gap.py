@@ -6,6 +6,7 @@ import numpy as np
 import torch
 
 from ..events import closed_spans, find_crossings
+from ..gap_first import cap_factors, geometry, intervals
 
 
 def penetration_coefficients(pairs, gap):
@@ -25,6 +26,10 @@ def contact_intervals(pairs, *, gap=0.0):
     A contact spanning phase zero is listed as two intervals.
     """
     penetration = penetration_coefficients(pairs, gap)
+    if len(pairs) == 2:
+        dc, _, a, b = pairs.detach().cpu().flatten().tolist()
+        gap = torch.as_tensor(gap, dtype=pairs.dtype, device=pairs.device)
+        return pairs.new_tensor(intervals(dc, a, b, gap.detach().item())).reshape(-1, 2)
     phases, _, closed = find_crossings(penetration.detach().cpu().numpy())
     left, right = closed_spans(closed)
     return pairs.new_tensor(np.column_stack((phases[left], phases[right])))
@@ -37,8 +42,12 @@ def project_gap(pairs, stiffness, *, gap=0.0):
     擦边时 ∂θ(x - g) = 0，二阶导数可能奇异。
     At grazing, ∂θ(x - g) = 0 and the second derivative can be singular.
     """
+    original = pairs
     pairs = penetration_coefficients(pairs, gap)
     stiffness = torch.as_tensor(stiffness, dtype=pairs.dtype, device=pairs.device).reshape(())
+    if len(pairs) == 2:
+        gap = torch.as_tensor(gap, dtype=pairs.dtype, device=pairs.device)
+        return _first_harmonic(original, pairs, stiffness, gap)
     signed_pairs = pairs.detach().cpu().numpy() * stiffness.detach().sign().item()
     phases, moving, closed = find_crossings(signed_pairs)
     if not np.any(closed):
@@ -64,6 +73,29 @@ def project_gap(pairs, stiffness, *, gap=0.0):
         phase = phase - torch.where(regular, value, 0.0) / denominator
 
     return project_over_intervals(pairs, phase[:-1][closed], phase[1:][closed], scale=stiffness)
+
+
+def _first_harmonic(original, pairs, stiffness, gap):
+    """Differentiate the smaller cap itself, without iterating at a flat root."""
+    sign = stiffness.detach().sign().item()
+    dc, _, a, b = original.detach().cpu().flatten().tolist()
+    radius, complement, height = geometry(dc, a, b, gap.detach().item(), sign)
+    if not height:
+        return pairs * stiffness if complement else (pairs * stiffness) * 0.0
+
+    side = -sign if complement else sign
+    r = torch.hypot(*pairs[1].unbind())
+    mean = pairs[0, 0]
+    # Forward values use the original dyadics near grazing. Keep all first
+    # and second derivatives of R + side*(dc-g) on this regular branch.
+    h = height + (r - r.detach()) + side * (mean - mean.detach())
+    half = 2 * torch.asin(torch.sqrt(0.5 * (h / r)))
+    dc_factor, first = cap_factors(
+        half, half.sin(), half.cos(), small=height < (1 - math.cos(0.25)) * radius
+    )
+    offset = torch.stack((side * r * (dc_factor / math.pi), pairs.new_zeros(())))
+    cap = torch.stack((offset, pairs[1] * (first / math.pi)))
+    return stiffness * (pairs - cap if complement else cap)
 
 
 def project_over_intervals(pairs, left, right, *, scale=1.0):

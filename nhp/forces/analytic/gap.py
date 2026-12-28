@@ -1,11 +1,13 @@
 """Analytic Fourier projection and derivatives for unilateral and symmetric stops."""
 
+import math
 from copy import copy
 from functools import cached_property
 
 import numpy as np
 
 from ..events import closed_spans, find_crossings
+from ..gap_first import cap_factors, geometry
 from .fourier import basis, interval_matrix, normal_moment, sampled_basis, weights
 
 
@@ -24,6 +26,9 @@ class _EventChannel:
         self._penetration[0] -= gap
         self._penetration[1] = 0.0
         self._stiffness = stiffness
+        if nh == 2:
+            self._first_harmonic(pairs, gap)
+            return
         phases, moving, closed = find_crossings(
             np.sign(stiffness) * self._penetration.reshape(nh, 2)
         )
@@ -58,6 +63,41 @@ class _EventChannel:
             weights(nh)[:, None] * self._endpoint_basis.T * (-signs[regular] / slope[regular])
         )
         self.force = stiffness * self._projected_penetration
+
+    def _first_harmonic(self, pairs, gap):
+        """Integrate in the frame of the smaller arc, without solving for roots."""
+        sign = np.sign(self._stiffness)
+        radius, complement, height = geometry(pairs[0, 0], *pairs[1], gap, sign)
+        self._moments = np.zeros((4, 4))
+        self._projected_penetration = np.zeros(4)
+        self._endpoint_basis = np.empty((0, 4))
+        self._weighted_endpoints = np.empty((4, 0))
+        if height:
+            half = 2 * math.asin(math.sqrt(0.5 * (height / radius)))
+            sine, cosine = math.sin(half), math.cos(half)
+            mean, first = cap_factors(half, sine, cosine, small=half < 0.25)
+            # Unit vector toward the center of the active (or subtracted) arc.
+            side = -sign if complement else sign
+            e = side * pairs[1] / radius
+            self._moments[0, 0] = half
+            self._moments[0, 2:] = sine * e
+            self._moments[2:, 0] = 2 * sine * e
+            self._moments[2:, 2:] = first * np.eye(2) + 2 * sine * cosine * np.outer(e, e)
+            self._moments /= math.pi
+            self._projected_penetration[0] = side * radius * (mean / math.pi)
+            self._projected_penetration[2:] = pairs[1] * (first / math.pi)
+
+            # Both endpoints contribute with sign(k)/|x'| to the tangent variation.
+            tangent = np.array([-e[1], e[0]])
+            ends = cosine * e + np.array([[-sine], [sine]]) * tangent
+            self._endpoint_basis = np.column_stack((np.ones(2), np.zeros(2), ends))
+            self._weighted_endpoints = (
+                weights(2)[:, None] * self._endpoint_basis.T * (sign / (radius * sine))
+            )
+        if complement:
+            self._moments = np.diag([1.0, 0.0, 1.0, 1.0]) - self._moments
+            self._projected_penetration = self._penetration - self._projected_penetration
+        self.force = self._stiffness * self._projected_penetration
 
     def jacobian(self):
         # 端点处力为零，一阶边界项消失。The zero force at each crossing gives F_X = k W.

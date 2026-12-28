@@ -83,6 +83,17 @@ class AnalyticDerivativeTests(unittest.TestCase):
                 setattr(force, name, original)
                 setattr(reference_force, name, original)
 
+    def test_first_harmonic_cap_and_complement(self):
+        for law in (Gap, DoubleGap):
+            for k in (-2.1, 2.1):
+                with self.subTest(law=law, k=k):
+                    self.check_derivatives(
+                        law([0], 0.4, k, integration="event"),
+                        [0.45, 0.0, 0.9, -0.52],
+                        1,
+                        ("k", "g"),
+                    )
+
     def test_cubic(self):
         self.check_derivatives(Cubic((0,), 2.8), [0.2, 0.0, 0.8, 0.3, -0.2, 0.1], 1, ("k",))
 
