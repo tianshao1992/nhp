@@ -34,6 +34,19 @@ python -m docs.build_pages
 
 </details>
 
+## 2026-12-29 · 失谐叶冠的逐根判稳与热态材料方向
+
+**影响** 接触分段追踪在擦边处拆段。打靶允许固定永久粘着记忆并保留相应的中性乘子，独立时域回放在统一激振相位上比较解支。Rotor 67 加入材料扰动后静力重平衡、单片导数卷积和固定阶数的降阶基修正。双燕尾新增单侧就位路径、模态校正以及全载荷复核。TD‑45 读取兼容包内两种路径分隔符。
+
+**复核** `tests.test_contact_window_rotor`、`tests.test_material_tangent`、`tests.test_botto_ritz` 与 TD‑45 读入相关测试通过。八叶盘 3228 Hz 的 27 个初值分别在三档模态数复核，较高两档另做每周期 32768 步的逐根配对。双燕尾 278 个接触集合与直接模态解比较。Rotor 67 五个频点以整环平衡检验同阶换基，两种刚度定义各筛选 209 对换位。全阶动力验证限于指定频点，公开网格和附加散差不代表在役试验。
+
+- [81829de](https://github.com/tianshao1992/nhp/commit/81829dedc511efe3581fb0a6f9eea17a4bfbb981) Rebalance hot Rotor 67 blade materials and enrich wave bases at fixed rank
+- [84785e2](https://github.com/tianshao1992/nhp/commit/84785e2eb6326a54bcbd2f1bbd8cef665d8a64f9) Resolve short shroud openings and verify 27 phase-aligned orbits with stick memory
+- [2b482e5](https://github.com/tianshao1992/nhp/commit/2b482e5082aa33796ff44c0d8c457d19a5e69736) Track seating changes and correct dovetail modes against all 278 active sets
+- [55c62b8](https://github.com/tianshao1992/nhp/commit/55c62b8df4c35e1db84aac3de50de679f13cfa3e) Read TD-45 ZIP members consistently on Linux and Windows and reject ambiguous matches
+- [4cdc166](https://github.com/tianshao1992/nhp/commit/4cdc16604cdff26234c6a51d56ac6bc117c27ad3) Redistribute unilateral seating forces with a reusable dovetail contact compliance
+- [9140e46](https://github.com/tianshao1992/nhp/commit/9140e468f1f5ec15d3241b082dd9c338219d3d72) Resolve paired grazing folds and multiple periodic branches on the mistuned shroud ring
+
 ## 2026-12-29 · 整盘换位的峰值预测与双燕尾跨载荷复核
 
 **影响** 新增窄频带动态凝聚、逐叶峰值和频率导数。Rotor 67 在相同工作点对同一批偏差比较解析梯度、自动微分和重新寻峰。双燕尾试验从原始速度识别衰减，再按轴载分组留出，比较单滑块与并联微滑的频移和损耗。
