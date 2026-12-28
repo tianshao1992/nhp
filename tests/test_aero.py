@@ -3,8 +3,9 @@
 import os
 import unittest
 from importlib.util import find_spec
+from io import BytesIO
 from pathlib import Path
-from unittest.mock import Mock
+from zipfile import ZipFile
 
 import numpy as np
 from scipy import sparse
@@ -31,10 +32,11 @@ class AeroTest(unittest.TestCase):
                 aero.coefficients(invalid)
 
     def test_reject_external_excitation(self):
-        data = Mock()
-        data.read.return_value = b"Engine Order = 2\nFrequency = 534.649597 [Hz]\n[Data]"
-        with self.assertRaisesRegex(ValueError, "motion-induced"):
-            aero._pressures(data)
+        payload = b"Engine Order = 2\nFrequency = 534.649597 [Hz]\n[Data]"
+        with ZipFile(BytesIO(), "w") as data:
+            data.writestr("td-45/ND_0.csv", payload)
+            with self.assertRaisesRegex(ValueError, "motion-induced"):
+                aero._pressures(data)
 
     def test_adjoint_equals_direct_complex_nodal_force(self):
         corners = np.array([[-1.0, -1.0, 0], [1, -1, 0], [1, 1, 0], [-1, 1, 0]])

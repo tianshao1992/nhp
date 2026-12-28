@@ -76,7 +76,7 @@ def _pressures(archive):
     points, columns = None, []
     for nd in CFD:
         key = str(nd).replace("-", "neg")
-        raw = archive.read(f"td-45/ND_{key}.csv").decode("ascii")
+        raw = td45.read_member(archive, f"ND_{key}.csv").decode("ascii")
         header, body = raw.split("[Data]")
         if "534.649597 [Hz]" not in header or "Engine Order" in header:
             raise ValueError("Expected the TD-45 motion-induced pressure frequency")
@@ -150,7 +150,7 @@ def study(
     """Linear centrifugal preload of a clamped blade. No thermal load or disk in this solve."""
     x, cells, faces, _, panels, _, tip, _ = rotor67.inputs(path)
     with ZipFile(path) as archive:
-        deck = archive.read("td-45/sector_FE_model.dat").decode("latin1").replace("\r", "")
+        deck = td45.read_member(archive, "sector_FE_model.dat").decode("latin1").replace("\r", "")
         root = td45.component(deck, "BLADE_INTERFACE")
         points, pressure = _pressures(archive)
     np.testing.assert_array_equal(np.sort(root), np.unique(faces[0]))
