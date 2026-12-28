@@ -11,7 +11,7 @@ import numpy as np
 
 from .analytic.fourier import basis, interval_matrix, sampled_basis, weights
 from .events import find_crossings, windows_from_cuts
-from .jenkins import _coefficients, _periodic, _stick
+from .jenkins import _coefficients, _periodic, _return_units, _stick
 from .jenkins import project as reference
 from .jenkins_windows import single_windows
 
@@ -111,7 +111,11 @@ def _sweep(elastic, radius, shear, dx, mu, tol, periodic):
     return result[..., :p], bad
 
 
-def _full(trial, law, keep, tol, result, jac, bad, backend):
+def _disk_tol(e, r):
+    return 2e-10 * np.maximum(1, np.maximum(np.max(abs(e), axis=(1, 2)), r.max(axis=1)))
+
+
+def _full(trial, law, keep, result, jac, bad, backend):
     """Full-period stick, shifted stick and sliding histories."""
     force, opened, slipped, defect = result
     full = opened == 0
@@ -120,24 +124,27 @@ def _full(trial, law, keep, tol, result, jac, bad, backend):
     grid = grid[:, keep]
     history = trial @ grid.T
     limit = law.mu * np.maximum(history[:, 0], 0)
-    excess = (np.linalg.norm(history[:, 1:], axis=1) - limit).max(axis=1)
+    # dT/dq is unchanged by simultaneous scaling of input and output.
+    elastic, limit, unit = _return_units(history[:, 1:], limit, law)
+    tol = _disk_tol(elastic, limit)
+    excess = (np.linalg.norm(elastic, axis=1) - limit).max(axis=1)
     bad |= full & (np.abs(excess) <= tol)
     points = np.flatnonzero(full & (excess > 0))
     if not len(points):
         return
-    stuck, offset = _stick(history[points, 1:], limit[points])
-    force[points[stuck], 1:, 0] += offset[stuck]
+    stuck, offset = _stick(elastic[points], limit[points])
+    force[points[stuck], 1:, 0] += offset[stuck] * unit[points[stuck], None]
     w = len(keep)
     if jac is not None:
         for i, c in zip(points[stuck], offset[stuck]):
-            dc = _offset_jac(history[i, 1:].T, limit[i], c, grid, law.mu, tol[i])
+            dc = _offset_jac(elastic[i].T, limit[i], c, grid, law.mu, tol[i])
             if dc is None:
                 bad[i] = True
             else:
                 jac[i, [w, 2 * w]] += dc
     idx = points[~stuck]
     if len(idx):
-        e, r = history[idx, 1:], limit[idx]
+        e, r = elastic[idx], limit[idx]
         resident = getattr(backend, "full_period", None)
         if resident is not None:
             dx = None if jac is None else _path_jac(grid[None])
@@ -147,15 +154,18 @@ def _full(trial, law, keep, tol, result, jac, bad, backend):
                 projected = resident(e[batch], r[batch], transform[keep], dx, law.mu, tol[sites])
                 if projected is None:
                     break  # Recompute the whole group with the original closure below.
-                force[sites, 1:], defect[sites], slipped[sites], blocks, switch = projected
+                f, gap, slipped[sites], blocks, switch = projected
+                force[sites, 1:] = f * unit[sites, None, None]
+                defect[sites] = gap * unit[sites]
                 if jac is not None:
                     jac[sites, w:] = blocks
                     rejected[batch] = switch
             else:
                 bad[idx] |= rejected
                 return
-        shear, defect[idx], slipped[idx] = _periodic(e, r, law.cycle, backend=backend)
-        force[idx, 1:] = shear @ transform[keep].T
+        shear, gap, slipped[idx] = _periodic(e, r, law.cycle, backend=backend)
+        defect[idx] = gap * unit[idx]
+        force[idx, 1:] = (shear @ transform[keep].T) * unit[idx, None, None]
         if jac is not None:
             sweep = _sweep if backend is None else backend.sweep
             dx = _path_jac(grid[None])
@@ -188,14 +198,16 @@ def _arc(trial, law, keep, tol, left, right, derive, backend):
     radius = law.mu * np.maximum(path[:, 0], 0)
     radius[:, [0, -1]] = 0
     cycle = law.cycle if backend is None else backend.cycle
-    shear, _, slip = cycle(elastic, radius, -elastic[:, :, 0])
+    e, r, unit = _return_units(elastic, radius, law)
+    scaled, _, slip = cycle(e, r, -e[:, :, 0])
+    shear = scaled * unit[:, None, None]
 
     # H>1: project E(θ)−E(a) exactly and sample only the remainder.
     stick = trial[:, 1:].copy()
     stick[:, :, 0] -= elastic[:, :, 0]
     remainder = shear - stick @ grid.swapaxes(1, 2)
     if nh == 2:
-        error = abs(shear - (elastic - elastic[:, :, :1])).max(axis=(1, 2))
+        error = abs(scaled - (e - e[:, :, :1])).max(axis=(1, 2))
         exact = (~slip) & (error < 1e-11)
         stick[~exact] = 0
         remainder[~exact] = shear[~exact]
@@ -217,7 +229,7 @@ def _arc(trial, law, keep, tol, left, right, derive, backend):
     dx = _path_jac(grid)
     dx[..., :w] += slope[..., None] * angle[:, :, None]
     sweep = _sweep if backend is None else backend.sweep
-    dt, switch = sweep(elastic, radius, shear, dx, law.mu, tol, False)
+    dt, switch = sweep(e, r, scaled, dx, law.mu, _disk_tol(e, r), False)
     bad |= switch
     if nh == 2:
         # At exact stick the original H=1 rule switches quadrature.
@@ -253,7 +265,8 @@ def _evaluate(q, law, derive, backend=None, fast_windows=False):
     force = q.copy()  # exact normal increment for a fully closed cycle
     opened, slipped, defect = np.zeros(n), np.zeros(n, bool), np.zeros(n)
     jac = np.tile(np.eye(3 * w), (n, 1, 1)) if derive else None
-    tol = 2e-10 * np.maximum(1, np.max(abs(trial), axis=(1, 2)))
+    # Normal grazing depends only on the normal history, not on shear.
+    tol = 2e-10 * np.max(abs(trial[:, 0]), axis=1)
     mean = trial[:, 0, 0]
     radius = np.linalg.norm(trial[:, 0, 1:].reshape(n, w // 2, 2), axis=2).sum(axis=1)
     bad = np.zeros(n, bool)
@@ -298,7 +311,7 @@ def _evaluate(q, law, derive, backend=None, fast_windows=False):
         if derive:
             jac[:, w:] = 0
     elif np.any(full):
-        _full(trial, law, keep, tol, result, jac, bad, backend)
+        _full(trial, law, keep, result, jac, bad, backend)
     force[~full, 0, 0] -= law.preload
     return result, jac, bad
 

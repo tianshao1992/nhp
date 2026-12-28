@@ -108,6 +108,65 @@ class JenkinsTangentTests(unittest.TestCase):
             frozen_df = (frozen(rho + 1e-6) - frozen(rho - 1e-6)) / 2e-6
             self.assertGreater(np.max(abs(frozen_df - exact)), 0.35)
 
+    def test_scaled_circles_close_on_the_disk_and_keep_the_radial_derivative(self):
+        q = np.zeros((1, 3, 3))
+        q[0, 1, 1] = q[0, 2, 2] = 2
+        for m in (4, 32):
+            x = np.cos(np.pi / m) / 2
+            phi = np.arccos(x) - np.pi / m
+            a, b = np.cos(phi), np.sin(phi)
+            exact = x * np.array([[-b, -a], [a, -b]]) / (2 * np.sqrt(1 - x * x))
+            for s in (1.0, 2e-10, 5e-11, 1e-12, 1e-40):
+                with self.subTest(m=m, scale=s):
+                    law = Law(s, s, 2 * s, 0.5, m)
+                    for evaluate in (reference, project, project_and_tangent):
+                        f, opened, slipped, defect, *blocks = evaluate(q * s, law)
+                        self.assertTrue(slipped[0] and not opened[0])
+                        self.assertLess(defect[0] / s, 2e-10)
+                        np.testing.assert_allclose(
+                            f[0, 1:] / s, [[0, a, -b], [0, b, a]], atol=2e-10, rtol=0
+                        )
+                        if blocks:
+                            jac = blocks[0][0]
+                            df = (jac[:, 4] + jac[:, 8]).reshape(3, 3)
+                            np.testing.assert_allclose(df[1:, 1:], exact, atol=2e-10, rtol=0)
+
+    def test_scaling_is_local_and_grazing_stays_ambiguous(self):
+        # Both points in the same call. Unit normal load must not hide tiny shear.
+        for s in (1e-12, 1e-32):
+            law = Law(1, 1, 0, 0.5, 16)
+            q = np.zeros((2, 3, 3))
+            q[:, 0, 0] = [2, 2 * s]
+            q[:, 1, 1] = q[:, 2, 2] = [2, 2 * s]
+            f, _, slip, _, blocks = project_and_tangent(q, law)
+            self.assertTrue(slip.all())
+            np.testing.assert_allclose(f[1] / s, f[0], atol=1e-12)
+            np.testing.assert_allclose(blocks[1], blocks[0], atol=1e-12)
+            tiny_radius = replace(law, mu=0.5 * s)
+            q[1, 0, 0] = 2
+            ft, _, slip, _, bt = project_and_tangent(q[1:], tiny_radius)
+            self.assertTrue(slip[0])
+            np.testing.assert_allclose(ft[0, 1:] / s, f[0, 1:], atol=1e-12)
+            np.testing.assert_allclose(bt[0, 3:, 3:], blocks[0, 3:, 3:], atol=1e-12)
+            q[1, 0, :2] = [s, s]
+            with self.assertRaises(TangentError):
+                tangent(q, law)
+
+    def test_open_windows_and_shifted_stick_survive_a_change_of_units(self):
+        q, law = mixed()
+        for trial in (q, np.array([[[0.0, 1.1, 0.7], [0.15, 1.4, -0.7], [0.0, 0.1, 0.6]]])):
+            expected = project_and_tangent(trial, law)
+            s = 1e-12
+            small = replace(law, preload=law.preload * s)
+            for evaluate in (reference, project, project_and_tangent):
+                f, opened, slip, defect, *jac = evaluate(trial * s, small)
+                np.testing.assert_allclose(f / s, expected[0], atol=5e-10, rtol=0)
+                np.testing.assert_allclose(opened, expected[1], atol=1e-12)
+                np.testing.assert_array_equal(slip, expected[2])
+                self.assertLess(max(defect / s), 2e-10)
+                if jac:
+                    np.testing.assert_allclose(jac[0], expected[-1], atol=2e-9, rtol=0)
+
     def test_rotation_covariance_and_single_window_batches(self):
         q, law = mixed()
         turn = np.array([[1, 0, 0], [0, 0.8, -0.6], [0, 0.6, 0.8]])

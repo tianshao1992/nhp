@@ -52,6 +52,24 @@ class Law:
         return _cycle
 
 
+def _return_units(elastic, limit, law):
+    """Use a local force unit for sampled disks smaller than one newton.
+
+    Projection is homogeneous in elastic force, friction radius and offset.
+    Keep the original absolute closure bound for larger disks. A large normal
+    preload alone does not set the scale of a nearly frictionless contact.
+    """
+    unit = np.ones(len(limit))
+    if law.method == "return":
+        amplitude = np.maximum(np.max(abs(elastic), axis=(1, 2)), limit.max(axis=1))
+        small = (amplitude > 0) & (amplitude < 1)
+        if small.any():
+            unit[small] = amplitude[small]
+            elastic = elastic / unit[:, None, None]
+            limit = limit / unit[:, None]
+    return elastic, limit, unit
+
+
 def _cycle(elastic, limit, offset):
     """c 是负的滑块偏置乘刚度。Project both tangents onto one disk."""
     force = np.empty_like(elastic)
@@ -205,7 +223,9 @@ def _open_arc(q, windows, law, keep):
         # Exactly zero at opening and recontact, even when the two events lie in one grid cell.
         normal[[0, -1]] = 0
         elastic = np.array([[t1, t2]])
-        shear, _, slip = law.cycle(elastic, law.mu * np.maximum(normal[None], 0), -elastic[:, :, 0])
+        e, r, unit = _return_units(elastic, law.mu * np.maximum(normal[None], 0), law)
+        shear, _, slip = law.cycle(e, r, -e[:, :, 0])
+        shear *= unit[:, None, None]
         slipped |= slip[0]
         # Integrate E(θ)-E(left) exactly and only sample the slider correction.
         stick = q[1:].copy()
@@ -230,11 +250,13 @@ def _first_harmonic(trial, law):
     elastic = path[:, 1:]
     limit = law.mu * np.maximum(path[:, 0], 0)
     limit[:, [0, -1]] = 0
-    shear, _, slipped = law.cycle(elastic, limit, -elastic[:, :, 0])
+    e, r, unit = _return_units(elastic, limit, law)
+    shear, _, slipped = law.cycle(e, r, -e[:, :, 0])
+    stick_error = abs(shear - (e - e[:, :, :1])).max(axis=(1, 2))
+    shear *= unit[:, None, None]
     force = np.empty_like(trial)
     weight = (half / (np.pi * law.samples))[:, None, None] * np.array([1, 2, 2])
     force[:, 1:] = (shear @ grid.transpose(0, 2, 1)) * weight
-    stick_error = abs(shear - (elastic - elastic[:, :, :1])).max(axis=(1, 2))
     for i in np.flatnonzero((~slipped) & (stick_error < 1e-11)):
         mat = interval_matrix(2, center[i] - half[i], center[i] + half[i])
         stick = trial[i, 1:].copy()
@@ -348,15 +370,15 @@ def project(q, law):
 
     history = trial @ grid[:, keep].T
     limit = law.mu * np.maximum(history[:, 0], 0)
-    active = (opened == 0) & (np.linalg.norm(history[:, 1:], axis=1) > limit).any(axis=1)
+    e, r, unit = _return_units(history[:, 1:], limit, law)
+    active = (opened == 0) & (np.linalg.norm(e, axis=1) > r).any(axis=1)
     if np.any(active):
         points = np.flatnonzero(active)
-        stuck, offset = _stick(history[points, 1:], limit[points])
-        force[points[stuck], 1:, 0] += offset[stuck]
+        stuck, offset = _stick(e[points], r[points])
+        force[points[stuck], 1:, 0] += offset[stuck] * unit[points[stuck], None]
         moving = points[~stuck]
         if len(moving):
-            shear, defect[moving], slipped[moving] = _periodic(
-                history[moving, 1:], limit[moving], law.cycle
-            )
-            force[moving, 1:] = shear @ transform[keep].T
+            shear, gap, slipped[moving] = _periodic(e[moving], r[moving], law.cycle)
+            defect[moving] = gap * unit[moving]
+            force[moving, 1:] = (shear @ transform[keep].T) * unit[moving, None, None]
     return force, opened, slipped, defect

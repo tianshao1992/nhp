@@ -161,7 +161,7 @@ for p in (points[0], points[-1]):
 <li><strong>刚度给定后，为什么有时越升阶越难求？</strong> <a href="#contact-limits">高阶折返</a>展示同一局部弧从两根到零根再到两根的变化。<a href="#lab16">实验 16</a>用奇次幅值追踪很弱的两周期响应。</li>
 <li><strong>两次升阶都通过，还要继续算吗？</strong> <a href="#contact-adaptive">跨阶与时域复核</a>用反例解释错误停阶，比较两种幅值校正器。<a href="#lab17">实验 17</a>把相邻周期叠画后放大半差。</li>
 <li><strong>全粘的判断可靠吗？</strong> <a href="#lab18">实验 18</a>找出采样点之间的微滑。<a href="#shroud-patches">叶冠分区与全阶核查</a>把判据用于最多 256 对节点的八叶盘。</li>
-<li><strong>滑块记忆如何求导？</strong> <a href="#jenkins-tangent">双切向解析切线</a>从初始切力的周期闭合条件求雅可比，分开验证摩擦功、预载偏导与滑移判据。</li>
+<li><strong>滑块记忆如何求导？</strong> <a href="#jenkins-tangent">双切向解析切线</a>从初始切力的周期闭合条件求雅可比，分开验证摩擦功、预载偏导与滑移判据，并用四步圆周解核查微小切力下的错误收敛。</li>
 <li><strong>怎样只解一次转置系统就得到多个灵敏度？</strong> <a href="#distributed-balance">分布接触与伴随</a>从三个实坐标的局部块构造全局算子，推导移动采样网格带来的秩一项，比较按需计算参数列与复用反力伴随的成本，并用单点算例核对柔度快照和大预载下的真实残差。</li>
 <li><strong>闭合残差很小，横向切力就正确吗？</strong> <a href="#jenkins-closure">双圆盘几何初值</a>解释弱收缩时的伪切力，逐个采样点验证几何初值，再重放整个周期。</li>
 <li><strong>三个共振峰，还是一次时间离散误差？</strong> <a href="#lab19">实验 19</a>以分段解析基准分辨伪峰，再对照<a href="#shroud-peaks">双切向峰值、灵敏度和全阶回代</a>。</li>
@@ -12339,6 +12339,46 @@ x=\cos(\pi/m)/\rho,\qquad
 </tbody>
 </table>
 <p>增加采样数不会补回遗漏的初值导数。连续极限相位为 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mrow><mi mathvariant="normal">arccos</mi><mo>&#8289;</mo></mrow><mo stretchy="false" form="prefix">(</mo><mn>1</mn><mi>/</mi><mn>1.2</mn><mo stretchy="false" form="postfix">)</mo><mo>=</mo><mn>0.58569</mn></mrow><annotation encoding="application/x-tex">\arccos(1/1.2)=0.58569</annotation></semantics></math> rad，离散切线一致性和连续轨道精度须分开看。</p>
+<h2>小切力也要检查摩擦圆和闭合误差</h2>
+<p>取 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>k</mi><mi>n</mi></msub><mo>=</mo><msub><mi>k</mi><mi>t</mi></msub><mo>=</mo><mi>s</mi></mrow><annotation encoding="application/x-tex">k_n=k_t=s</annotation></semantics></math>、<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>P</mi><mo>=</mo><mn>2</mn><mi>s</mi></mrow><annotation encoding="application/x-tex">P=2s</annotation></semantics></math>、<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>μ</mi><mo>=</mo><mn>1</mn><mi>/</mi><mn>2</mn></mrow><annotation encoding="application/x-tex">\mu=1/2</annotation></semantics></math>，两切向位移为 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>2</mn><mo stretchy="false" form="prefix">(</mo><mrow><mi mathvariant="normal">cos</mi><mo>&#8289;</mo></mrow><mi>θ</mi><mo>,</mo><mrow><mi mathvariant="normal">sin</mi><mo>&#8289;</mo></mrow><mi>θ</mi><mo stretchy="false" form="postfix">)</mo></mrow><annotation encoding="application/x-tex">2(\cos\theta,\sin\theta)</annotation></semantics></math>，法向增量为零。半径 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>R</mi><mo>=</mo><mi>s</mi></mrow><annotation encoding="application/x-tex">R=s</annotation></semantics></math>。四步返回的稳态只有基频，令 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>a</mi><mo>=</mo><mo stretchy="false" form="prefix">(</mo><msqrt><mn>7</mn></msqrt><mo>+</mo><mn>1</mn><mo stretchy="false" form="postfix">)</mo><mi>/</mi><mn>4</mn></mrow><annotation encoding="application/x-tex">a=(\sqrt7+1)/4</annotation></semantics></math>、<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>b</mi><mo>=</mo><mo stretchy="false" form="prefix">(</mo><msqrt><mn>7</mn></msqrt><mo>−</mo><mn>1</mn><mo stretchy="false" form="postfix">)</mo><mi>/</mi><mn>4</mn></mrow><annotation encoding="application/x-tex">b=(\sqrt7-1)/4</annotation></semantics></math>，则</p>
+<p><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>T</mi><mi>/</mi><mi>s</mi><mo>=</mo><mo stretchy="false" form="prefix">(</mo><mi>a</mi><mrow><mi mathvariant="normal">cos</mi><mo>&#8289;</mo></mrow><mi>θ</mi><mo>−</mo><mi>b</mi><mrow><mi mathvariant="normal">sin</mi><mo>&#8289;</mo></mrow><mi>θ</mi><mo>,</mo><mspace width="0.278em"></mspace><mi>b</mi><mrow><mi mathvariant="normal">cos</mi><mo>&#8289;</mo></mrow><mi>θ</mi><mo>+</mo><mi>a</mi><mrow><mi mathvariant="normal">sin</mi><mo>&#8289;</mo></mrow><mi>θ</mi><mo stretchy="false" form="postfix">)</mo><mo>,</mo><mspace width="2.0em"></mspace><mi>W</mi><mi>/</mi><mi>s</mi><mo>=</mo><mn>4</mn><mi>π</mi><mi>b</mi><mi>.</mi></mrow><annotation encoding="application/x-tex">
+T/s=(a\cos\theta-b\sin\theta,\; b\cos\theta+a\sin\theta),
+\qquad W/s=4\pi b.
+</annotation></semantics></math></p>
+<p>取单点权重 1、静态和基波柔度均为 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>I</mi><mi>/</mi><mi>s</mi></mrow><annotation encoding="application/x-tex">I/s</annotation></semantics></math>。给定位移在自由响应 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="false" form="prefix">[</mo><mo stretchy="false" form="prefix">(</mo><mn>0</mn><mo>,</mo><mi>−</mi><mn>1</mn><mo>,</mo><mn>0</mn><mo stretchy="false" form="postfix">)</mo><mo>,</mo><mo stretchy="false" form="prefix">(</mo><mn>0</mn><mo>,</mo><mn>4</mn><mo>,</mo><mi>−</mi><mn>4</mn><mi>i</mi><mo stretchy="false" form="postfix">)</mo><mo stretchy="false" form="postfix">]</mo></mrow><annotation encoding="application/x-tex">[(0,-1,0),(0,4,-4i)]</annotation></semantics></math> 下本应有非零平衡残差。用以牛顿为单位的固定容差判定圆盘交集时，小力会被误判为全粘。下表取 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>s</mi><mo>=</mo><msup><mn>10</mn><mrow><mi>−</mi><mn>12</mn></mrow></msup></mrow><annotation encoding="application/x-tex">s=10^{-12}</annotation></semantics></math>，逐个检查四个相位上的切力长度和增量平衡式 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>x</mi><mo>+</mo><mi>G</mi><mi>F</mi><mo>−</mo><mi>g</mi></mrow><annotation encoding="application/x-tex">x+GF-g</annotation></semantics></math>。</p>
+<table>
+<thead>
+<tr>
+<th>量</th>
+<th style="text-align: right;">固定绝对阈值</th>
+<th style="text-align: right;">分点缩放</th>
+<th style="text-align: right;">四步解析值</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>最大切力与摩擦半径之比</td>
+<td style="text-align: right;">3</td>
+<td style="text-align: right;">1</td>
+<td style="text-align: right;">1</td>
+</tr>
+<tr>
+<td>每周期耗能除以 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>s</mi><annotation encoding="application/x-tex">s</annotation></semantics></math></td>
+<td style="text-align: right;">0</td>
+<td style="text-align: right;">5.170280</td>
+<td style="text-align: right;"><math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>4</mn><mi>π</mi><mi>b</mi></mrow><annotation encoding="application/x-tex">4\pi b</annotation></semantics></math></td>
+</tr>
+<tr>
+<td>最大平衡残差</td>
+<td style="text-align: right;">0，错误接受</td>
+<td style="text-align: right;">1.088562，拒绝</td>
+<td style="text-align: right;"><math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>2</mn><mo>−</mo><mi>a</mi></mrow><annotation encoding="application/x-tex">2-a</annotation></semantics></math></td>
+</tr>
+</tbody>
+</table>
+<p>对 <code>method="return"</code>，取每个点或闭合弧上最大切向试算分量绝对值和最大摩擦半径中的较大值。小于 1 N 且非零时，将两者同除以该值，求得切力、偏置和周期缺陷后再乘回。更大尺度保留原有 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msup><mn>10</mn><mrow><mi>−</mi><mn>10</mn></mrow></msup><annotation encoding="application/x-tex">10^{-10}</annotation></semantics></math> N 闭合上限。圆盘投影正齐次，光滑分支上输入与输出的比例在导数中抵消。法向擦边独立按法向系数判断。缩放多一次幅值归约，小力还需临时数组。CPU 和 Warp 共用这一步。连续积分与弦段法不适用此项结论。</p>
+<p>再按上式精确切力构造 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>g</mi><mo>=</mo><mi>x</mi><mo>+</mo><mi>G</mi><mi>F</mi></mrow><annotation encoding="application/x-tex">g=x+GF</annotation></semantics></math>，用 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>0.9</mn><mi>x</mi></mrow><annotation encoding="application/x-tex">0.9x</annotation></semantics></math> 起步，三步牛顿校正后的位移最大绝对误差低于 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>8</mn><mo>×</mo><msup><mn>10</mn><mrow><mi>−</mi><mn>14</mn></mrow></msup></mrow><annotation encoding="application/x-tex">8\times10^{-14}</annotation></semantics></math>。这验证了指定离散支。连续相位要随步数另行检查。以下测试还核对了 32 步的相位与导数、开离和重接、同批不同尺度以及法向擦边拒绝路径。</p>
+<pre class="bash"><code>python -m unittest tests.test_jenkins_tangent tests.test_distributed_balance tests.test_warp_periodic</code></pre>
 <h2>3. 分离时重置历史，同时移动积分点</h2>
 <p>每条闭合弧 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="false" form="prefix">[</mo><mi>a</mi><mo>,</mo><mi>b</mi><mo stretchy="false" form="postfix">]</mo></mrow><annotation encoding="application/x-tex">[a,b]</annotation></semantics></math> 两端都有 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>T</mi><mo>=</mo><mi>d</mi><mi>T</mi><mo>=</mo><mn>0</mn></mrow><annotation encoding="application/x-tex">T=dT=0</annotation></semantics></math>。跨零相位的两段要拼成一条弧。若法向零点简单，令 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>s</mi><mi>j</mi></msub><mo>=</mo><mi>j</mi><mi>/</mi><mi>m</mi></mrow><annotation encoding="application/x-tex">s_j=j/m</annotation></semantics></math>，则</p>
 <p><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>d</mi><mi>a</mi><mo>=</mo><mi>−</mi><mfrac><mrow><mi>B</mi><mo stretchy="false" form="prefix">(</mo><mi>a</mi><mo stretchy="false" form="postfix">)</mo><mi>d</mi><msub><mi>q</mi><mi>n</mi></msub><mo>+</mo><mi>d</mi><mi>P</mi></mrow><mrow><msup><mi>N</mi><mo>′</mo></msup><mo stretchy="false" form="prefix">(</mo><mi>a</mi><mo stretchy="false" form="postfix">)</mo></mrow></mfrac><mo>,</mo><mspace width="2.0em"></mspace><mi>d</mi><mi>b</mi><mo>=</mo><mi>−</mi><mfrac><mrow><mi>B</mi><mo stretchy="false" form="prefix">(</mo><mi>b</mi><mo stretchy="false" form="postfix">)</mo><mi>d</mi><msub><mi>q</mi><mi>n</mi></msub><mo>+</mo><mi>d</mi><mi>P</mi></mrow><mrow><msup><mi>N</mi><mo>′</mo></msup><mo stretchy="false" form="prefix">(</mo><mi>b</mi><mo stretchy="false" form="postfix">)</mo></mrow></mfrac><mo>,</mo><mspace width="2.0em"></mspace><mi>d</mi><msub><mi>θ</mi><mi>j</mi></msub><mo>=</mo><mo stretchy="false" form="prefix">(</mo><mn>1</mn><mo>−</mo><msub><mi>s</mi><mi>j</mi></msub><mo stretchy="false" form="postfix">)</mo><mi>d</mi><mi>a</mi><mo>+</mo><msub><mi>s</mi><mi>j</mi></msub><mi>d</mi><mi>b</mi><mi>.</mi></mrow><annotation encoding="application/x-tex">

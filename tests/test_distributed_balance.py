@@ -25,6 +25,27 @@ def problem():
 
 
 class DistributedBalanceTests(unittest.TestCase):
+    def test_small_force_units_cannot_certify_false_stick(self):
+        q = np.zeros((1, 3, 3))
+        q[0, 1, 1] = q[0, 2, 2] = 2.0
+        a, b = (np.sqrt(7) + 1) / 4, (np.sqrt(7) - 1) / 4
+        for s in (1.0, 1e-12):
+            law = Law(s, s, 2 * s, 0.5, 4)
+            g = np.array([np.eye(3) / s] * 2)
+            false = JenkinsBalance(g, [[0, -1, 0], [0, 4, -4j]], [1.0], law)
+            self.assertAlmostEqual(np.max(abs(false.residual(q))), 2 - a, delta=2e-10)
+            with self.assertRaisesRegex(ArithmeticError, "Newton residual"):
+                false.newton(phasors(q), limit=0)
+            free = phasors(q).reshape(2, 3) + np.array(
+                [[0.0, 0.0, 0.0], [0, a + 1j * b, b - 1j * a]]
+            )
+            eq = JenkinsBalance(g, free, [1.0], law)
+            orbit, lin = eq.newton(phasors(0.9 * q), with_tangent=True)
+            np.testing.assert_allclose(orbit.displacement, phasors(q), atol=1e-10, rtol=0)
+            self.assertTrue(orbit.slipped[0])
+            self.assertLess(np.max(abs(lin.residual)), 1e-10)
+            self.assertAlmostEqual(orbit.work[0] / s, 4 * np.pi * b, delta=1e-9)
+
     def test_lost_phase_rejects_a_trial_but_not_the_whole_newton_step(self):
         g = np.zeros((2, 3, 3))
         g[:, 0, 0] = 1.0

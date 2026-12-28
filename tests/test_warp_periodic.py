@@ -27,6 +27,25 @@ class PeriodicTests(unittest.TestCase):
         if wp.is_cuda_available():
             cls.backends.append(WarpPeriodic("cuda:0"))
 
+    def test_small_force_units_on_resident_and_open_paths(self):
+        q = np.zeros((2, 3, 3))
+        q[0, 1, 1] = q[0, 2, 2] = 2
+        q[1] = [[-1, 1.1, 0.7], [0.15, 1.4, -0.7], [0.0, 0.1, 0.6]]
+        ref = project_and_tangent(q, Law(1, 1, 2, 0.5, 16))
+        s = 1e-12
+        law = Law(s, s, 2 * s, 0.5, 16)
+        for backend in self.backends:
+            before = backend.fallbacks
+            for evaluate in (project, project_and_tangent):
+                f, opened, slipped, defect, *jac = evaluate(q * s, law, backend=backend)
+                np.testing.assert_allclose(f / s, ref[0], rtol=0, atol=2e-10)
+                np.testing.assert_allclose(opened, ref[1], atol=1e-12)
+                np.testing.assert_array_equal(slipped, ref[2])
+                self.assertLess(max(defect / s), 2e-10)
+                if jac:
+                    np.testing.assert_allclose(jac[0], ref[-1], rtol=0, atol=2e-9)
+            self.assertEqual(backend.fallbacks, before)
+
     def test_circular_path_and_weak_contraction(self):
         # Unit friction disk. Last trajectory needs the certified two-contact seed.
         for m in (32, 128, 256):
