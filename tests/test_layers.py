@@ -71,6 +71,44 @@ class CoupledTests(unittest.TestCase):
             assert_allclose(load, b, atol=1e-12)
             assert_allclose(coupled(self.a, self.d, len(b)) @ x.ravel(), b.ravel(), atol=1e-12)
 
+    def test_odd_sources_do_not_drive_the_weak_constant_mode(self):
+        # For the odd solution the middle DOF is exactly zero. The restricted
+        # three-row problem is well conditioned even with very little heat loss.
+        a = sparse.eye(1) * 2.0**-44
+        b = np.array([0.1, 0.2, 0.3, 0.0, -0.3, -0.2, -0.1])[:, None]
+        full = coupled(a, [1.0], len(b))
+        left = np.linalg.solve(full[:3, :3].toarray(), b[:3])
+        expected = np.vstack([left, [0.0], -left[::-1]])
+        for threads in [None, 1] if os.getenv("MKL_RT") else [None]:
+            x = solve_layers(a, [1.0], b, pardiso_threads=threads)
+            assert_allclose(full @ x, b, atol=1e-14, rtol=0)
+            assert_allclose(x, expected, atol=1e-14, rtol=0)
+
+    def test_only_exact_reflections_remove_layer_factors(self):
+        for n in (2, 5, 6, 7):
+            top = np.arange(1, 1 + n // 2 * 2).reshape(-1, 2)
+            for sign in (-1, 1):
+                b = np.vstack([top, np.zeros((n % 2, 2), dtype=int), sign * top[::-1]])
+                if sign == 1 and n == 2:
+                    continue  # uniform, already covered
+                perturbed = b.astype(float)
+                perturbed[-1, 0] = np.nextafter(perturbed[-1, 0], np.inf)
+                for loads, count in ((b, (n + (sign == 1)) // 2), (perturbed, n)):
+                    with self.subTest(n=n, sign=sign, count=count):
+                        original = loads.copy()
+                        with patch("nhp.fem.layers.splu", wraps=splu) as fac:
+                            x = solve_layers(self.a, self.d, loads)
+                        self.assertEqual(fac.call_count, count)
+                        assert_array_equal(loads, original)
+                        full = coupled(self.a, self.d, n)
+                        assert_allclose(full @ x.ravel(), loads.ravel(), atol=1e-13, rtol=0)
+
+    def test_integer_negation_cannot_manufacture_odd_symmetry(self):
+        for dtype, left, right in ((np.uint8, 3, 253), (np.int8, -128, -128)):
+            b = np.array([[left, 1], [right, 255 if dtype == np.uint8 else -1]], dtype=dtype)
+            x = solve_layers(self.a, self.d, b)
+            assert_allclose(coupled(self.a, self.d, 2) @ x.ravel(), b.ravel(), atol=1e-12)
+
     def test_cosine_basis_and_end_conditions(self):
         self.check(None)
 
@@ -159,6 +197,12 @@ class CoupledTests(unittest.TestCase):
         with patch("nhp.fem._cudss.sequence", sequence):
             self._check_cuda(self.d, self.b)
             self.assertEqual(events, [("open", 1), (2,)] + ["update", (2,)] * 4 + ["close"])
+            for sign, factors in ((-1, 2), (1, 3)):
+                events.clear()
+                b = np.vstack([self.b[:2], [0, 0], sign * self.b[1::-1]])
+                self._check_cuda(self.d, b)
+                path = [("open", 1), (2,)] + ["update", (2,)] * (factors - 1) + ["close"]
+                self.assertEqual(events, path)
             events.clear()
             self._check_cuda(self.d, np.broadcast_to(self.b[0], (35, 2)))
             self.assertEqual(events, [("open", 1), (2,), "close"])
@@ -195,6 +239,8 @@ class CoupledTests(unittest.TestCase):
             self.skipTest("a CUDA device is required")
         for d, b, factors, solves in (
             (self.d, self.b, 5, 5),
+            (self.d, np.vstack([self.b[:2], [0, 0], -self.b[1::-1]]), 2, 2),
+            (self.d, np.vstack([self.b[:2], [0, 0], self.b[1::-1]]), 3, 3),
             (self.d, np.broadcast_to(self.b[0], (35, 2)), 1, 1),
             (np.zeros(2), np.arange(70).reshape(2, 35).T, 1, 3),
             (np.zeros(2), np.arange(34).reshape(17, 2), 1, 2),

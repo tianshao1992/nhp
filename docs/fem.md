@@ -8,7 +8,7 @@ Warp 可选求解路径 · [常驻块稀疏静力](warp_static.md) · [无矩阵
 
 完整实正定矩阵在相同稀疏模式下改变系数时，`nhp.fem.cudss_sequence` 可复用符号分析。`solve_layers(..., cuda=True)` 也可用于变对角的分层系统。参见[输入条件、分解失效与复算](reuse_and_checks.md)。
 
-分层模型还可用 `solve_layers(..., superlu_order="COLAMD")` 比较 SuperLU 排序。默认排序为 `MMD_AT_PLUS_A`，显式指定排序不能和 `cuda=True` 或 `pardiso_threads` 同用。见[层间耦合、精度和排序对照](reuse_and_checks.md)。
+分层模型还可用 `solve_layers(..., superlu_order="COLAMD")` 比较 SuperLU 排序。默认排序为 `MMD_AT_PLUS_A`，显式指定排序不能和 `cuda=True` 或 `pardiso_threads` 同用。见[层间耦合、镜像热源、精度和排序对照](reuse_and_checks.md)。
 
 ## 节点 AMG 的最细层
 

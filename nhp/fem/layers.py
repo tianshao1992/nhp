@@ -20,6 +20,21 @@ def _factor(a, width, cuda, pardiso_threads, order):
     return nullcontext(splu(a.tocsc(), permc_spec=order).solve)
 
 
+def _active_modes(b):
+    """Reflection of DCT-II mode j multiplies it by (-1)**j."""
+    n = len(b)
+    half = (n + 1) // 2
+    if all(np.array_equal(b[j], b[-1 - j]) for j in range(n // 2)):
+        return range(0, n, 2)
+    # Compare original rows exactly, before any float conversion. Negating
+    # unsigned data or the most negative signed value can wrap around.
+    if b.dtype.kind == "u" or (b.dtype.kind == "i" and b.min() == np.iinfo(b.dtype).min):
+        return range(n)
+    if all(np.array_equal(b[j], -b[-1 - j]) for j in range(half)):
+        return range(1, n, 2)
+    return range(n)
+
+
 def solve_layers(a, coupling, loads, *, pardiso_threads=None, cuda=False, superlu_order=None):
     """Solve A xᵢ + D Σⱼ(xᵢ − xⱼ) = bᵢ over adjacent layers with insulated ends.
 
@@ -28,6 +43,8 @@ def solve_layers(a, coupling, loads, *, pardiso_threads=None, cuda=False, superl
     Default SuperLU. Choose either oneMKL PARDISO via pardiso_threads or
     cuDSS via cuda=True. Only the sparse factors and solves run on the GPU.
     Both alternatives reuse symbolic analysis across cosine modes.
+    Exactly symmetric or antisymmetric loads about the layer midpoint
+    excite only even or odd modes respectively. No tolerance is applied.
     With SuperLU, the default column ordering is MMD_AT_PLUS_A. To compare
     fill and time on a new mesh, try superlu_order="COLAMD" on the same inputs.
     仅适用于截面和层间耦合不随轴向变化的模型，首尾各只有一个邻层。
@@ -95,18 +112,24 @@ def solve_layers(a, coupling, loads, *, pardiso_threads=None, cuda=False, superl
 
     # L = Qᵀ diag(λ) Q with Q the orthonormal DCT-II on cell centers.
     rhs = dct(b.astype(float, copy=False), axis=0, norm="ortho")
+    modes = _active_modes(b)
+    if modes.step == 2:
+        # Never divide roundoff in a forbidden DC component by a weak
+        # section stiffness. Keep the unused modes zero through the IDCT.
+        rhs[1 - modes.start :: 2] = 0
     eigenvalues = 4 * np.sin(np.arange(len(b)) * np.pi / (2 * len(b))) ** 2
     diagonal = sparse.diags(d, format="csr", dtype=np.float64)
     if not cuda and pardiso_threads is None:
-        for j, lam in enumerate(eigenvalues):
-            lu = splu((a + lam * diagonal).tocsc(), permc_spec=order)
+        for j in modes:
+            lu = splu((a + eigenvalues[j] * diagonal).tocsc(), permc_spec=order)
             rhs[j] = lu.solve(rhs[j])
             del lu
     else:
         # No change in sparsity. Reuse ordering, keep only one numerical factor.
-        with _factor(a, 1, cuda, pardiso_threads, order) as solve:
-            for j, lam in enumerate(eigenvalues):
-                if j:
-                    solve.refactor(a + lam * diagonal)
+        first = a if modes.start == 0 else a + eigenvalues[1] * diagonal
+        with _factor(first, 1, cuda, pardiso_threads, order) as solve:
+            for j in modes:
+                if j != modes.start:
+                    solve.refactor(a + eigenvalues[j] * diagonal)
                 rhs[j] = solve(rhs[j])
     return idct(rhs, axis=0, norm="ortho", overwrite_x=True)
