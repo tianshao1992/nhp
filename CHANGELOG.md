@@ -34,6 +34,24 @@ python -m docs.build_pages
 
 </details>
 
+## 2026-12-29 · 分层导热的镜像热源和常量模态
+
+**影响** [层间耦合与温度误差](docs/reuse_and_checks.md)增加七层反例。截面与耦合沿轴向恒定，且热源逐节点严格对称或反对称时，三种后端只分解对应奇偶性的模态。反对称时跳过常量模态，避免变换舍入值除以微弱的横向散热。普通热源保留原路径。
+
+**复核** 先用独立的三行矩阵复算反对称解，再运行 `python -m unittest tests.test_layers tests.test_cudss_sequence tests.test_sequence_benchmark tests.test_pardiso tests.test_residual`。本机 51 项通过，关闭 CUDA 时 3 项跳过。另在 79,841 阶截面组成的八层模型上逐次核验全场、测点、平衡和层间热流。近似镜像保留全部模态。精度仍受真实常量载荷与截面条件数限制。
+
+- [c36ff09](https://github.com/tianshao1992/nhp/commit/c36ff099e4f0bf506eb741459cd6e3643eee53b1) Resolve only excited reflection modes in layered sparse heat solves
+
+## 2026-12-29 · 气动反馈、失谐叶冠与涡轮实测
+
+**影响** 增加热转子压力和复气动力对照，区分叶片刚度偏差与预压偏差。补入 SO-3 跨升降速、DGEN 380 低速测量和 380 MW 级末级叶片的跨背压对照。
+
+**复核** 已实跑 TD45 两个工况各六个原方程检查点、八叶盘开离分支和三类公开测量。按 `research/mistuning/README.md` 复算。官方曲线用于数值对照，光强脉冲未标定为位移。升速校正不保证降速受益，物理接触参数仍需独立辨识。
+
+- [7a8bf74](https://github.com/tianshao1992/nhp/commit/7a8bf74806e4bb2d875d01ec6164e9b91f9defac) Verify low speed turbofan probe alignment and steam turbine blade holdouts across back pressures
+- [e7e06d9](https://github.com/tianshao1992/nhp/commit/e7e06d96419d12d9eee97ce4f588e5917e667fff) Check paired SO-3 peak trends and follow distinct shroud opening branches
+- [63bfce7](https://github.com/tianshao1992/nhp/commit/63bfce79a6be9726f5269c57bd650e4afa2b675b) Verify rotating mistuned response with thermal prestress and non-Hermitian aerodynamic feedback
+
 ## 2026-12-29 · 扫频输入复用、风扇探头和背压留出试验
 
 **影响** [分布平衡模型](docs/distributed_balance.md)构造时固定自由响应和接触面积，外部工作数组可继续用于其他频点。`eq.free` 和 `eq.area` 为只读数组，变更工况须重建模型。同步 [DGEN 380 光学探头](research/mistuning/dgen380.md)和[低压汽轮机](research/mistuning/lp380.md)的逐叶检验。
@@ -42,7 +60,6 @@ python -m docs.build_pages
 
 - [a7fa0c1](https://github.com/tianshao1992/nhp/commit/a7fa0c1bdaa8770bef396717f7f42f294601a6ff) Merge main through 7a8bf74 and validate probe alignment and pressure holdouts
 - [bb7f88c](https://github.com/tianshao1992/nhp/commit/bb7f88c22d9de45ba38d1430d2c77247f9924e9d) Keep distributed balance loads and areas stable across reused frequency buffers
-- [7a8bf74](https://github.com/tianshao1992/nhp/commit/7a8bf74806e4bb2d875d01ec6164e9b91f9defac) Verify low speed turbofan probe alignment and steam turbine blade holdouts across back pressures
 
 ## 2026-12-29 · 分布接触的三机配对计时
 
@@ -59,7 +76,6 @@ python -m docs.build_pages
 **复核** 执行 `python -m unittest tests.test_contact_survey_rotor tests.test_so3 tests.test_mistuned_contact`，20 项通过。使用核验过的本地低速测量、论文矢量图和 H8 网格，未重做全部参数扫描。高速峰值来自图中标签，未取得该试验的原始时序。
 
 - [9cf3f67](https://github.com/tianshao1992/nhp/commit/9cf3f679e3f9365be15ed47b47801dbbd891971d) Merge main through e7e06d9 and verify SO-3 blade data and shroud branches
-- [e7e06d9](https://github.com/tianshao1992/nhp/commit/e7e06d96419d12d9eee97ce4f588e5917e667fff) Check paired SO-3 peak trends and follow distinct shroud opening branches
 
 ## 2026-12-29 · 离心与热预载下的叶盘气动反馈
 
@@ -68,7 +84,6 @@ python -m docs.build_pages
 **复核** 本机执行 `python -m unittest tests.test_finite_spin tests.test_rotor_reference tests.test_wave_feedback tests.test_wave_mistuning tests.test_pressure_map tests.test_aero`，31 项通过。覆盖合成 H20 刚度、初应力、行波方向、显式整环残差、图像坐标和本地 TD-45 输入。未重新下载厂商图或求解全套流固耦合问题。
 
 - [501e886](https://github.com/tianshao1992/nhp/commit/501e886251192a9b2360a767081a0475c08e8c99) Merge main through 63bfce7 and check spin, pressure and aerodynamic feedback
-- [63bfce7](https://github.com/tianshao1992/nhp/commit/63bfce79a6be9726f5269c57bd650e4afa2b675b) Verify rotating mistuned response with thermal prestress and non-Hermitian aerodynamic feedback
 
 ## 2026-12-29 · 接触导数的柔度快照
 

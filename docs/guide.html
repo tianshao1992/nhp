@@ -230,7 +230,7 @@ for p in (points[0], points[-1]):
 </tr>
 <tr>
 <td>检查复用收益与求解精度</td>
-<td><a href="#reuse-checks">分层耦合、cuDSS 重分解、CUDA 补偿复核与终点换支</a> · <a href="../research/sparse_solvers/README.md">逐点与分块扫频、测点验收</a> · <a href="#warp-distributed">GPU 与 CPU 分阶段选择</a></td>
+<td><a href="#reuse-checks">分层热源对称性、cuDSS 重分解、CUDA 补偿复核与终点换支</a> · <a href="../research/sparse_solvers/README.md">逐点与分块扫频、测点验收</a> · <a href="#warp-distributed">GPU 与 CPU 分阶段选择</a></td>
 </tr>
 <tr>
 <td>找出扫频遗漏的孤立解</td>
@@ -2160,6 +2160,51 @@ r = coupled(K, d, 2) @ X.ravel() - b.ravel()
 assert np.linalg.norm(r) &lt; 1e-9 * np.linalg.norm(b)
 Y = sensors @ X.T</code></pre>
 <p>同一提交 <code>201b450</code> 的两层派生模型有 159,682 个自由度。Windows 单线程、SciPy 1.17.1、每个新进程先用小矩阵预热。随后各做一次完整求解，含变换、分解和回代，不计数据加载与回代检查。先用 <code>COLAMD</code> 得到 0.914 s，再用 <code>MMD_AT_PLUS_A</code> 得到 80.533 s。两次完整方程相对残差分别为 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>1.16</mn><mo>×</mo><msup><mn>10</mn><mrow><mi>−</mi><mn>12</mn></mrow></msup></mrow><annotation encoding="application/x-tex">1.16\times10^{-12}</annotation></semantics></math> 以内和 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>8.72</mn><mo>×</mo><msup><mn>10</mn><mrow><mi>−</mi><mn>13</mn></mrow></msup></mrow><annotation encoding="application/x-tex">8.72\times10^{-13}</annotation></semantics></math> 以内。全场相对差约 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>4.30</mn><mo>×</mo><msup><mn>10</mn><mrow><mi>−</mi><mn>14</mn></mrow></msup></mrow><annotation encoding="application/x-tex">4.30\times10^{-14}</annotation></semantics></math>，六个测点相对差约 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>1.59</mn><mo>×</mo><msup><mn>10</mn><mrow><mi>−</mi><mn>13</mn></mrow></msup></mrow><annotation encoding="application/x-tex">1.59\times10^{-13}</annotation></semantics></math>。排序收益强烈依赖网格，单次观测不能替代多轮配对。</p>
+<h2>弱散热下，为什么残差很小还会有温度偏差</h2>
+<p>设两端绝热、截面刚度 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>A</mi><annotation encoding="application/x-tex">A</annotation></semantics></math> 与层间导热 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>D</mi><annotation encoding="application/x-tex">D</annotation></semantics></math> 恒定。将 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>N</mi><annotation encoding="application/x-tex">N</annotation></semantics></math> 层倒序，DCT-II 的第 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>j</mi><annotation encoding="application/x-tex">j</annotation></semantics></math> 个基函数变为原来的 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="false" form="prefix">(</mo><mi>−</mi><mn>1</mn><msup><mo stretchy="false" form="postfix">)</mo><mi>j</mi></msup></mrow><annotation encoding="application/x-tex">(-1)^j</annotation></semantics></math> 倍。若逐节点满足 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>b</mi><mrow><mi>N</mi><mo>−</mo><mn>1</mn><mo>−</mo><mi>i</mi></mrow></msub><mo>=</mo><msub><mi>b</mi><mi>i</mi></msub></mrow><annotation encoding="application/x-tex">b_{N-1-i}=b_i</annotation></semantics></math>，只需要偶数阶。若满足 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>b</mi><mrow><mi>N</mi><mo>−</mo><mn>1</mn><mo>−</mo><mi>i</mi></mrow></msub><mo>=</mo><mi>−</mi><msub><mi>b</mi><mi>i</mi></msub></mrow><annotation encoding="application/x-tex">b_{N-1-i}=-b_i</annotation></semantics></math>，只需要奇数阶。于是只对受激阶求解</p>
+<p><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="false" form="prefix">(</mo><mi>A</mi><mo>+</mo><mn>4</mn><msup><mrow><mi mathvariant="normal">sin</mi><mo>&#8289;</mo></mrow><mn>2</mn></msup><mo stretchy="false" form="prefix">(</mo><mi>j</mi><mi>π</mi><mi>/</mi><mo stretchy="false" form="prefix">(</mo><mn>2</mn><mi>N</mi><mo stretchy="false" form="postfix">)</mo><mo stretchy="false" form="postfix">)</mo><mi>D</mi><mo stretchy="false" form="postfix">)</mo><msub><mover><mi>x</mi><mo accent="true">̂</mo></mover><mi>j</mi></msub><mo>=</mo><msub><mover><mi>b</mi><mo accent="true">̂</mo></mover><mi>j</mi></msub><mi>.</mi></mrow><annotation encoding="application/x-tex">
+(A+4\sin^2(j\pi/(2N))D)\hat x_j=\hat b_j .
+</annotation></semantics></math></p>
+<p>反对称时，常量模态没有热源。若将变换舍入产生的微小均值当成热源，再除以很小的截面散热系数，就会产生几乎不改变热平衡残差的整体温漂。现在按原始输入逐项比较，未受激阶直接置零。PARDISO 与 cuDSS 从第一个受激阶开始分解。同一截面每轮仍只分析一次稀疏模式。非均匀载荷只要有一个数不符合镜像关系，就保留全部模态。完全等载和零耦合仍走原来的单次分解路径。</p>
+<p>下面以单自由度截面、七层、<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>D</mi><mo>=</mo><mn>1</mn></mrow><annotation encoding="application/x-tex">D=1</annotation></semantics></math> 为例。反对称解的中层为零，前三行因此构成独立的良态小系统。以此核验全场，避免拿两种同样含有直流误差的分解器互作标准。</p>
+<pre class="python"><code>import numpy as np
+from scipy import sparse
+from nhp.fem import solve_layers
+from research.sparse_solvers.layered import coupled
+
+b = np.array([.1, .2, .3, 0., -.3, -.2, -.1])[:, None]
+A = sparse.eye(1) * 2.0**-44
+K = coupled(A, [1.0], len(b))
+u = np.linalg.solve(K[:3, :3].toarray(), b[:3])
+ref = np.vstack([u, [0.], -u[::-1]])
+x = solve_layers(A, [1.0], b)
+assert np.max(abs(x - ref)) &lt; 1e-14
+assert np.linalg.norm(K @ x - b) / np.linalg.norm(b) &lt; 1e-14</code></pre>
+<table>
+<thead>
+<tr>
+<th>七层，SuperLU</th>
+<th style="text-align: right;">数值分解次数</th>
+<th style="text-align: right;">相对残差</th>
+<th style="text-align: right;">全场最大绝对误差</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>全部模态</td>
+<td style="text-align: right;">7</td>
+<td style="text-align: right;">8.29 × 10⁻¹⁶</td>
+<td style="text-align: right;">1.40 × 10⁻⁴</td>
+</tr>
+<tr>
+<td>只算奇数阶</td>
+<td style="text-align: right;">3</td>
+<td style="text-align: right;">7.31 × 10⁻¹⁶</td>
+<td style="text-align: right;">3.33 × 10⁻¹⁶</td>
+</tr>
+</tbody>
+</table>
+<p>Windows、SciPy 1.17.1 的一次复算。单线程 PARDISO 同样将最大误差从 1.40 × 10⁻⁴ 降至 2.23 × 10⁻¹⁶ 以下。误差大小与变换库的舍入有关。该修正不能消除真实均值受病态截面放大的风险。运行 <code>python -m unittest tests.test_layers</code>，可复核奇偶层数、整型取反溢出、相差一个浮点间隔的反例及三种后端。真实设备测试依赖 CUDA 和 cuDSS。</p>
 <h2>复移位扫频共用 Krylov 空间</h2>
 <p>固定载荷及矩阵，令 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>P</mi><mo>=</mo><mo stretchy="false" form="prefix">(</mo><mi>K</mi><mo>−</mo><msub><mi>σ</mi><mn>0</mn></msub><mi>M</mi><msup><mo stretchy="false" form="postfix">)</mo><mrow><mi>−</mi><mn>1</mn></mrow></msup></mrow><annotation encoding="application/x-tex">P=(K-\sigma_0 M)^{-1}</annotation></semantics></math>。把一个右预条件 Arnoldi 基扩展到 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>j</mi><annotation encoding="application/x-tex">j</annotation></semantics></math> 列，记 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>U</mi><mi>j</mi></msub><mo>=</mo><mi>P</mi><msub><mi>V</mi><mi>j</mi></msub></mrow><annotation encoding="application/x-tex">U_j=P V_j</annotation></semantics></math>，则</p>
 <p><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="false" form="prefix">(</mo><mi>K</mi><mo>−</mo><mi>σ</mi><mi>M</mi><mo stretchy="false" form="postfix">)</mo><msub><mi>U</mi><mi>j</mi></msub><mo>=</mo><msub><mi>V</mi><mrow><mi>j</mi><mo>+</mo><mn>1</mn></mrow></msub><mrow><mo stretchy="true" form="prefix">[</mo><mover><mi>I</mi><mo accent="true">‾</mo></mover><mo>−</mo><mo stretchy="false" form="prefix">(</mo><mi>σ</mi><mo>−</mo><msub><mi>σ</mi><mn>0</mn></msub><mo stretchy="false" form="postfix">)</mo><msub><mover><mi>H</mi><mo accent="true">‾</mo></mover><mi>j</mi></msub><mo stretchy="true" form="postfix">]</mo></mrow><mi>.</mi></mrow><annotation encoding="application/x-tex">
@@ -9269,7 +9314,7 @@ python -m demo.basics.run 13 --output demo/results/rotor_check --no-show</code><
 <p>Warp 可选求解路径 · <a href="#warp-static">常驻块稀疏静力</a> · <a href="#warp-t4">无矩阵 T4</a> · <a href="#warp-contact">单切向摩擦</a> · <a href="#warp-distributed">双切向叶冠与伴随</a></p>
 <p><a href="../research/benchmarks/gpu_validation/README.md">大型系统的三组验证</a>涵盖 <code>PCG(..., preconditioner="elastic", candidates=B)</code>、<code>SchurPCG</code> 与 <code>ContactHarmonics</code>。前两项限实正定问题，第三项对每个谐波的复动刚度做稀疏分解。</p>
 <p>完整实正定矩阵在相同稀疏模式下改变系数时，<code>nhp.fem.cudss_sequence</code> 可复用符号分析。<code>solve_layers(..., cuda=True)</code> 也可用于变对角的分层系统。参见<a href="#reuse-checks">输入条件、分解失效与复算</a>。</p>
-<p>分层模型还可用 <code>solve_layers(..., superlu_order="COLAMD")</code> 比较 SuperLU 排序。默认排序为 <code>MMD_AT_PLUS_A</code>，显式指定排序不能和 <code>cuda=True</code> 或 <code>pardiso_threads</code> 同用。见<a href="#reuse-checks">层间耦合、精度和排序对照</a>。</p>
+<p>分层模型还可用 <code>solve_layers(..., superlu_order="COLAMD")</code> 比较 SuperLU 排序。默认排序为 <code>MMD_AT_PLUS_A</code>，显式指定排序不能和 <code>cuda=True</code> 或 <code>pardiso_threads</code> 同用。见<a href="#reuse-checks">层间耦合、镜像热源、精度和排序对照</a>。</p>
 <h2>节点 AMG 的最细层</h2>
 <p>对消除刚体零模态后的实正定刚度阵，按完整 xyz 节点提供三列平移或六列刚体候选。三种选项复用相同的聚合规则。每个求解器对象可以服务多个载荷。</p>
 <pre class="python"><code>from nhp.fem import PCG, rigid_body_modes
