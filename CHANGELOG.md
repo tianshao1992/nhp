@@ -34,6 +34,14 @@ python -m docs.build_pages
 
 </details>
 
+## 2026-12-29 · 单谐波擦边的小弧积分
+
+**影响** [单侧与双侧限位](docs/algorithms.md) 的事件法在只保留直流和基波时直接对较短的活动弧或开弧积分。临界处从原始输入判断接触，解析与自动微分均保留切线变化。默认采样法及更高阶求根路径不变。
+
+**复核** 已执行 `tests.test_gap_first_harmonic`、`tests.test_analytic_derivatives`、事件复用及接触射击等 18 个模块的 127 项测试。单位余弦与比 1 小一个浮点间隔的限位之间，原自动微分结果为零，新版反力基波与高精度公式一致。端点不可分辨及精确擦边的高阶导数仍受限制。
+
+- [e2638dd](https://github.com/tianshao1992/nhp/commit/e2638ddaf1c3ecd00f387a61b239b7f2d4bb1737) Resolve first-harmonic stop forces and tangents at binary64 grazing
+
 ## 2026-12-29 · 双侧限位的事件积分与移动交点导数
 
 **影响** [双侧限位](docs/algorithms.md) 可传 `DoubleGap(..., integration="event")`。上下两侧分别定位和积分，解析切线与自动微分都支持。默认仍为采样法。重合限位在静止状态保持线性位移切线。
