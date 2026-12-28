@@ -34,6 +34,14 @@ python -m docs.build_pages
 
 </details>
 
+## 2026-12-29 · 失谐整环候选排序与争峰复核
+
+**影响** 固定质量和载荷时，批量计算小型频带矩阵，按叶片插值后对争峰候选做极点法复核。保留网格边界、相邻近峰及精度不足的风险说明。
+
+**复核** 运行 `python -m unittest tests.test_batch_band`，对照 `docs/rotor_batch.md` 复算三种工况。计时仅涵盖固定降阶空间的候选筛选，物理平衡与重建另验。
+
+- [5b30e8d](https://github.com/tianshao1992/nhp/commit/5b30e8d8ee2a1d6ce5d67cb2fdbc28843f5b1d53) Batch mistuned frequency pencils and refine competing blade peaks on CPU and GPU
+
 ## 2026-12-29 · 失谐叶冠的逐根判稳与热态材料方向
 
 **影响** 接触分段追踪在擦边处拆段。打靶允许固定永久粘着记忆并保留相应的中性乘子，独立时域回放在统一激振相位上比较解支。Rotor 67 加入材料扰动后静力重平衡、单片导数卷积和固定阶数的降阶基修正。双燕尾新增单侧就位路径、模态校正以及全载荷复核。TD‑45 读取兼容包内两种路径分隔符。
