@@ -34,6 +34,14 @@ python -m docs.build_pages
 
 </details>
 
+## 2026-12-29 · 用插值上界筛除低峰，按通道保留双精度胜者
+
+**影响** `grid_peaks` 使用五点功率上界跳过不可能反超的局部峰。同分取较早频率，近并列用非负双精度位序归并。减少多峰 CPU 工作量和得分暂存，未分辨的窄峰仍须加密。
+
+**复核** 已运行 `python -m unittest tests.test_batch_band tests.test_condensed_band tests.test_contact_peaks tests.test_peak_scaling tests.test_peak_search tests.test_shroud_peaks tests.test_wave_feedback tests.test_wave_mistuning`，69 项通过。NumPy 与 CuPy 分别对照旧版，覆盖近并列、筛选反例和次正规数。驻留 GPU 的耗时可能增加，见 [计算与计时范围](docs/rotor_batch.md)。
+
+- [a2bb302](https://github.com/tianshao1992/nhp/commit/a2bb3029cf6ecfb424311ddb3633f6a5fc210774) Bound quartic peak gains and reduce competing crests at full precision
+
 ## 2026-12-29 · 同一测点的多个共振峰与短时滑移复核
 
 **影响** [批量峰值细化](docs/rotor_batch.md)先比较同一测点的网格可见局部峰，再跨测点排序。原始网格结果保留。上一版把每个通道内的次高样本都排除了，可能丢掉较高的连续峰。同步叶冠漏滑后的独立加密回放。
