@@ -56,6 +56,34 @@ class DistributedBalanceTests(unittest.TestCase):
         g[:] = 1
         np.testing.assert_array_equal(copy.g, 0)
 
+    def test_read_only_owner_with_a_writable_alias_keeps_one_tangent(self):
+        # DC equilibrium with F_n = kn*q_n and J_nn = 1 + G_nn*kn.
+        g = np.zeros((2, 3, 3))
+        g[0, 0, 0] = 0.125
+        alias = g.view()
+        g.flags.writeable = False
+        q = np.zeros((1, 3, 3))
+        q[0, 0, 0] = 0.5
+        free = np.zeros((2, 3))
+        free[0, 0] = 0.5625
+        eq = JenkinsBalance(g, free, [1.0], Law(1, 1, 1, 0, 32))
+        cached, deferred = eq.linearize(q), eq.linearize(q)
+        self.assertAlmostEqual(cached.partials["kn"][0, 0, 0], 0.0625)
+        alias[0, 0, 0] = 0.5
+        np.testing.assert_allclose(eq.residual(q), 0, atol=1e-14)
+        v = 2 * q
+        for state in (cached, deferred):
+            np.testing.assert_allclose(state.residual, 0, atol=1e-14)
+            for op in (state.jacobian, state.jacobian.T):
+                np.testing.assert_allclose(op @ v.ravel(), 1.125 * v.ravel(), atol=1e-14, rtol=0)
+            self.assertAlmostEqual(state.partials["kn"][0, 0, 0], 0.0625)
+            dual = state.contributions(eq.reaction_dual(v))
+            self.assertAlmostEqual(dual["kn"].sum(), -np.vdot(v, state.partials["kn"]))
+        with self.assertRaises(ValueError):
+            eq.g.flags.writeable = True
+        with self.assertRaises(AttributeError):
+            eq.g = alias
+
     def test_scaled_tangent_and_adjoint_residuals(self):
         data = problem()
         q = pairs(data[1])

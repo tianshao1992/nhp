@@ -176,16 +176,21 @@ class JenkinsBalance:
         if not isinstance(fast_windows, bool):
             raise ValueError("Use a boolean fast_windows option")
         self.fast_windows = fast_windows
-        self.g, self.free, self.area = _system(g, free, area)
-        # Deferred columns and Krylov products must use the same fixed receptance.
-        # Reuse an owned read-only matrix across modes, never freeze a caller's array.
-        if self.g.flags.writeable or not self.g.flags.owndata:
-            self.g = self.g.copy()
-            self.g.flags.writeable = False
+        g, self.free, self.area = _system(g, free, area)
+        # A read-only owner can still have writable views created earlier.
+        # Reuse the immutable buffer when constructing other modes from eq.g.
+        if not isinstance(g.base, bytes):
+            g = np.ndarray(g.shape, dtype=g.dtype, buffer=g.tobytes())
+        self._g = g
         self.law, self.grid = law, grid
         self.shape = len(self.area), 3, 2 * len(self.free) - 1
         self.k = _stiffness(law)
         self.preload_offset = _offsets(preload_offset, self.area, law)
+
+    @property
+    def g(self):
+        """Fixed receptance shared by the residual, tangent and deferred derivatives."""
+        return self._g
 
     def scaled(self, q):
         """力单位的试算系数 / Include point preload offsets only in the normal DC."""

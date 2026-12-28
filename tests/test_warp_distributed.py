@@ -104,6 +104,27 @@ class WarpDistributedTests(unittest.TestCase):
                             terms.sum(), -np.vdot(v, ref.partials[key]), places=11
                         )
 
+    def test_existing_alias_cannot_split_device_and_host_transfers(self):
+        for device in self.devices:
+            with self.subTest(device=device):
+                g, free, area, law = mixed()
+                alias = g.view()
+                g.flags.writeable = False
+                q = pairs(free)
+                v = np.random.default_rng(55).normal(size=q.shape)
+                ref = JenkinsBalance(g.copy(), free, area, law).linearize(q)
+                eq = self.model(g, free, area, law, device=device)
+                lin = eq.linearize(q)
+                alias[:] = 0
+                np.testing.assert_allclose(eq.residual(q), ref.residual, atol=1e-12)
+                for op in (lin.jacobian, lin._host.jacobian):
+                    np.testing.assert_allclose(op @ v.ravel(), ref.jacobian @ v.ravel(), atol=1e-11)
+                    np.testing.assert_allclose(
+                        op.T @ v.ravel(), ref.jacobian.T @ v.ravel(), atol=1e-11
+                    )
+                for key, column in ref.partials.items():
+                    np.testing.assert_allclose(lin.partials[key], column, atol=1e-12)
+
     def test_device_and_host_share_one_deferred_dictionary(self):
         data = mixed()
         q = pairs(data[1])

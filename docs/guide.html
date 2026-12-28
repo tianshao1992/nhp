@@ -162,7 +162,7 @@ for p in (points[0], points[-1]):
 <li><strong>两次升阶都通过，还要继续算吗？</strong> <a href="#contact-adaptive">跨阶与时域复核</a>用反例解释错误停阶，比较两种幅值校正器。<a href="#lab17">实验 17</a>把相邻周期叠画后放大半差。</li>
 <li><strong>全粘的判断可靠吗？</strong> <a href="#lab18">实验 18</a>找出采样点之间的微滑。<a href="#shroud-patches">叶冠分区与全阶核查</a>把判据用于最多 256 对节点的八叶盘。</li>
 <li><strong>滑块记忆如何求导？</strong> <a href="#jenkins-tangent">双切向解析切线</a>从初始切力的周期闭合条件求雅可比，分开验证摩擦功、预载偏导与滑移判据。</li>
-<li><strong>怎样只解一次转置系统就得到多个灵敏度？</strong> <a href="#distributed-balance">分布接触与伴随</a>从三个实坐标的局部块构造全局算子，推导移动采样网格带来的秩一项，并比较按需计算参数列与复用反力伴随的成本。</li>
+<li><strong>怎样只解一次转置系统就得到多个灵敏度？</strong> <a href="#distributed-balance">分布接触与伴随</a>从三个实坐标的局部块构造全局算子，推导移动采样网格带来的秩一项，比较按需计算参数列与复用反力伴随的成本，并用单点算例核对主机与设备是否使用同一份柔度。</li>
 <li><strong>闭合残差很小，横向切力就正确吗？</strong> <a href="#jenkins-closure">双圆盘几何初值</a>解释弱收缩时的伪切力，逐个采样点验证几何初值，再重放整个周期。</li>
 <li><strong>三个共振峰，还是一次时间离散误差？</strong> <a href="#lab19">实验 19</a>以分段解析基准分辨伪峰，再对照<a href="#shroud-peaks">双切向峰值、灵敏度和全阶回代</a>。</li>
 <li><strong>扫频遇到折返以后怎么办？</strong> <a href="#shroud-branches">相位延拓</a>从一条低幅解连续穿过两处折点，寻找同频的另外两条解。</li>
@@ -11790,8 +11790,49 @@ F_t(E,N,\mu)=\mu F_t(E/\mu,N,1),\qquad
 </tr>
 </tbody>
 </table>
-<p>表中 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>μ</mi><mo>&gt;</mo><mn>0</mn></mrow><annotation encoding="application/x-tex">\mu&gt;0</annotation></semantics></math>，不含残差、频率列和 Krylov 乘法。构造平衡模型时，可写柔度或视图会复制成只读快照，以免延迟求值读到外部改动。传入自有存储的只读柔度可复用，使用期间不能重新开放写入。更换频率或柔度要重建模型。 以 384 点、三阶、复双精度为例，每份柔度约 81 MiB，首次取列前另存四组局部力偏导约 0.25 MiB。若始终要全部显式列，这项改动没有减少矩阵乘法。</p>
+<p>表中 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>μ</mi><mo>&gt;</mo><mn>0</mn></mrow><annotation encoding="application/x-tex">\mu&gt;0</annotation></semantics></math>，不含残差、频率列和 Krylov 乘法。平衡残差、正反向切线和延迟读取的参数列必须使用同一份柔度。模型构造时将外部数组复制到不可写的字节缓冲区。已有同类缓冲区时直接复用，例如以 <code>eq.g</code> 构造其他求解模式。更换频率或柔度要重建模型，不能给 <code>eq.g</code> 重新赋值。 以 384 点、三阶、复双精度为例，每份柔度约 81 MiB，首次取列前另存四组局部力偏导约 0.25 MiB。若始终要全部显式列，这项改动没有减少矩阵乘法。</p>
 <p>用<a href="../research/cuda_fem/warp_distributed_scale.py">制造解</a>的 <code>problem(384)</code> 固定三阶、128 个相位区间和同一条轨道。对照 <code>db64d70</code>，在 Core Ultra 9 290HX Plus 和 RTX 5090 Laptop 上各预热一次，同一进程交替顺序测十对，BLAS 单线程，CUDA 在计时两端同步。仅计 <code>linearize(q)</code>，CPU 中位数从 166.64 降至 136.81 ms，Warp CUDA 从 138.61 降至 116.97 ms。若再读取全部四列，CPU 为 167.57 与 166.33 ms，CUDA 为 144.46 与 142.67 ms，四分位区间均有重叠。 384 点的最大位移残差为 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>2.23</mn><mo>×</mo><msup><mn>10</mn><mrow><mi>−</mi><mn>16</mn></mrow></msup></mrow><annotation encoding="application/x-tex">2.23\times10^{-16}</annotation></semantics></math> µm 以内，四个导数与逐列收缩之差均小于 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msup><mn>10</mn><mrow><mi>−</mi><mn>15</mn></mrow></msup><annotation encoding="application/x-tex">10^{-15}</annotation></semantics></math>。同期还有其他测试负载，计时不含模型构造、完整 Newton 或有限元分解。128 点的 CUDA 线性化仅有 6 对改善，不能外推固定加速比。</p>
+<h2>为何只读的柔度仍可能变化？</h2>
+<p>NumPy 数组先生成可写视图，再将原数组置为只读，已有视图仍能写入。若把该数组直接交给模型，外部写入可能发生在首次读取两个参数列之间，或在向设备上传柔度之后。缓存和重新计算将使用不同的物理系统。</p>
+<p>单点、单位面积、无摩擦，取法向刚度和预载为 1。静态反力已扣去预载，故闭合区内 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>F</mi><mi>n</mi></msub><mo>=</mo><msub><mi>k</mi><mi>n</mi></msub><msub><mi>q</mi><mi>n</mi></msub></mrow><annotation encoding="application/x-tex">F_n=k_n q_n</annotation></semantics></math>。保留直流和一阶，振荡量均为零。固定 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>q</mi><mi>n</mi></msub><mo>=</mo><mn>0.5</mn></mrow><annotation encoding="application/x-tex">q_n=0.5</annotation></semantics></math>、<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>G</mi><mrow><mi>n</mi><mi>n</mi></mrow></msub><mo>=</mo><mn>0.125</mn></mrow><annotation encoding="application/x-tex">G_{nn}=0.125</annotation></semantics></math>、自由位移 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mn>0.5625</mn><annotation encoding="application/x-tex">0.5625</annotation></semantics></math>。解析解满足</p>
+<p><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>R</mi><mi>n</mi></msub><mo>=</mo><mo stretchy="false" form="prefix">(</mo><mn>1</mn><mo>+</mo><msub><mi>G</mi><mrow><mi>n</mi><mi>n</mi></mrow></msub><msub><mi>k</mi><mi>n</mi></msub><mo stretchy="false" form="postfix">)</mo><msub><mi>q</mi><mi>n</mi></msub><mo>−</mo><mn>0.5625</mn><mo>=</mo><mn>0</mn><mo>,</mo><mspace width="2.0em"></mspace><msub><mi>J</mi><mrow><mi>n</mi><mi>n</mi></mrow></msub><mo>=</mo><mn>1.125</mn><mo>,</mo><mspace width="2.0em"></mspace><msub><mi>∂</mi><msub><mi>k</mi><mi>n</mi></msub></msub><msub><mi>R</mi><mi>n</mi></msub><mo>=</mo><msub><mi>G</mi><mrow><mi>n</mi><mi>n</mi></mrow></msub><msub><mi>q</mi><mi>n</mi></msub><mo>=</mo><mn>0.0625</mn><mi>.</mi></mrow><annotation encoding="application/x-tex">
+R_n=(1+G_{nn}k_n)q_n-0.5625=0,\qquad
+J_{nn}=1.125,\qquad \partial_{k_n}R_n=G_{nn}q_n=0.0625 .
+</annotation></semantics></math></p>
+<p>在同一状态构造两次线性化，先读第一份刚度列，再通过原视图把输入柔度改成 0.5，最后读第二份。下表为 <a href="../tests/test_distributed_balance.py">CPU 测试</a>与 <a href="../tests/test_warp_distributed.py">Warp 测试</a>所针对的失配。单点对照使用 Warp 的 CPU 设备。</p>
+<table>
+<thead>
+<tr>
+<th>核对量</th>
+<th style="text-align: right;">直接复用只读原数组</th>
+<th style="text-align: right;">固定柔度快照</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>重新代入方程的残差</td>
+<td style="text-align: right;">0.1875</td>
+<td style="text-align: right;">0</td>
+</tr>
+<tr>
+<td>主机与 Warp 的法向切线</td>
+<td style="text-align: right;">1.5 和 1.125</td>
+<td style="text-align: right;">均为 1.125</td>
+</tr>
+<tr>
+<td>先读与后读的刚度列</td>
+<td style="text-align: right;">0.0625 和 0.25</td>
+<td style="text-align: right;">均为 0.0625</td>
+</tr>
+<tr>
+<td>单位法向伴随的负收缩</td>
+<td style="text-align: right;">−0.25</td>
+<td style="text-align: right;">−0.0625</td>
+</tr>
+</tbody>
+</table>
+<p>恒定压缩没有相位离散误差或分支切换。另用非对称复柔度、开离与滑移并存的三点工况逐列核对主机和设备。快照的代价是普通只读输入也要在构造时复制一次，不增加每次线性化的柔度副本。</p>
+<pre class="bash"><code>python -m unittest tests.test_distributed_balance tests.test_warp_distributed tests.test_shroud_peaks</code></pre>
 <h2>4　可直接运行的例子</h2>
 <p>一个接头，两阶谐波，外力只激励基波。以下示范面平均轴向相对位移的模。叶冠 EO4 中两侧反相，单叶轴向振幅还需除二。</p>
 <pre class="python"><code>import numpy as np

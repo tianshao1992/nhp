@@ -34,6 +34,15 @@ python -m docs.build_pages
 
 </details>
 
+## 2026-12-29 · 气动激励方向与行波
+
+**影响** 合入[外部压力映射](research/mistuning/pressure.md)和[叶片气动系数](research/mistuning/aero.md)，区分外部激励、行波阶次和运动相关的气动力。
+
+**复核** 本机执行 `python -m unittest tests.test_aero tests.test_pressure_map tests.test_wave_mistuning`，18 项通过。使用已有 TD-45 数据核对表面方向、复力投影和单叶悬臂响应，未重算流场。
+
+- [169d250](https://github.com/tianshao1992/nhp/commit/169d250499fa5cd9f617d737486ecfe60a4d7c25) Merge main through 20070c9 and verify pressure mapping and wave orientation
+- [20070c9](https://github.com/tianshao1992/nhp/commit/20070c9553a399241b57412d03b7b622eb81024a) Separate external pressure mapping, travelling wave orientation and blade aerodynamic feedback
+
 ## 2026-12-29 · 叶身刚度和接头预压的共同失谐
 
 **影响** 将[八叶盘接触算例](research/mistuning/contact.md)合入研发分支。逐叶改变刚度时重新装配整环，结合接头张开时长与功率平衡核对非线性响应。
