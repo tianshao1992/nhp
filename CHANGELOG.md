@@ -34,6 +34,28 @@ python -m docs.build_pages
 
 </details>
 
+## 2026-12-29 · 双切向小力闭合、摩擦圆与直流偏置
+
+**影响** [离散返回和解析切线](docs/jenkins_tangent.md)按点或闭合弧缩放微小切向力，分开检查法向擦边、滑移和闭合。切向直流先留作粘着投影的目标，周期滑动和重接使用去直流的振荡量。[双圆盘初值](docs/jenkins_closure.md)的旧偏置对照按新坐标复算。法向幅值由 `hypot` 计算。接口保持不变，连续积分未应用分点缩放。
+
+**复核** 四步圆周解的假粘着曾产生零平衡残差，峰值切力却达三倍半径。修复后拒绝该点，正确自由响应从九成振幅起步三次校正收敛。运行 `python -m unittest tests.test_jenkins_closure tests.test_jenkins_tangent tests.test_warp_periodic tests.test_distributed_balance`，含二阶横向扰动、开离、远距离投影和极端法向振幅。扩大回归 121 项通过，另在 CUDA 上实测 4 项。只核实指定离散支与相应导数。
+
+- [b02171f](https://github.com/tianshao1992/nhp/commit/b02171f36f93e92fa86a2879c1ba0e579d3ff365) Separate shear bias from cyclic motion and project stick means without cancellation
+- [07735e2](https://github.com/tianshao1992/nhp/commit/07735e2f149886441719087f3cb444277153d819) Scale sampled friction disks per point to reject false stick and false Newton convergence
+
+## 2026-12-29 · 叶冠开离、热态材料与双燕尾接触路径
+
+**影响** 合入[短时开离与周期解](research/mistuning/contact_window.md)、[热态 Rotor 67](docs/rotor_material.md)、[双燕尾接触路径](research/mistuning/botto_path.md)及[模态修正](research/mistuning/botto_ritz.md)。TD-45 归档读取的主线与本分支补丁相同。两次合并都保留了双方的开发历史。
+
+**复核** 启用公开 H8 网格与双燕尾原始输入。`python -m unittest tests.test_botto_path tests.test_botto_ritz tests.test_botto_static tests.test_botto_friction` 通过 20 项。`python -m unittest tests.test_material_tangent tests.test_contact_window_rotor tests.test_contact_return_rotor tests.test_contact_survey_rotor tests.test_mistuned_contact tests.test_contact_path` 通过 47 项。材料切线中的合成算例验证离散实现，未独立重算全部热态与周期支研究数据。
+
+- [c8edafc](https://github.com/tianshao1992/nhp/commit/c8edafc452d804f8990e8ef89c4f53e53bffdb0d) Merge main through 81829de and verify hot rotor material sensitivity and shroud event windows
+- [81829de](https://github.com/tianshao1992/nhp/commit/81829dedc511efe3581fb0a6f9eea17a4bfbb981) Rebalance hot Rotor 67 blade materials and enrich wave bases at fixed rank
+- [84785e2](https://github.com/tianshao1992/nhp/commit/84785e2eb6326a54bcbd2f1bbd8cef665d8a64f9) Resolve short shroud openings and verify 27 phase-aligned orbits with stick memory
+- [3ad55dd](https://github.com/tianshao1992/nhp/commit/3ad55dd6856be49434a22d0f71499ed02374148c) Merge main through 2b482e5 and check dovetail reopening paths and Ritz correction
+- [2b482e5](https://github.com/tianshao1992/nhp/commit/2b482e5082aa33796ff44c0d8c457d19a5e69736) Track seating changes and correct dovetail modes against all 278 active sets
+- [55c62b8](https://github.com/tianshao1992/nhp/commit/55c62b8df4c35e1db84aac3de50de679f13cfa3e) Read TD-45 ZIP members consistently on Linux and Windows and reject ambiguous matches
+
 ## 2026-12-29 · 弱散热下的分层净热量与均温
 
 **影响** [分层稀疏求解](docs/reuse_and_checks.md)中，常量模态的误差会被很弱的截面散热放大。`solve_layers` 对正负热源并存的列先精确累加整数或用 `math.fsum` 补偿浮点消去，再归一化。保留真实的微小净输入。接口、其他频阶和求解后端选择不变。
