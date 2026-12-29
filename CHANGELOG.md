@@ -34,6 +34,14 @@ python -m docs.build_pages
 
 </details>
 
+## 2026-12-30 · 四周期响应中的相切与接触消失
+
+**影响** 在 B05 四周期截面中用第二次接触的半角或自由极大值的间隙控制路径，连续回放核实最小周期，在相同频率重解单、双周期。相切截面保留空白稳定性判定。
+
+**复核** 已用 45 和 75 位十进制复算 21 个截面，并在两侧各检查 41 次。`python -m unittest tests.test_grazing_four tests.test_grazing_double tests.test_grazing_window` 18 项通过。只覆盖预设接触次序的局部解。
+
+- [9433e12](https://github.com/tianshao1992/nhp/commit/9433e127105f26e784ce8cf275fb52e759081bef) Track the loss of a contact over four periods and verify the shorter periods independently
+
 ## 2026-12-30 · 工业稀疏矩阵的完整收敛成本
 
 **影响** 把 Utemp20m 的固定工作量与双残差达标分开比较。新增三组进程计时和收敛教学图，区分行指针分批、求解和进程开销，说明单载荷计时与多载荷复用的区别。
