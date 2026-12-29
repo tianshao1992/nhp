@@ -34,6 +34,14 @@ python -m docs.build_pages
 
 </details>
 
+## 2026-12-30 · TD-13 四个 H97 截面的全场验证
+
+**影响** 为零预压刚度回转路径增加可选的 `--verify`。每个目标从直流到第 97 阶恢复整环位移，复核组合载荷、压力、功平衡、接触切换与重投影反力。默认入口仍只求端口。
+
+**复核** 隔离树的 64 个叶轮专项测试通过。用完整线性场实跑 `python -m research.mistuning.impeller_h97 FIELDS --verify --solver pardiso`，四个截面均通过。单调路径仍为 23/25 与 45/49。全场回代不判定跨阶收敛或动力稳定性。
+
+- [d6235f0](https://github.com/tianshao1992/nhp/commit/d6235f0a03105ada71287a553f8d48726b5d426c) Recover and check all four independently continued H97 full-ring sections
+
 ## 2026-12-30 · 多载荷块 PCG 从已知位移开始
 
 **影响** `block_pcg(solver, B, x0=X0)` 接收有限实数主机块并保留原输入。逐列用原方程的真残差和对角缩放残差验收。初始粗校正作用于缺陷，修正量加回后独立检查，必要时重启。零载荷返回零解。
