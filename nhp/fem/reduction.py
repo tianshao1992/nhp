@@ -92,11 +92,104 @@ def _fixed_modes(k, m, solve, count):
     return lam[:count], phi[:, :count]
 
 
-def craig_bampton(fe, boundary, modes, *, cuda=False, enrich=False, pardiso_threads=None):
+def _order(enrich, correction_order):
+    if correction_order is None:
+        return int(bool(enrich))
+    if (
+        isinstance(correction_order, bool)
+        or not isinstance(correction_order, Integral)
+        or correction_order < 0
+        or (enrich and correction_order == 0)
+    ):
+        raise ValueError("Expected a nonnegative correction_order, positive with enrich=True")
+    return int(correction_order)
+
+
+def _moment_solve(solve, rhs, width):
+    """cuDSS has descriptors for one or width columns, even after rank loss."""
+    count = rhs.shape[1]
+    if width is not None and 1 < count < width:
+        panel = np.zeros((len(rhs), width), order="F")
+        panel[:, :count] = rhs
+        return solve(panel)[:, :count]
+    return solve(np.asfortranarray(rhs))
+
+
+def _moments(k, m, solve, phi, correction, order, width):
+    """Extend fixed-interface modes with a deflated block Krylov sequence.
+
+    Keep the constant boundary identity separate. Only the last independent
+    block generates the next right-hand side. Reuse the original factorization.
+    """
+    start = perf_counter()
+    basis, active = phi, None
+    used, worst = 0, 0.0
+    for level in range(1, min(order, k.shape[0] - phi.shape[1]) + 1):
+        if basis.shape[1] == k.shape[0]:
+            break
+        if level == 1:
+            block = correction
+        else:
+            block = _moment_solve(solve, m @ active, width)
+            # Recheck the original mass action, including cancellation-prone columns.
+            error = _balance(
+                k, block, np.zeros_like(block), 1e-8, mass=(m, active, np.ones(active.shape[1]))
+            )
+            if not error < 1e-8:
+                raise ArithmeticError(f"Inaccurate dynamic constraint correction at order {level}")
+            worst = max(worst, error)
+        active = _extra_modes(block, basis, m)
+        if not active.shape[1]:
+            break
+        if active.shape[1] > k.shape[0] - basis.shape[1]:
+            raise ArithmeticError("Correction rank exceeds the remaining interior dimension")
+        # Reproject after rank selection. Small independent directions can
+        # magnify loss of orthogonality when the Gram matrix is ill-conditioned.
+        for _ in range(2):
+            active -= basis @ (basis.T @ (m @ active))
+        gram = active.T @ (m @ active)
+        try:
+            lower = np.linalg.cholesky((gram + gram.T) * 0.5)
+        except np.linalg.LinAlgError as exc:
+            raise ArithmeticError("Dependent directions after mass projection") from exc
+        active = np.linalg.solve(lower, active.T).T
+        basis = np.column_stack((basis, active))
+        used = level
+    gram = basis.T @ (m @ basis)
+    defect = np.max(np.abs(gram - np.eye(len(gram))))
+    if not defect < 1e-7:
+        raise ArithmeticError("Inaccurate mass orthogonality in dynamic corrections")
+    return (
+        basis,
+        worst,
+        {
+            "correction_order_used": used,
+            "correction_columns": basis.shape[1] - phi.shape[1],
+            "mass_orthogonality": defect,
+            "enrichment_s": perf_counter() - start,
+        },
+    )
+
+
+def craig_bampton(
+    fe,
+    boundary,
+    modes,
+    *,
+    cuda=False,
+    enrich=False,
+    pardiso_threads=None,
+    correction_order=None,
+    max_basis_bytes=None,
+):
     """x = V [u_b, eta]. First columns follow the supplied boundary order.
 
     Kii Ψ = −Kib, Kii Φ = Mii Φ Λ. With enrich=True append the independent
     part of R solving Kii R = Mib + Mii Ψ. Return V, fixed-interface Hz and diagnostics.
+    Without correction_order, enrich=False/True selects zero/one correction.
+    Higher orders apply Kii⁻¹ Mii to the last independent block until rank
+    saturation. max_basis_bytes caps the conservative dense output size only.
+    Temporary arrays and the sparse factors require additional memory.
     假设已消除约束和刚体模态。Kii, Mii must be real symmetric positive definite.
     默认 SuperLU。Select cuDSS with cuda=True or oneMKL PARDISO with a positive
     pardiso_threads count and MKL_RT pointing to the LP64 runtime. ARPACK stays on CPU.
@@ -115,6 +208,18 @@ def craig_bampton(fe, boundary, modes, *, cuda=False, enrich=False, pardiso_thre
     i = np.setdiff1d(np.arange(n), b)
     if isinstance(modes, bool) or not isinstance(modes, Integral) or not 0 < modes < len(i):
         raise ValueError("Choose fewer modes than interior coordinates")
+    order = _order(enrich, correction_order)
+    # Python integers prevent overflow for orders supplied as NumPy scalars.
+    bound = 8 * n * min(n, len(b) + int(modes) + order * len(b))
+    if max_basis_bytes is not None:
+        if (
+            isinstance(max_basis_bytes, bool)
+            or not isinstance(max_basis_bytes, Integral)
+            or max_basis_bytes < 1
+        ):
+            raise ValueError("Expected positive integer max_basis_bytes")
+        if bound > int(max_basis_bytes):
+            raise MemoryError(f"Dense basis bound {bound} exceeds max_basis_bytes")
     k = fe.K[i][:, i]
     m = fe.M[i][:, i]
     for a in (k, m):
@@ -126,12 +231,17 @@ def craig_bampton(fe, boundary, modes, *, cuda=False, enrich=False, pardiso_thre
     start = perf_counter()
     with _factor(k, len(b), cuda, pardiso_threads) as solve:
         psi = solve(rhs)
-        if enrich:
+        if order:
             mib = fe.M[i][:, b].toarray()
             correction_rhs = np.asfortranarray(mib + m @ psi)
             correction = solve(correction_rhs)
         split = perf_counter()
         lam, phi = _fixed_modes(k, m, solve, modes)
+        if order > 1:
+            extended, higher_error, diagnostics = _moments(
+                k, m, solve, phi, correction, order, len(b) if cuda else None
+            )
+
     end = perf_counter()
 
     # 检验静力、模态与修正方程 / Check each right-hand side before projection.
@@ -143,17 +253,25 @@ def craig_bampton(fe, boundary, modes, *, cuda=False, enrich=False, pardiso_thre
     }
     if not (stats["static_residual"] < 1e-8 and stats["modal_residual"] < 1e-6):
         raise ArithmeticError(f"check Kii, Mii and the solve, got {stats}")
-    if enrich:
+    if order:
         stats["correction_residual"] = _balance(
             k, correction, mib, 1e-8, mass=(m, psi, np.ones(len(b)))
         )
         if not stats["correction_residual"] < 1e-8:
             raise ArithmeticError("inaccurate dynamic constraint correction")
-        phi = np.column_stack((phi, _extra_modes(correction, phi, m)))
+        if order == 1:
+            phi = np.column_stack((phi, _extra_modes(correction, phi, m)))
+        else:
+            stats.update(diagnostics)
+            stats["modes_s"] -= diagnostics["enrichment_s"]
+            stats["correction_residual"] = max(stats["correction_residual"], higher_error)
+            phi = extended
 
     # 恢复物理行序 / Columns start with the requested boundary displacements.
     v = np.zeros((n, len(b) + phi.shape[1]))
     v[b, : len(b)] = np.eye(len(b))
     v[i, : len(b)] = psi
     v[i, len(b) :] = phi
+    if correction_order is not None or max_basis_bytes is not None:
+        stats.update(basis_bound_bytes=bound, basis_bytes=v.nbytes)
     return v, np.sqrt(lam) / (2 * np.pi), stats

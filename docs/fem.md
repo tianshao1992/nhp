@@ -331,6 +331,54 @@ $V$ 的物理行序与原矩阵相同，前几列按 `boundary` 的输入顺序�
 - 此接口处理双精度实对称正定的内部刚度块，使用 32 位索引。它不能用来分解跨越共振后的不定动刚度、一般复数行波块或非对称摩擦切线。检查计算模式时见[叶盘与矩阵类型](rotor_fem.md)。
 - 每次调用仅分解一次 $K_{ii}$。静力与惯性修正批量回代，ARPACK 每次只取一列。[cuDSS 后端](../nhp/fem/_cudss.py)在同一 CUDA 流上复用这块显存，返回独立的主机数组。分解和求解均检查 cuDSS 状态，退出时释放句柄。改变刚度、约束或界面后须重新分解。
 
+### 高阶惯性修正与全场平衡
+
+当关心端口以外的位移或内力时，还应把降阶位移代回原方程。端口误差很小时，正交补空间仍可能有明显的力残差。对于内部无外载的线性无阻尼子结构，在静力点附近展开内部约束映射
+
+$$
+T(s)=(K_{ii}-sM_{ii})^{-1}(-K_{ib}+sM_{ib}),\qquad s=\omega^2 .
+$$
+
+零阶为 $\Psi$，一阶满足 $K_{ii}R_1=M_{ib}+M_{ii}\Psi$，之后满足 $K_{ii}R_{j+1}=M_{ii}R_j$。在每级保留已有空间之外的独立方向 $Q_j$，下一次只需解 $K_{ii}Z=M_{ii}Q_j$。固定界面模态空间在该逆作用下保持不变。若数值上舍弃了近相关列，高次系数的再现也会受截断影响。
+
+~~~python
+from nhp.fem import craig_bampton
+from research.cuda_fem.correction_order import chain
+
+fe, ports = chain()
+V, fixed_hz, stats = craig_bampton(
+    fe, ports, 4, correction_order=3, max_basis_bytes=128 * 1024
+)
+print(V.shape, stats["correction_order_used"], stats["basis_bytes"])
+~~~
+
+未指定 `correction_order` 时，原有 `enrich=False` 与 `enrich=True` 分别对应 0 级和 1 级。显式阶数应为非负整数，`enrich=True` 与 0 级冲突。2 级及以上仍只分解一次 $K_{ii}$。高阶路径用质量正交投影去掉已有方向，以各候选列的原质量范数归一化。投影后质量 Gram 矩阵的特征值须超过 $10^{-12}\max(1,\lambda_{\max})$，再作两次正交投影和 Cholesky 归一化。没有剩余独立方向或内部空间已满时提前结束。质量正交误差按 Gram 矩阵与单位阵之差的最大元素绝对值检查，要求低于 $10^{-7}$。
+
+- 新增的 `correction_order_used` 是最高的非空修正级，`correction_columns` 是这些级实际增加的列数。`correction_residual` 包含全部已求修正方程的最差列，门槛仍为 $10^{-8}$。`enrichment_s` 单列高阶路径中的扩充和复核耗时，第一组回代仍归入 `static_s`。这些附加诊断针对请求 2 级及以上的调用。
+- 若全阶维数为 $n$、端口数为 $b$、固定界面模态数为 $m$、修正阶数为 $p$，最终双精度稠密基底的保守上界为 $8n\min(n,b+m+pb)$ 字节。指定 `max_basis_bytes` 后，上界超限会在分解前报告 `MemoryError`，即使后续可能发生秩亏。显式给出阶数或内存限制时，`basis_bound_bytes` 与 `basis_bytes` 分别报告上界和实际基底字节数。该限制仅约束最终基底，稀疏因子、投影、正交化临时数组和设备工作区还需额外空间。
+
+[独立算例](../research/cuda_fem/correction_order.py)用 96 个质量块串联，质量从 0.9 到 1.1 kg 线性分布。相邻弹簧为 1 N/m，每块另有 0.2 N/m 对地刚度，两端各额外接地 1 N/m。右端与左端分别施加 1、0.2 N，保留这两个端口和 4 个固定界面模态。以完整稠密动刚度解为参照。表中误差均为相对二范数，全场残差为 $\|(K-\omega^2 M)Vq-f\|_2/\|f\|_2$。
+
+| 修正级数 | 维数 | 0.30 rad/s 端口误差 | 0.30 rad/s 全场位移误差 | 0.30 rad/s 全场残差 | 0.65 rad/s 全场残差 |
+|---:|---:|---:|---:|---:|---:|
+| 0 | 6 | 1.04e-2 | 1.60e-1 | 7.42e-2 | 0.600 |
+| 1 | 8 | 1.77e-4 | 2.10e-2 | 9.84e-3 | 0.751 |
+| 2 | 10 | 2.79e-6 | 2.61e-3 | 1.24e-3 | 0.619 |
+| 3 | 12 | 4.23e-8 | 3.19e-4 | 1.54e-4 | 0.724 |
+| 6 | 18 | 1.06e-13 | 4.67e-7 | 2.48e-7 | 0.539 |
+
+![接地质量链在两个驱动频率的端口相对误差和全场相对残差随修正阶数的变化](figures/cb_corrections.svg)
+
+在 0.30 rad/s，3 级时端口误差已小于 $10^{-7}$，全场力残差仍超过 $10^{-4}$。在 0.65 rad/s，3 级投影残差约 $1.5\times10^{-16}$，同时全场残差约 0.724。静力点展开无法保证跨过极点后的精度。遇到这类工况，可增加覆盖目标频段的固定界面模态，再按目标频率和物理量验算。低频点上的结果不能证明高次谐波或不同接触解支收敛。
+
+~~~bash
+python -m research.cuda_fem.correction_order
+python -m research.cuda_fem.correction_order --figure docs/figures/cb_corrections.svg
+python -m unittest discover -s tests -p test_correction_order.py
+~~~
+
+第二条命令需要 Matplotlib。[回归测试](../tests/test_correction_order.py)包括质量耦合、近相关和微弱独立列、边界顺序、秩耗尽、分解前内存限制及错误修正拒绝。固定宽度设备回代先由主机替身核对参数，再用真实 cuDSS 比较四个频点上从端口力到全场位移的映射。用 `python -m unittest tests.test_fem_reduction.ReductionTests.test_cudss_and_lu_agree_on_physical_ports` 检查二级和五级修正，以及三个端口仅有两个独立方向的情形。该检查要求只分解一次，映射相对差小于 $10^{-9}$。缺少 CUDA 时会跳过。此处比较两种线性求解后端，还需另查上表的截断误差。
+
 ### 刚度很大时，固定界面残差为何会显示为零？
 
 单根极硬的弹簧使两个内部坐标几乎同步。弹簧力由两个接近的数之差决定，分别计算刚度乘积再相减会丢掉小量。取内部刚度 $K_{ii}=\begin{bmatrix}s+1&-s\\-s&s+1\end{bmatrix}$、单位质量和右端 $(1,0)^T$。对返回列 $(x,y)$，用存储浮点数的精确有理数值复算

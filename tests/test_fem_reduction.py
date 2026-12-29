@@ -158,6 +158,33 @@ class ReductionTests(unittest.TestCase):
 
             np.testing.assert_allclose(compliance(w), compliance(v), atol=1e-11, rtol=1e-10)
 
+        # Rank loss after the first correction: two independent columns must
+        # still be submitted to cuDSS using the original three-column panel.
+        from research.cuda_fem.correction_order import chain, dependent
+
+        for fe, ports, modes in ((*chain(), 4), (dependent(), [0, 1, 2], 1)):
+            for order in (2, 5):
+                with self.subTest(ports=ports, order=order):
+                    v, hz, _ = craig_bampton(fe, ports, modes, correction_order=order)
+                    with patch.object(cudss, "execute", wraps=cudss.execute) as execute:
+                        w, gpu_hz, report = craig_bampton(
+                            fe, ports, modes, correction_order=order, cuda=True
+                        )
+                    phases = [call.args[1] for call in execute.call_args_list]
+                    self.assertEqual(phases.count(cudss.Phase.FACTORIZATION), 1)
+                    self.assertEqual(v.shape, w.shape)
+                    self.assertEqual(report["correction_columns"], 2 * order)
+                    np.testing.assert_allclose(gpu_hz, hz, rtol=1e-10)
+                    for freq in (0.1, 0.3, 0.45, 0.65):
+                        z = fe.K - freq**2 * fe.M
+
+                        def transfer(q):
+                            return q @ np.linalg.solve(q.T @ (z @ q), q[ports].T)
+
+                        cpu = transfer(v)
+                        relative = np.linalg.norm(transfer(w) - cpu) / np.linalg.norm(cpu)
+                        self.assertLess(relative, 1e-9)
+
     @unittest.skipUnless(CUDA, "optional CUDA solver")
     def test_cudss_block_vector_block_and_lifetime(self):
         import cupy as cp
