@@ -23,6 +23,40 @@ def phases(run):
 
 
 class PardisoChecks(unittest.TestCase):
+    def test_failed_transpose_resets_phase_control(self):
+        with patch.object(_pardiso, "_runtime") as load:
+            driver = load.return_value.pardiso
+            with _pardiso.sequence(stiffness().astype(complex)) as solve:
+                ip = driver.call_args.args[11]
+                driver.side_effect = RuntimeError("interrupted solve")
+                with self.assertRaisesRegex(RuntimeError, "interrupted solve"):
+                    solve(np.ones(7), trans="T")
+                driver.side_effect = None
+                self.assertEqual(ip[11], 0)
+
+    def test_transpose_is_only_active_during_the_requested_solve(self):
+        statuses = []
+
+        def inspect(*args):
+            phase = ct.cast(args[4], ct.POINTER(ct.c_int))[0]
+            statuses.append((phase, args[11][11]))
+            if phase == 33:
+                ct.memset(args[14], 0, 7 * 16)
+
+        k = stiffness().astype(complex)
+        with patch.object(_pardiso, "_runtime") as load:
+            load.return_value.pardiso.side_effect = inspect
+            with _pardiso.sequence(k) as solve:
+                for trans in ("T", "N", "H"):
+                    solve(np.ones(7), trans=trans)
+                with self.assertRaises(ValueError):
+                    solve(np.ones(7), trans="X")
+                solve.refactor(k)
+                solve(np.ones(7))
+        self.assertEqual(
+            statuses, [(11, 0), (22, 0), (33, 2), (33, 0), (33, 1), (22, 0), (33, 0), (-1, 0)]
+        )
+
     def test_symbolic_only_wide_counts_and_one_based_csr(self):
         k = stiffness()
         seen = []
@@ -170,6 +204,20 @@ class PardisoChecks(unittest.TestCase):
 
 @unittest.skipUnless(os.getenv("MKL_RT"), "Set MKL_RT to test oneMKL PARDISO")
 class PardisoNativeTests(unittest.TestCase):
+    def test_general_transpose_conjugate_and_default_are_distinct(self):
+        k = csr_matrix(np.array([[3 + 2j, 1 - 3j], [2 + 1j, 5 + 0.4j]]))
+        b = np.array([[1j, 3.0], [1.0, 2.0 - 1j]])
+        with _pardiso.sequence(k, 1) as solve:
+            for i in range(2):
+                a = (1 + i * 0.4j) * k
+                if i:
+                    solve.refactor(a)
+                for trans, matrix in (("T", a.T), ("H", a.conj().T), ("N", a)):
+                    np.testing.assert_allclose(
+                        matrix @ solve(b, trans=trans), b, atol=1e-12, rtol=1e-12
+                    )
+                np.testing.assert_allclose(a @ solve(b[:, 0]), b[:, 0], atol=1e-12, rtol=1e-12)
+
     def test_native_symbolic_statistics(self):
         k = stiffness()
         estimate = pardiso_memory(k, 1)

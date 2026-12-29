@@ -103,6 +103,8 @@ def sequence(first, threads=None):
     Phase 22 factors the first matrix and each update. Keep explicit zeros at
     cancellations so the pattern stays fixed. Verify each frequency's residual.
     Perturbed complex pivots raise ArithmeticError. Rescale or factor separately.
+    For a complex matrix, solve(b, trans="T") uses Aᵀ and "H" uses Aᴴ.
+    Each call defaults to "N", including after a transposed solve or refactor.
     更新失败后须重新进入上下文，不允许用旧因子继续回代。
     """
     return _factor(first, threads, varying=True)
@@ -164,8 +166,10 @@ class _Solve:
         self._call(22)
         self._valid = True
 
-    def __call__(self, b):
+    def __call__(self, b, *, trans="N"):
         self._check()
+        if trans not in ("N", "T", "H"):
+            raise ValueError("Expected trans='N', 'T' or 'H'")
         n, dtype = self._a.shape[0], self._a.dtype
         b = np.asarray(b)
         if b.ndim not in (1, 2) or len(b) != n or not 1 <= b.size // n <= _MAX_INT:
@@ -175,7 +179,7 @@ class _Solve:
         b = np.asfortranarray(b, dtype=dtype)
         if not np.isfinite(b).all():
             raise ValueError("Expected finite right-hand sides")
-        x = self._call(33, b)
+        x = self._call(33, b, trans=trans)
         if not np.isfinite(x).all():
             raise ArithmeticError("Non-finite PARDISO solution")
         return x
@@ -219,9 +223,12 @@ def _factor(k, threads, *, varying, budget=None):
     def number(value):
         return ct.byref(integer(value))
 
-    def call(phase, b=dummy):
+    def call(phase, b=dummy, *, trans="N"):
         x = np.empty_like(b)
         error = integer()
+        # iparm(12) in Fortran. For real SPD all three operators coincide.
+        if general:
+            ip[11] = {"N": 0, "T": 2, "H": 1}[trans]
         if threads is not None:
             previous = lib.MKL_Set_Num_Threads_Local(threads)
         try:
@@ -244,6 +251,8 @@ def _factor(k, threads, *, varying, budget=None):
                 ct.byref(error),
             )
         finally:
+            if general:
+                ip[11] = 0
             if threads is not None:
                 lib.MKL_Set_Num_Threads_Local(previous)
         if error.value:
