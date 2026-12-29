@@ -34,6 +34,14 @@ python -m docs.build_pages
 
 </details>
 
+## 2026-12-30 · 下擦边附近的单周期与双周期对照
+
+**影响** B05 允许连续两次接触的时长不同，按指定不对称度反求频率，用增广矩阵指数连续回放。增加同频单周期参照、开闭符号、最小周期与耗散行列式检查，示例依赖显式包含 mpmath。
+
+**复核** 已执行 `python -m unittest tests.test_grazing_double tests.test_grazing_window`，12 项通过。对照 23 个截面各自 45、75 位十进制计算。仅适用于指定的横穿几何，失稳迹象本身不能确定下一阶周期。
+
+- [4bdf03f](https://github.com/tianshao1992/nhp/commit/4bdf03f04cb25429c8f99d74504c0e22504ab51f) Resolve distinct one-turn and two-turn trajectories next to lower grazing
+
 ## 2026-12-30 · 合并后的复数回代与短接触交叉验收
 
 **影响** 增加复动态刚度重分解后的转置方向复位、重复 CSR 输入不变性和接触初值预测、Krylov 求解、反力精修的交叉回归。另按原始扫频输入将 B05 下擦边示例的起始频率更正为 8π rad/s。
