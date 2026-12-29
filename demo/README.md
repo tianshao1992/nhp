@@ -13,6 +13,8 @@ python -m demo.basics.run 05 --derivatives analytic --no-show
 
 教程与基础算例的网页分别在 `demo/results/tutorials/index.html` 和 `demo/results/basics/index.html`。省略 `demo.basics` 后的编号会运行全部 14 本。最后一条命令用同一个 [05 · 单侧间隙 Notebook](basics/05_gap_1d.ipynb) 导出数据和图。可用 `python -m demo.basics.run 05 --help` 查看参数。
 
+[同阶解和带外力的对照](../docs/stop_balance.md) · [单侧和双侧限位复算](stop_balance.py)
+
 [极短接触弧](../docs/short_arc.md) · [70 位精度复算](gap_short_arc.py)
 
 ## 按问题选择
