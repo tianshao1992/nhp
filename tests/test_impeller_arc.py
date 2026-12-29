@@ -202,3 +202,94 @@ class LocalTurnTests(unittest.TestCase):
         with patch.object(self.arc, "intersect", side_effect=ArithmeticError("changed slip")):
             with self.assertRaisesRegex(ArithmeticError, "changed slip"):
                 check.refine_turn(self.arc, self.left, self.right, self.target, levels=3)
+
+
+class RebuiltFieldsTests(unittest.TestCase):
+    """An analytic H1 normal pulse with a statically compliant support."""
+
+    def setUp(self):
+        self.k = 5e6
+        self.beta = 1e-3
+        self.seed = self.root(self.beta)
+        self.g = self.seed[0][0, 1].real + 0.1 * self.seed[1][0, 1].real
+        self.source = self.arc(0.0)
+
+    def root(self, beta):
+        q = np.array([[0, -np.cos(beta)], [0, 1]], dtype=complex)
+        dc = self.k * (sin(beta) - beta * np.cos(beta)) / pi
+        harmonic = self.k * (beta - sin(beta) * np.cos(beta)) / pi
+        return q, np.array([[0, dc], [0, harmonic]], dtype=complex), 1e-6 * q
+
+    def arc(self, shift):
+        free = 1e-6 * np.array([[0, self.g + shift], [0, 1]], dtype=complex)
+        flex = 1e-6 * np.array([np.diag([0, 0.1]), np.zeros((2, 2))], dtype=complex)
+        ports = joint.Ports(1.0, np.zeros(1), np.eye(2), free, flex)
+        return StiffnessArc(ports, 1, 0.0, scale=0.018)
+
+    def test_tiny_shift_breaks_frozen_history_but_correction_agrees_with_scalar_root(self):
+        shift = 2e-9
+        new = self.arc(shift)
+        law = new._law(self.k)
+        q, r, _ = self.seed
+        frozen = q.copy()
+        frozen[0, 1] += shift
+        phase, duration = joint.switch_change(law, q, frozen)
+        self.assertGreater(phase, 1e-6)
+        self.assertGreater(duration, 1e-3)
+        with self.assertRaisesRegex(ArithmeticError, "history"):
+            joint.check_history(law, q, frozen)
+
+        def equation(beta):
+            x, force, _ = self.root(beta)
+            return x[0, 1].real + 0.1 * force[0, 1].real - self.g - shift
+
+        beta = brentq(equation, 0.0009, 0.0011, xtol=1e-15)
+        corrected = new.replay(self.source, self.k, self.seed)
+        q1, r1, _ = corrected.solution
+        expected = self.root(beta)
+        np.testing.assert_allclose(q1, expected[0], rtol=0, atol=2e-14)
+        np.testing.assert_allclose(r1, expected[1], rtol=0, atol=1e-11)
+        self.assertLess(np.max(abs(q1 - q)), 2e-11)
+        self.assertGreater(np.max(abs(r1 - r)), 3e-8)
+        self.assertLess(corrected.force_error, 1e-10)
+        self.assertLess(joint.switch_change(law, q, q1)[0], 2e-8)
+
+    def test_invalid_old_probe_fails_before_force_correction(self):
+        new = self.arc(2e-9)
+        q, r, y = self.seed
+        with (
+            patch.object(new.ports, "polish") as polish,
+            self.assertRaisesRegex(ArithmeticError, "recovered motion"),
+        ):
+            new.replay(self.source, self.k, (q, r, y + 2e-12))
+        polish.assert_not_called()
+
+    def test_incompatible_model_or_large_change_is_not_a_restart(self):
+        def variant(**changes):
+            fields = {**vars(self.source.ports), **changes}
+            return StiffnessArc(joint.Ports(**fields), 1, 0.0, scale=0.018)
+
+        for key in ("hz", "mass", "p"):
+            new = variant(**{key: getattr(self.source.ports, key) + 0.01})
+            with self.assertRaisesRegex(ValueError, "configuration"):
+                new.replay(self.source, self.k, self.seed)
+        new = StiffnessArc(self.source.ports, 1, 1.0, scale=0.018)
+        with self.assertRaisesRegex(ValueError, "preload"):
+            new.replay(self.source, self.k, self.seed)
+        with self.assertRaisesRegex(ValueError, "operator"):
+            self.arc(-6e-7).replay(self.source, self.k, self.seed)
+        with self.assertRaisesRegex(ValueError, "operator"):
+            variant(flex=1.01 * self.source.ports.flex).replay(self.source, self.k, self.seed)
+
+    def test_far_probe_rejected_even_when_contact_is_unchanged(self):
+        def two_sectors(extra):
+            a = self.source.ports
+            free = np.pad(a.free, ((0, 0), (0, 2)))
+            free[1, -1] = extra
+            flex = np.pad(a.flex, ((0, 0), (0, 2), (0, 0)))
+            ports = joint.Ports(1.0, np.zeros(2), np.eye(2, 4), free, flex)
+            return StiffnessArc(ports, 1, 0.0, scale=0.018)
+
+        q, r, y = self.seed
+        with self.assertRaisesRegex(ArithmeticError, "physical probes"):
+            two_sectors(2e-13).replay(two_sectors(0.0), self.k, (q, r, np.pad(y, ((0, 0), (0, 2)))))

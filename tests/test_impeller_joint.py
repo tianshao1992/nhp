@@ -142,6 +142,14 @@ class JointTests(unittest.TestCase):
         residual, err, *_ = joint.verify(part, rows, ports, law, a, fields)
         self.assertLess(max(residual, err), 1e-8)
         q, r, y = a
+        self.assertEqual(
+            joint.verify(part, rows, ports, law, a, fields, original_motion=q)[0], residual
+        )
+        with self.assertRaisesRegex(ArithmeticError, "original contact"):
+            joint.verify(part, rows, ports, law, a, fields, original_motion=q + 1e-5)
+        for original in (q[1:], q * np.nan, q + 1j):
+            with self.assertRaisesRegex(ValueError, "original contact"):
+                joint.verify(part, rows, ports, law, a, fields, original_motion=original)
         bad = q.copy()
         bad[0, 1] += 10.0
         with self.assertRaisesRegex(ArithmeticError, "contact displacement"):

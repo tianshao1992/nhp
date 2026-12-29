@@ -144,6 +144,33 @@ class StiffnessArc:
             raise ValueError("Expected positive finite stiffness and sign ±1")
         return self._accept(ky, solution, np.r_[np.zeros(2 * self.g.size), sign])
 
+    def replay(self, source, ky, solution, *, sign=1):
+        """Recheck an old root, then correct its reaction on rebuilt linear fields.
+
+        Both arcs must represent the same physical model. The operator check
+        catches gross mismatches but cannot authenticate mesh or load provenance.
+        This is not a step in stiffness, preload or truncation order.
+        """
+        a, b = source.ports, self.ports
+        if (
+            source.order != self.order
+            or source.preload != self.preload
+            or a.hz != b.hz
+            or not np.array_equal(a.mass, b.mass)
+            or not np.array_equal(a.p, b.p)
+        ):
+            raise ValueError("Replay requires the same order, preload and port configuration")
+        for previous, current in ((source.G, self.G), (source.g, self.g)):
+            if not np.max(abs(previous - current)) <= 1e-8 * np.max(abs(previous)):
+                raise ValueError("Rebuilt port operator or free response changed")
+        # polish only needs q and r. Reject inconsistent old physical probes too.
+        checked = source.start(ky, solution)
+        updated = self.ports.polish(self._law(ky), checked.solution)
+        result = self.start(ky, updated, sign=sign)
+        if not np.max(abs(result.solution[2] - checked.solution[2])) <= 1e-13:
+            raise ArithmeticError("Replayed physical probes left the local neighborhood")
+        return result
+
     def _check(self, point):
         if point._owner is not self._owner:
             raise ValueError("Point from a different continuation")

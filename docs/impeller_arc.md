@@ -129,3 +129,60 @@ python -m unittest -v tests.test_impeller_arc tests.test_impeller_stiffness
 ~~~
 
 上面的解析小模型和回归均无需外部数据。TD-13 需按[线性场准备方法](impeller_stiffness.md)准备至 H97 的同一组柔度，并先取得目标事件支的平衡初值。弧长接口只延续输入的局部解支，无法从任意单调路径自动发现所有根。原始网格、已计算的柔度与初始解不随这些回归分发。
+
+## 重建线性场后，为什么要重新校正反力？
+
+先考虑一个有闭式力系数的短接触。法向位移为 $x(\theta)=x_0+\cos\theta$ µm，$x_0=-\cos\beta$，$\beta=10^{-3}$ rad。零预压、切向静止，$k=5\times10^6$ N/µm，法向力取 $k\max(x,0)$。只保留直流与基频，法向静柔度 $G_0=0.1$ µm/N，基频柔度为零。常量与余弦振幅分别为
+
+$$
+F_0=k(\sin\beta-\beta\cos\beta)/\pi,\quad
+F_1=k(\beta-\sin\beta\cos\beta)/\pi .
+$$
+
+自由直流位移为 $g_0=x_0+G_0F_0$。将它平移 $\delta$，仍取旧反力时，重建位移也平移 $\delta$。此时闭合半宽对位移的导数为 $1/\sin\beta$，约为 1000。重新求解 $x'_0+G_0 F_0(x'_0)=g_0+\delta$，位移灵敏度中还要除以 $1+G_0 k\beta/\pi$，约为 160。这解释了为何极小的场变化会破坏事件核对，以及为什么力校正有效。
+
+| $\delta=2\times10^{-9}$ µm | 冻结旧反力 | 局部校正 | 验收上限 |
+|---|---:|---:|---:|
+| 最大切换相位变化 rad | 1.998e−6 | 1.249e−8 | 1e−6 |
+| 区间时长最大相对变化 | 1.994e−3 | 1.249e−5 | 1e−3 |
+| 直流位移变化 µm | 2.000e−9 | 1.249e−11 | 1e−7 |
+
+![单谐波短接触的解析对照，冻结旧反力与局部校正](figures/impeller_h1_replay.svg)
+
+在 $\delta$ 以 $10^{-9}$ µm 为单位取 $0,\ \pm0.5,\ \pm1,\ \pm2,\ \pm4,\ \pm6,\ \pm9$ 的 13 个截面上，冻结反力时有 9 个未通过事件核对。校正后全部通过，反力复系数与独立标量求根相比最大绝对差小于 $10^{-11}$ N。图中零偏置时的相位差和时长差为零，未画在对数轴上。另测 $\pm11$ 和 $-600$，三者均被下述输入变化上限拒收。这是重建一致性的保护条件，不代表这些参数下无根。
+
+### 在新场上重验旧解
+
+使用同一几何、质量、材料、预应力与外载。先核对输入来源、频率和截断阶，后续数值比较无法替代来源核对。新旧两组线性场分别构造一个 `StiffnessArc`。对凝聚柔度和自由位移，分别要求新旧之差的最大分量不超过旧数组最大幅值的 $10^{-8}$，旧数组全零时须完全一致。这个筛选限值只用于重算同一模型。
+
+~~~python
+from research.mistuning.impeller_arc import StiffnessArc
+from research.mistuning import impeller_joint as joint
+
+old = StiffnessArc(old_ports, H, preload, scale=0.018)
+new = StiffnessArc(new_ports, H, preload, scale=0.018)
+point = new.replay(old, k, (q, r, y))
+fields = (joint.field(folder, new_ports.hz, h, full=True) for h in range(H + 1))
+metrics = joint.verify(part, rows, new_ports, new._law(k), point.solution,
+                       fields, original_motion=q)
+~~~
+
+这里的 $q,r,y$ 分别是旧端口位移（µm）、旧反力（N）和各扇区物理测点位移（m）。`part, rows` 来自 `joint.structure`，`folder` 指向新线性场。`replay` 先在旧场重验三项量，再在新场求解 $r-F(g-Gr)=0$，重验方程与新物理测点。位移和反力方程限值分别为 $10^{-9}$ µm、$10^{-8}$ N。两次解之间另限端口位移差 $10^{-7}$ µm、反力差 $10^{-6}$ N、物理测点差 $10^{-13}$ m。两次解的差和方程缺陷含义不同。传入原始位移后，整环回代还直接核对新场恢复的接触历程与旧历程，避免两次小偏移累积越限。该过程需要旧解和新解都能建立局部切向，不能在奇异截面保证成功。
+
+### H97 的三根是否仍可区分？
+
+固定 2963 Hz、零预压和 $5\times10^6$ N/µm。两份独立制备的场在基频的波数柔度最大分量差约 $3.44\times10^{-16}$ m/N。下表两种做法都重新消去附加质量自由度。冻结列仅保留旧接触反力，校正列重新求解局部反力。两列都与旧历程比较。
+
+| 每周期事件 | 冻结相位差 rad | 校正相位差 rad | 校正后整环压力残差 | 校正后重投影力差 N | 周期接触功 µJ |
+|---:|---:|---:|---:|---:|---:|
+| 42 | 1.88e−6 | 4.25e−10 | 4.12e−10 | 1.69e−9 | 0.087517 |
+| 26 | 2.70e−6 | 5.82e−9 | 4.10e−10 | 1.47e−9 | 0.067021 |
+| 24 | 3.57e−6 | 1.68e−9 | 4.11e−10 | 1.59e−9 | 0.065264 |
+
+三组解均通过全场核对，最大与最小耗能仍相差约 34.1%（以最小值为分母）。这是同一截断下可区分的平衡解。没有证明解集完整性、跨阶收敛或动力稳定性。若另把附加质量惯性力也冻结为旧值，42 事件根的全场相位差约 $1.75\times10^{-6}$ rad，和表中的端口对照条件不同。
+
+[三条路径的起点和回转](impeller_order_arc.md) · [从头复算四个截面](impeller_h97.md) · [全场验收实现](../research/mistuning/impeller_joint.py)
+
+~~~text
+python -m unittest -v tests.test_impeller_arc.RebuiltFieldsTests tests.test_impeller_joint
+~~~

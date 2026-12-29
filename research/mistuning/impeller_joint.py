@@ -355,7 +355,7 @@ def support_limits(ports, order):
     return result
 
 
-def verify(part, rows, ports, law, solution, fields):
+def verify(part, rows, ports, law, solution, fields, *, original_motion=None):
     """Recover one full field at a time. Reproject the actual joint motion independently."""
     q, r, y = solution
     n = len(ports.mass)
@@ -392,6 +392,14 @@ def verify(part, rows, ports, law, solution, fields):
         raise ArithmeticError("Recovered static displacement is not real")
     d[0] = d[0].real
     check_history(law, q, d)
+    if original_motion is not None:
+        original = np.asarray(original_motion, dtype=complex)
+        if original.shape != q.shape or not np.isfinite(original).all() or original[0].imag.any():
+            raise ValueError("Expected finite original contact motion with real DC")
+        if not np.max(abs(d - original)) <= 1e-7:
+            raise ArithmeticError("Recovered field left the original contact neighborhood")
+        # Accepted differences are not transitive, especially at short slips.
+        check_history(law, original, d)
     pairs = np.stack((d.real, -d.imag), axis=1)
     check = law.project_fourier(torch.tensor(pairs)).numpy()
     diff = np.max(abs(check[:, 0] - 1j * check[:, 1] - r))
