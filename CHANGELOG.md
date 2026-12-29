@@ -34,6 +34,14 @@ python -m docs.build_pages
 
 </details>
 
+## 2026-12-30 · 短滑移的时长和真实面板宽度
+
+**影响** `replay_contact` 增加可选分辨率检查。保留原层数，必要时追加切换及邻段二分，计入滑移转粘着时前一面板和相邻两层的历史变化。未采到事件或层数不足则拒收。返回的网格宽度不保证发现所有事件。
+
+**复核** 已用 H8 输入运行 `python -m unittest discover -s tests -p 'test_contact_*.py'`，175 项通过。补充 4 层假收敛反例和跨周期邻段检查。4 N H101 的 4096 点两种偏移从 22 层追加到 24 层后均通过时长门槛，峰力误差未随之消除。风格、两种离线构建与图表已核对。
+
+- [095d0b4](https://github.com/tianshao1992/nhp/commit/095d0b455d5f3a41f518bc5282c8a6b8e52c1cb7) Resolve short slip intervals beyond apparent agreement of sampled histories
+
 ## 2026-12-30 · 固定局部位移的独立时域复核
 
 **影响** 新增 `nhp.analysis.replay_contact`。单切向 Jenkins 接头必须有可采到的分离段，按受压弦长重置和推进，可在状态变化及裕量极值附近局部加密。记录点数、重复遍历、峰值和功。合集中的字节数按 UTF-8 统计。
