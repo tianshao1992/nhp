@@ -1,5 +1,6 @@
 """热态材料扰动 / Synthetic static derivatives and wave solves, no archive needed."""
 
+import json
 import unittest
 from contextlib import redirect_stdout
 from io import StringIO
@@ -9,7 +10,7 @@ from scipy import sparse
 from scipy.optimize import root
 
 from nhp.fem.mistuning import WaveBasis, sweep
-from research.mistuning import aero, full, static_interface
+from research.mistuning import aero, full, material_peak, static_interface
 from research.mistuning import material_layout as layout
 from research.mistuning import material_projection as projection
 from research.mistuning import material_tangent as mt
@@ -158,6 +159,134 @@ class TangentTests(unittest.TestCase):
         )
         self.assertTrue(check.converged)
         np.testing.assert_allclose(check.tips, expected[0], atol=1e-13)
+        y, derivative, residual = material_peak.tangent(
+            part, basis, free, None, added, hz, tol=1e-11
+        )
+        step = 1e-6
+        minus, plus = sweep(
+            *basis.system(zero, rr.EO),
+            [hz - step, hz + step],
+            rr.LOSS,
+            feedback=added.project(part, free),
+            direct=True,
+        )
+        self.assertLess(residual, 1e-11)
+        np.testing.assert_allclose(y, expected[0], atol=1e-13)
+        np.testing.assert_allclose(derivative, (plus - minus) / (2 * step), rtol=1e-8)
+        with self.assertRaises(ValueError):
+            full.balance(part, basis, free, None, zero, rr.EO, hz, rr.LOSS, modes=2, rhs=force)
+
+    def test_peak_can_reverse_single_frequency_ranking(self):
+        hz = np.linspace(510, 530, 201)
+
+        def response(f):
+            f0 = np.array([518.01, 521.02])
+            g = (1 + 0.01j) * f0**2 - f**2
+            y = (0.01 * f0**2 * np.array([1.0, 1.001])) / g
+            return y, 2 * f * y / g, 1e-12
+
+        tips = response(hz[:, None])[0]
+        control = abs(response(518.01)[0])
+        self.assertEqual(control.argmax(), 0)
+        self.assertLess(control.max(), 1.0005)
+        for stride in (1, 2):
+            result = material_peak.refine(hz[::stride], tips[::stride], response)
+            first, second = result["peaks"]
+            self.assertEqual([first["blade"], second["blade"]], [2, 1])
+            self.assertAlmostEqual(first["hz"], 521.02, places=6)
+            self.assertAlmostEqual(first["peak_um"] * 1e-6, 1.001, places=10)
+            self.assertGreater(first["peak_um"] * 1e-6, 1.0005)
+        with self.assertRaisesRegex(ArithmeticError, "bracket"):
+            material_peak.refine(hz, tips, lambda f: response(f + 1))
+        with self.assertRaises(ValueError):
+            material_peak.refine(hz[::-1], tips, response)
+        with self.assertRaises(ArithmeticError):
+            material_peak.refine(hz, tips, lambda f: (np.ones(2), np.ones(2), np.nan))
+        boundary = material_peak.refine(hz[:40], tips[:40], response)["peaks"][0]
+        self.assertTrue(boundary["edge"])
+        self.assertEqual(boundary["hz"], hz[39])
+
+    def test_competing_blade_in_first_and_last_cell(self):
+        grid = np.arange(10.0, 13.0)
+        for centers in (np.array([10.0, 10.25]), np.array([12.0, 11.75])):
+
+            def response(f):
+                g = (1 + 0.01j) * centers**2 - f**2
+                y = np.array([2.0, 3.0]) * 0.01 * centers**2 / g
+                return y, 2 * f * y / g, 0
+
+            tips = response(grid[:, None])[0]
+            self.assertEqual(abs(tips).max(axis=0).argmax(), 0)
+            result = material_peak.refine(grid, tips, response)
+            best = result["peaks"][0]
+            self.assertEqual(best["blade"], 2)
+            self.assertAlmostEqual(best["hz"], centers[1], places=6)
+
+    def test_optional_full_refinement_recovers_a_narrow_competitor(self):
+        centers = np.array([508.76, 520.76, 540.81])
+        loss = np.array([0.01, 0.01, 0.0005])
+
+        def response(f):
+            g = (1 + 1j * loss) * centers**2 - f**2
+            y = np.array([1.0, 0.999, 1.02]) * loss * centers**2 / g
+            return y, 2 * f * y / g, 0
+
+        for points, leader in ((501, 1), (1001, 3)):
+            grid = np.linspace(503.76, 553.76, points)
+            tips = response(grid[:, None])[0]
+            fast = material_peak.refine(grid, tips, response)
+            self.assertEqual(fast["interior_skipped"], 1)
+            self.assertEqual(fast["peaks"][0]["blade"], leader)
+            checked = material_peak.refine(grid, tips, response, all_peaks=True)
+            self.assertEqual(json.loads(json.dumps(checked, allow_nan=False)), checked)
+            self.assertEqual(checked["interior_refined"], 3)
+            self.assertEqual(checked["peaks"][0]["blade"], 3)
+            self.assertAlmostEqual(checked["peaks"][0]["hz"], centers[-1], places=6)
+
+    def test_hidden_trough_and_peak_inside_first_cell(self):
+        grid = np.array([1.0, 2.0, 3.0])
+
+        def trough(f):
+            x = f - 2
+            return np.array([2 - (x * x - 0.25) ** 2]), np.array([-4 * x * (x * x - 0.25)]), 0
+
+        def edge(f):
+            return np.array([5 - (f - 1.2) ** 2]), np.array([-2 * (f - 1.2)]), 0
+
+        with self.assertRaisesRegex(ArithmeticError, "local maximum"):
+            material_peak.refine(grid, trough(grid)[0].T, trough)
+        result = material_peak.refine(grid, edge(grid)[0].T, edge)["peaks"][0]
+        self.assertFalse(result["edge"])
+        self.assertAlmostEqual(result["hz"], 1.2, places=6)
+
+    def test_nearby_doublet_and_larger_grid_value(self):
+        def valley(f):
+            t = f - 2
+            return np.array([2 + t**2 * (1e-4 - t**2)]), np.array([2 * t * (1e-4 - 2 * t**2)]), 0
+
+        def lesser_peak(f):
+            t = f - 2.5
+            return (
+                np.array([10 - t**2 / 8 + t**4 - t**6]),
+                np.array([-t / 4 + 4 * t**3 - 6 * t**5]),
+                0,
+            )
+
+        for end, curve, message in [(3, valley, "local maximum"), (4, lesser_peak, "exceeds")]:
+            grid = np.array([1.0, 2.0, end])
+            with self.assertRaisesRegex(ArithmeticError, message):
+                material_peak.refine(grid, curve(grid)[0].T, curve, all_peaks=True)
+
+    def test_equal_first_two_samples_do_not_duplicate_peak(self):
+        def curve(f):
+            return np.array([3 - (f - 1.5) ** 2]), np.array([-2 * (f - 1.5)]), 0
+
+        grid = np.array([1.0, 2.0, 3.0])
+        tips = curve(grid)[0].T
+        for scale in (1, 2):  # An overly large grid estimate needs an independent check.
+            result = material_peak.refine(grid, scale * tips, curve, all_peaks=True)
+            self.assertEqual(len(result["peaks"]), 1)
+            self.assertAlmostEqual(result["peaks"][0]["hz"], 1.5, places=6)
 
     def test_pattern_convolution_keeps_blade_order(self):
         rng = np.random.default_rng(900)

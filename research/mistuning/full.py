@@ -46,8 +46,12 @@ class Check:
 def action(sector, delta, loss, y, w2, feedback=None):
     """Z(ω)y in independent physical coordinates, w2 is the squared angular frequency."""
     u = sector.expand(y)
-    elastic = sector.k @ u + (sector.blade @ u) * delta
-    forces = (1 + 1j * loss) * elastic - w2 * (sector.m @ u)
+    elastic = sector.k @ u
+    if np.any(delta):
+        elastic = elastic + (sector.blade @ u) * delta
+    forces = (1 + 1j * loss) * elastic
+    if w2:
+        forces -= w2 * (sector.m @ u)
     if feedback is not None:
         forces += feedback.apply(u)
     return sector.assemble(forces)
@@ -69,14 +73,21 @@ def balance(
     correct=True,
     feedback=None,
     keep_state=False,
+    initial=None,
+    rhs=None,
+    extended=False,
 ):
     """Recover every physical DOF and measure ||f−Zq||₂/||f||₂ after every update.
 
     correct=False uses the same initial coarse solution and static inverse, but
     omits the dynamic correction after each update. Retain the failure history.
+    rhs overrides the EO load for tangent solves in assembled free coordinates.
+    extended keeps the final sums and force checks in a wider dtype, if available.
     """
     if not (np.isfinite([hz, loss, tol]).all() and hz >= 0 and loss > 0 and tol > 0 and limit >= 0):
         raise ValueError("Invalid frequency, loss or iteration budget")
+    if extended and np.finfo(np.longdouble).eps >= np.finfo(float).eps:
+        raise ValueError("A wider long double is unavailable on this platform")
     k, _, _ = basis.system(delta, eo, modes=modes)
     n = len(delta)
     v = free[:, :, :modes]
@@ -87,8 +98,13 @@ def balance(
     small = z * k - w2 * np.eye(len(k))
     if feedback is not None:
         small += feedback.project(sector, v)
-    phase = np.exp(-2j * np.pi * eo * np.arange(n) / n)
-    load = sector.assemble(sector.force[:, None] * phase)
+    if rhs is None:
+        phase = np.exp(-2j * np.pi * eo * np.arange(n) / n)
+        load = sector.assemble(sector.force[:, None] * phase)
+    else:
+        load = np.asarray(rhs, complex)
+        if load.shape != (sector.t0.shape[1], n):
+            raise ValueError("Expected one assembled right hand side per sector")
     scale = np.linalg.norm(load)
     if not 0 < scale < np.inf:
         raise ValueError("Expected a nonzero finite assembled force")
@@ -100,14 +116,28 @@ def balance(
         c = np.linalg.solve(small, rhs.ravel()).reshape(n, modes)
         return np.fft.fft(np.einsum("jdk,jk->dj", v, c), axis=1, norm="ortho")
 
-    y = coarse(load)
+    if initial is None:
+        y = coarse(load)
+    else:
+        y = np.array(initial, dtype=complex, copy=True)
+        if y.shape != load.shape or not np.isfinite(y).all():
+            raise ValueError("Expected a finite initial state in independent sector coordinates")
+        # Remove the resonant part of the initial imbalance before static iterations.
+        y += coarse(load - action(sector, delta, loss, y, w2, feedback))
     history = []
     for iteration in range(limit + 1):
         r = load - action(sector, delta, loss, y, w2, feedback)
         relative = float(np.linalg.norm(r) / scale)
+        if extended and y.dtype != np.clongdouble and relative <= max(1e-5, tol):
+            # 跨过双精度相消平台 / Promote before adding the last corrections.
+            y = y.astype(np.clongdouble)
+            r = load - action(sector, delta, loss, y, w2, feedback)
+            relative = float(np.linalg.norm(r) / scale)
         history.append(relative)
         if not np.isfinite(relative) or relative <= tol or relative > 1e8 or iteration == limit:
             break
+        # Keep all sparse factors and the small wave system in binary64.
+        r = np.asarray(r, complex)
         step = inverse(r) / z
         if correct:
             step += coarse(r - action(sector, delta, loss, step, w2, feedback))

@@ -13,6 +13,7 @@ from research.full_annulus import td45
 from research.mistuning import (
     arrangement,
     full,
+    material_peak,
     material_projection,
     material_tangent,
     material_timing,
@@ -88,7 +89,7 @@ def screen(basis, effective, gas, delta, *, check=False):
     return tuple(choices)
 
 
-def physical(sector, basis, free, feedback, delta, solve, hz):
+def physical(sector, basis, free, feedback, delta, solve, hz, *, tol=1e-6, extended=False):
     """Recompute the projected solution and iterate the full FE residual."""
 
     def inverse(rhs):
@@ -108,6 +109,8 @@ def physical(sector, basis, free, feedback, delta, solve, hz):
         modes=free.shape[-1],
         feedback=feedback,
         limit=24,
+        tol=tol,
+        extended=extended,
     )
     if not check.converged:
         raise ArithmeticError(f"Unresolved full response at {hz} Hz: {check.residuals}")
@@ -131,12 +134,31 @@ def physical(sector, basis, free, feedback, delta, solve, hz):
     )
 
 
-def balanced_swaps(path, solver, *, first=0, stride=1, rank=12):
+def balanced_swaps(
+    path,
+    solver,
+    *,
+    first=0,
+    stride=1,
+    rank=12,
+    refine=(),
+    points=501,
+    tol=1e-6,
+    check_all=False,
+    extended=False,
+    all_peaks=False,
+    recycle=False,
+):
     """Re-equilibrate every exchange. Verify at its enriched peak frequency in full FE."""
     sector, d, u0, groups, _ = rotor_material.inputs(path, solver)
     pairs, patterns = peak_gradient.exchanges(d)
     if not 0 <= first <= len(pairs) or stride < 1 or not 3 <= rank <= 18:
         raise ValueError("Invalid starting layout, stride or wave rank")
+    indices = range(first, len(pairs) + 1, stride)
+    if refine:
+        if first or stride != 1 or any(i not in indices for i in refine):
+            raise ValueError("Choose explicit layout indices or a partition, not both")
+        indices = dict.fromkeys(refine)
     part, feedback = rotor_transfer.with_feedback(sector, path, solver=solver)
     _, free = reduce(part, len(d), solver=solver, steps=4)
     with static_interface.inverse(part, len(d), solver) as solve:
@@ -149,7 +171,7 @@ def balanced_swaps(path, solver, *, first=0, stride=1, rank=12):
         zero = np.zeros_like(d)
         base = np.repeat(u0.reshape(-1, 1), len(d), axis=1)
         # 每个候选从同一调谐构形开始，不使用前一排列的状态。
-        for i in range(first, len(pairs) + 1, stride):
+        for i in indices:
             start = clock()
             pattern = d if not i else patterns[i - 1]
             label = [] if not i else (pairs[i - 1] + 1).tolist()
@@ -167,7 +189,28 @@ def balanced_swaps(path, solver, *, first=0, stride=1, rank=12):
             dk = material_projection.project_changes(part, waves, stored)
             p, j = peak(basis, gas + (1 + 1j * LOSS) * dk, zero)
             added = material_projection.AddedStiffness(stored, dk, feedback)
-            checked = physical(part, basis, waves, added, zero, solve, p.hz)
+            checked = physical(
+                part, basis, waves, added, zero, solve, p.hz, tol=tol, extended=extended
+            )
+            if refine:
+                verified = material_peak.sweep(
+                    part,
+                    basis,
+                    waves,
+                    solve,
+                    added,
+                    points=points,
+                    tol=tol,
+                    check_all=check_all,
+                    extended=extended,
+                    all_peaks=all_peaks,
+                    recycle=recycle,
+                )
+                if verified["peaks"][0]["peak_um"] < checked["physical_um"] * (1 - 1e-7):
+                    raise ArithmeticError(
+                        "Physical peak is below an observed single-frequency value"
+                    )
+                checked["refined"] = verified
             del stored, added
             yield dict(
                 index=i,
@@ -287,12 +330,54 @@ if __name__ == "__main__":
     )
     parser.add_argument("--first", type=int, default=0, help="Zero means original layout")
     parser.add_argument("--stride", type=int, default=1, help="Partition independent jobs")
+    parser.add_argument(
+        "--refine", type=int, nargs="+", help="Full frequency checks by layout index"
+    )
+    parser.add_argument("--points", type=int, default=501)
+    parser.add_argument("--tangent-tol", type=float, default=1e-6)
+    parser.add_argument(
+        "--extended", action="store_true", help="Wider final residuals for tangent solves"
+    )
+    parser.add_argument("--check-all", action="store_true", help="Reassemble every grid residual")
+    parser.add_argument(
+        "--all-peaks", action="store_true", help="Refine all visible interior blade peaks"
+    )
+    parser.add_argument(
+        "--recycle",
+        action="store_true",
+        help="Initialize the tangent from physical frequency snapshots",
+    )
     args = parser.parse_args()
+    if args.refine and not args.balanced_swaps:
+        parser.error("--refine requires --balanced-swaps")
+    if not args.refine and (
+        args.all_peaks
+        or args.recycle
+        or args.extended
+        or args.check_all
+        or args.points != 501
+        or args.tangent_tol != 1e-6
+    ):
+        parser.error("Physical sweep controls require --refine")
+    if args.points < 3 or not 0 < args.tangent_tol <= 1e-6:
+        parser.error("Need at least 3 points and tangent tolerance in (0, 1e-6]")
     if args.balanced_swaps:
         if args.check or args.verify:
             parser.error("Balanced swaps already include peak and physical checks")
         with args.balanced_swaps.open("x", encoding="utf8") as file:
-            for row in balanced_swaps(args.file, args.solver, first=args.first, stride=args.stride):
+            for row in balanced_swaps(
+                args.file,
+                args.solver,
+                first=args.first,
+                stride=args.stride,
+                refine=args.refine,
+                points=args.points,
+                tol=args.tangent_tol,
+                check_all=args.check_all,
+                extended=args.extended,
+                all_peaks=args.all_peaks,
+                recycle=args.recycle,
+            ):
                 print(json.dumps(row, allow_nan=False), file=file, flush=True)
     else:
         if args.first or args.stride != 1:

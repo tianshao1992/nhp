@@ -50,6 +50,7 @@ CHAPTERS.extend(
         ("diamond", "五叶台架的变速过共振", DOCS / "diamond.md"),
         ("lp350", "94 叶汽轮机的行波闭合与短时增长", DOCS / "lp350.md"),
         ("force-polish", "极硬接触的力坐标校正", DOCS / "reaction_refinement.md"),
+        ("snapshots", "整环选频和逐叶物理寻峰", DOCS / "snapshots.md"),
         ("shroud-loops", "叶冠开离、闭合解支和极窄折返", DOCS / "shroud_loops.md"),
         (
             "shroud-window",
