@@ -34,6 +34,14 @@ python -m docs.build_pages
 
 </details>
 
+## 2026-12-29 · 整环选频和竞争峰复核
+
+**影响** 增加 `nhp.fem.snapshots` 和 Rotor 67 整环加权选频、材料换位后的整环重平衡与逐叶物理频率导数。弱载荷在 QR 压缩前独立投影。近邻驻点核对两个尺度的斜率，发现网格值更大时再作物理验证。
+
+**复核** 运行 `python -m unittest tests.test_snapshots tests.test_material_tangent tests.test_wave_mistuning` 等共 124 项。见 [整环快照](docs/snapshots.md) 的 902 点对照、210 个排列与计时版本。静止盘、热态假设和厂商对照分列，检查网格可见峰仍不能证明解的完备性。
+
+- [b333853](https://github.com/tianshao1992/nhp/commit/b3338532feb7945db21f3b507cefcf55349a5328) Reduce repeated whole-annulus solves and check competing peaks on individual blades
+
 ## 2026-12-29 · 极硬接触回代的力缺陷
 
 **影响** `nhp.harmonic.refine_reaction` 在已知端口解附近校正独立的反力。`nhp.analysis.switch_change` 核对切换事件。位移求解默认行为不变。
