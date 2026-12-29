@@ -34,6 +34,14 @@ python -m docs.build_pages
 
 </details>
 
+## 2026-12-30 · 固定局部位移的独立时域复核
+
+**影响** 新增 `nhp.analysis.replay_contact`。单切向 Jenkins 接头必须有可采到的分离段，按受压弦长重置和推进，可在状态变化及裕量极值附近局部加密。记录点数、重复遍历、峰值和功。合集中的字节数按 UTF-8 统计。
+
+**复核** 运行 `python -m unittest discover -s tests -p 'test_contact_*.py'`，161 项通过、9 项需另备 H8 网格。8 个专项覆盖闭式回线、重入、短接触与预算不足。19 个固定高阶运动各取四种网格，转向保护的 76 组均通过分段时间核对。结论不涉及动力稳定性。已运行风格检查与两种离线构建。
+
+- [f2b197f](https://github.com/tianshao1992/nhp/commit/f2b197fa11561a0e76a4c1ec5d5bf14de3f19d4b) Replay opening Jenkins histories with local refinement at switches and turns
+
 ## 2026-12-30 · 极短接触的跨次重算与旧解复核
 
 **影响** 新增 `StiffnessArc.replay`，核对原端口状态与求解设置，再在重建的线性场上局部校正反力。`joint.verify` 可直接对照旧端口位移与新全场接触历程。默认求解与原阈值保持不变。
