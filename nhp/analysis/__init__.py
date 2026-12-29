@@ -1,7 +1,13 @@
 """响应分析 / Resonances, sensitivities and stability of a periodic response."""
 
 from .contact_cycle import ContactCycle, contact_cycle, harmonic_work
-from .contact_order import AdaptiveContact, ContactProbe, ContactRefinement, ContactStep
+from .contact_order import (
+    AdaptiveContact,
+    ContactProbe,
+    ContactRefinement,
+    ContactStep,
+    switch_change,
+)
 from .contact_stability import contact_growth, contact_modes
 from .peak_search import PeakNotFound, PeakSearch
 from .resonance import PeakTrack
@@ -25,6 +31,7 @@ __all__ = [
     "StabilityResult",
     "StabilitySolver",
     "contact_cycle",
+    "switch_change",
     "contact_growth",
     "contact_modes",
     "harmonic_work",

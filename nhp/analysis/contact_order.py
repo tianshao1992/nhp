@@ -102,6 +102,17 @@ def _timing(previous, current):
     return best
 
 
+def switch_change(law, previous, current):
+    """Compare periodic event sequences of a coupled Jenkins law at the same phase.
+
+    Return maximum phase shift (radians) and relative interval change. Different
+    mode sequences give infinite errors. Use identical displacement units.
+    """
+    before = _inspect(law, previous, matrix_free=True)[1]
+    after = _inspect(law, current, matrix_free=True)[1]
+    return _timing(before, after)
+
+
 @dataclass(frozen=True)
 class AdaptiveContact:
     """Refine a single two-axis Jenkins port at fixed frequency and load.

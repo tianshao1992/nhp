@@ -70,10 +70,14 @@ class _PortEquation:
         f = self.reaction(x).reshape(self.nh, 2 * self.n, 1)
         return x + (self.blocks @ f).ravel() - self.free
 
-    def jacobian(self, x):
+    def jacobian(self, x, *, right=False):
         self.reaction(x)
         with measure(self.timing_hook, "port.tangent"):
             tangent = self.aft.get_jacobian().detach().numpy().reshape(self.nh, 2 * self.n, x.size)
+        if right:
+            # 力坐标 r−F(g−Gr) / Apply G to the columns before the force derivative.
+            rows = tangent.reshape(x.size, self.nh, 1, 2 * self.n)
+            return np.eye(x.size) + (rows @ self.blocks).reshape(x.size, x.size)
         return np.eye(x.size) + (self.blocks @ tangent).reshape(x.size, x.size)
 
     def factor(self, x):
@@ -157,6 +161,50 @@ def solve_receptance(
         x = eq.solve(_pairs(seed), max_err)
     x[eq.n : 2 * eq.n] = 0.0  # sin(0θ) is a dummy slot, even under LM roundoff.
     return eq.phasor(x), eq.phasor(eq.reaction(x))
+
+
+def refine_reaction(
+    G, g, force, config, reaction, *, force_tol, motion_tol, max_nfev=8, timing_hook=None
+):
+    """在力坐标中做局部校正 / Polish a port solution using r − F(g − G r).
+
+    Start from the reaction returned by solve_receptance. Keep the corrected
+    reaction as an independent unknown. Replacing it by F(d) can reintroduce
+    the very roundoff being corrected. Check both r − F(d) and d + G F(d) − g
+    in real Fourier coordinates. Tolerances are absolute, in their own units.
+    This is a dense local corrector. Check changes of branch separately.
+    """
+    from ..local import solve_lm
+
+    G, g = _inputs(G, g, force, config)
+    seed = np.asarray(reaction, complex)
+    if seed.shape != g.shape or not np.isfinite(seed).all() or seed[0].imag.any():
+        raise ValueError("Expected finite port reactions with real DC matching g")
+    if not 0 < motion_tol < np.inf:
+        raise ValueError("Expected a positive finite motion tolerance")
+    eq = _PortEquation(G, g, force, config, True, timing_hook)
+
+    def motion(r):
+        d = eq.free - (eq.blocks @ r.reshape(eq.nh, 2 * eq.n, 1)).ravel()
+        d[eq.n : 2 * eq.n] = 0.0
+        return d
+
+    def residual(r):
+        return r - eq.reaction(motion(r))
+
+    def tangent(r):
+        j = eq.jacobian(motion(r), right=True)
+        j[:, eq.n : 2 * eq.n] = 0
+        ids = np.arange(eq.n, 2 * eq.n)
+        j[ids, ids] = 1
+        return j
+
+    r = solve_lm(residual, tangent, _pairs(seed), max_err=force_tol, max_nfev=max_nfev, polish=True)
+    r[eq.n : 2 * eq.n] = 0.0
+    x = motion(r)
+    if not np.max(abs(residual(r))) <= force_tol or not np.max(abs(eq.residual(x))) <= motion_tol:
+        raise ArithmeticError("Corrected port reaction fails the force or motion check")
+    return eq.phasor(x), eq.phasor(r)
 
 
 @dataclass(frozen=True)
