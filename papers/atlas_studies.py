@@ -476,15 +476,25 @@ def findings(k, rows, results, files):
             "只看位移会低估这些轨道在耗散上的差别。"
         )
     if k == "mixed":
-        candidates = [r for r in rows if r["status"] == "passed"]
-        kn = max(n(r, "kn") for r in candidates)
-        original = point(candidates, kn=kn, transfer="replay")
-        mixed = point(candidates, kn=kn, transfer="mixed")
+        kn = max(n(r, "kn") for r in rows)
+        target = select(rows, kn=kn)
+        if len(target) == 1 and target[0]["status"] == "unresolved" and not target[0]["transfer"]:
+            return f"最大试算刚度 {fmt(kn)} N/µm 未决，缺少可配对的反力，详见原表。"
+        original = point(target, transfer="replay")
+        mixed = point(target, transfer="mixed")
+        require(len(target) == 2, "Unexpected mixed reaction rows")
         a, b = (n(r, "field_bound_N") for r in (original, mixed))
-        return (
-            f"在最大已核验刚度 {fmt(kn)} N/µm，原反力回放和混合表示的整场残差界"
-            f"分别为 {a:.4g} N、{b:.4g} N。该界相差 {a / b:.4g} 倍，未据此推算位移误差或求解速度。"
+        u, v = (n(r, "reaction_N") for r in (original, mixed))
+        detail = (
+            f"最大试算刚度 {fmt(kn)} N/µm 下，直接回放为 {original['status']}，"
+            f"混合表示为 {mixed['status']}。反力回代差分别为 {u:.4g} N、{v:.4g} N，"
+            f"整场残差界分别为 {a:.4g} N、{b:.4g} N。"
         )
+        if original["status"] != "passed" or mixed["status"] != "passed":
+            return detail + "两种表示未同时通过。反力和整场残差须分别满足判据。"
+        if b > 0:
+            detail += f"两界之比为 {a / b:.4g}，未据此推算位移误差或求解速度。"
+        return detail
     if k == "normal_shooting":
         pair = sorted(n(r, "kn") for r in select(rows, method="shooting", event="fold"))
         estimate = sorted(n(r, "kn") for r in select(rows, method="H41", event="fold"))

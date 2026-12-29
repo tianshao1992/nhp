@@ -54,7 +54,7 @@ STUDIES = {
         "mixed_h*",
         "kn",
         "field_bound_N",
-        "kn transfer status force_change_N step_um fe_N jump_um field_bound_N",
+        "kn transfer status force_change_N step_um fe_N jump_um reaction_N field_bound_N",
         "logxy",
         "transfer",
     ),

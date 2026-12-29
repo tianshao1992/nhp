@@ -26104,6 +26104,58 @@ e(a,b)=\frac{|a-b|}{1+\max(|a|,|b|)} .
 <p>取 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msup><mn>10</mn><mrow><mi>−</mi><mn>7</mn></mrow></msup><annotation encoding="application/x-tex">10^{-7}</annotation></semantics></math> 定位值得检查的条目。分母中的 1 沿用该列数值的单位，改用其他单位会改变此筛查量。判定物理可接受性仍须回到该工况的误差定义与未缩放差值。跨行排序发生变化时，应核对分支和参数，不能把排序差直接解释成精度损失。文本标签及空值变化另行列出。</p>
 <p>例如，对比两版 <a href="../papers/2020_blade_root_joint/fem.py">叶根分区算例</a> 时，在 2805 Hz、16 分区、H=1、64 个采样点的同一工况，一版 Anderson 迭代停滞后由 Newton 校正，另一版直接由 Anderson 完成。最终轴向位移约为 7.12888716 µm，两者相差约 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>3.78</mn><mo>×</mo><msup><mn>10</mn><mrow><mi>−</mi><mn>11</mn></mrow></msup></mrow><annotation encoding="application/x-tex">3.78\times10^{-11}</annotation></semantics></math> µm。比较时应同时保留迭代路径、整场残差、端口位移相容性和能量误差。该例说明迭代路径可以变化而物理读数几乎不变。</p>
 <p>修复前后回归另有一个层次。若某版 <a href="../papers/2019_high_energy_rubbing/README.md">2019 年碰摩算例</a> 在 cos20 曲线上中断，修复后要分别检查原有共同曲线和原先缺失的点。前者检查是否发生大范围漂移，后者在单向全滑区有独立解析解。两类结果不得合并成原版的完整通过记录。</p>
+<h2>高刚度时，为什么整场残差合格仍会拒收？</h2>
+<p><a href="../papers/2003_friction_interface/mixed.py">2003 年摩擦界面</a>在同一位移下比较反力直接回放和混合更新。H7、128 个相位点、连续积分容差 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msup><mn>10</mn><mrow><mi>−</mi><mn>13</mn></mrow></msup><annotation encoding="application/x-tex">10^{-13}</annotation></semantics></math> 的最高试算刚度为 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msup><mn>10</mn><mn>8</mn></msup><annotation encoding="application/x-tex">10^8</annotation></semantics></math> N/µm。<a href="../papers/shroud.py">复核程序</a>同时要求反力回代差小于 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msup><mn>10</mn><mrow><mi>−</mi><mn>7</mn></mrow></msup><annotation encoding="application/x-tex">10^{-7}</annotation></semantics></math> N、整场残差界小于 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msup><mn>10</mn><mrow><mi>−</mi><mn>6</mn></mrow></msup><annotation encoding="application/x-tex">10^{-6}</annotation></semantics></math> N 等条件。</p>
+<table>
+<colgroup>
+<col style="width: 17%" />
+<col style="width: 17%" />
+<col style="width: 23%" />
+<col style="width: 23%" />
+<col style="width: 17%" />
+</colgroup>
+<thead>
+<tr>
+<th>计算版本</th>
+<th>反力表示</th>
+<th style="text-align: right;">反力回代差 (N)</th>
+<th style="text-align: right;">整场残差界 (N)</th>
+<th>判定</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>31b47f8</td>
+<td>直接回放</td>
+<td style="text-align: right;"><math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>2.262</mn><mo>×</mo><msup><mn>10</mn><mrow><mi>−</mi><mn>7</mn></mrow></msup></mrow><annotation encoding="application/x-tex">2.262\times10^{-7}</annotation></semantics></math></td>
+<td style="text-align: right;"><math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>2.307</mn><mo>×</mo><msup><mn>10</mn><mrow><mi>−</mi><mn>7</mn></mrow></msup></mrow><annotation encoding="application/x-tex">2.307\times10^{-7}</annotation></semantics></math></td>
+<td>反力超限</td>
+</tr>
+<tr>
+<td>31b47f8</td>
+<td>混合更新</td>
+<td style="text-align: right;"><math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>1.026</mn><mo>×</mo><msup><mn>10</mn><mrow><mi>−</mi><mn>11</mn></mrow></msup></mrow><annotation encoding="application/x-tex">1.026\times10^{-11}</annotation></semantics></math></td>
+<td style="text-align: right;"><math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>1.047</mn><mo>×</mo><msup><mn>10</mn><mrow><mi>−</mi><mn>11</mn></mrow></msup></mrow><annotation encoding="application/x-tex">1.047\times10^{-11}</annotation></semantics></math></td>
+<td>通过</td>
+</tr>
+<tr>
+<td>25980b7</td>
+<td>直接回放</td>
+<td style="text-align: right;"><math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>5.594</mn><mo>×</mo><msup><mn>10</mn><mrow><mi>−</mi><mn>8</mn></mrow></msup></mrow><annotation encoding="application/x-tex">5.594\times10^{-8}</annotation></semantics></math></td>
+<td style="text-align: right;"><math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>5.704</mn><mo>×</mo><msup><mn>10</mn><mrow><mi>−</mi><mn>8</mn></mrow></msup></mrow><annotation encoding="application/x-tex">5.704\times10^{-8}</annotation></semantics></math></td>
+<td>通过</td>
+</tr>
+<tr>
+<td>25980b7</td>
+<td>混合更新</td>
+<td style="text-align: right;"><math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>4.709</mn><mo>×</mo><msup><mn>10</mn><mrow><mi>−</mi><mn>12</mn></mrow></msup></mrow><annotation encoding="application/x-tex">4.709\times10^{-12}</annotation></semantics></math></td>
+<td style="text-align: right;"><math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>4.803</mn><mo>×</mo><msup><mn>10</mn><mrow><mi>−</mi><mn>12</mn></mrow></msup></mrow><annotation encoding="application/x-tex">4.803\times10^{-12}</annotation></semantics></math></td>
+<td>通过</td>
+</tr>
+</tbody>
+</table>
+<p>同一版本内，微小的位移舍入误差可能在回放时被高刚度放大。两次计算使用的代码版本不同，不能仅凭表中差别断定某一处代码造成改善。<a href="#mixed-reaction">混合反力说明</a>给出了更新公式和复算命令。</p>
+<p>图册先定位最大试算刚度，再配对两条记录。先筛选通过项会丢失第一组的直接回放记录。若最高点只有未决标记，图册保留该状态。缺项和重复项都报错。只有两条均通过且分母大于零才列出残差界之比。</p>
 <h2>扩展实验怎样判读</h2>
 <p>图册中的“进程完成”只计进程退出和对应产物。单个入口内可能同时留下试探失败、回退、重复轨道或未决绕数，额外标记按原表数据行汇总，每一行至多计一次。未通过加密判据的中间记录也保留。带有失败的空值不得填成零。例如四周期谐波校正退回二周期重复根时，四分频振幅误差就失去了原有的比较对象。</p>
 <ul>

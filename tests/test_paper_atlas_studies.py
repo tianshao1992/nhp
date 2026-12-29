@@ -11,6 +11,7 @@ from papers.atlas_scatter import count_panel, figure_data, observation, scatter
 from papers.atlas_studies import (
     chart_spec,
     excerpt,
+    findings,
     port_check,
     printed,
     render,
@@ -116,6 +117,32 @@ class StudyAtlasTests(unittest.TestCase):
             {"status": "stick", "flags": "none"},
         ]
         self.assertEqual(dict(status_rows(rows)), {"false_stick": 3})
+
+    def test_mixed_reports_failed_replay_at_largest_stiffness(self):
+        def row(transfer, status, reaction):
+            return dict(
+                kn="1e8",
+                transfer=transfer,
+                status=status,
+                reaction_N=reaction,
+                field_bound_N=reaction,
+            )
+
+        mixed = row("mixed", "passed", "4.7e-12")
+        replay = row("replay", "rejected", "2.26e-7")
+        lower = [dict(row(t, "passed", "1e-8"), kn="1e7") for t in ("replay", "mixed")]
+        note = findings("mixed", [mixed, replay, *lower], None, {})
+        self.assertIn("1e+08", note)
+        self.assertIn("2.26e-07", note)
+        self.assertIn("rejected", note)
+        self.assertIn("未同时通过", note)
+        self.assertNotIn("之比", note)
+        undecided = {"kn": "1e8", "status": "unresolved", "transfer": ""}
+        self.assertIn("未决", findings("mixed", [undecided, *lower], None, {}))
+        with self.assertRaises(ValueError):
+            findings("mixed", [mixed, replay, replay], None, {})
+        with self.assertRaises(ValueError):
+            findings("mixed", [mixed, *lower], None, {})
 
     def test_flags_are_counted_once_per_row(self):
         rows = [
