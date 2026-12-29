@@ -34,6 +34,14 @@ python -m docs.build_pages
 
 </details>
 
+## 2026-12-30 · 恒法载的最优预压与独立时域复核
+
+**影响** [两段解析传播](docs/constant_preload.md)将周期波形峰与基频幅值的最优预压分开核验。假设半波反对称，连续下降的半周期内只由粘着转入滑动。
+
+**复核** `python -m papers.2006_direct_resonance.optimal_preload --output study-preload` 复算两类目标及 84 个固定预压峰。波形峰最优预压 445.9875，与 H10 的差约 0.0345，仍不能解释文献 475.3。`python -m unittest tests.test_paper_optimal_preload` 3 项通过。
+
+- [e76cc15](https://github.com/tianshao1992/nhp/commit/e76cc15aae4425f18c6edae6b6f498d1a0897710) Check the friction optimum with analytic stick-slip arcs and independent time stepping
+
 ## 2026-12-30 · 限位反力、同阶平衡与时域回放
 
 **影响** 新增 [单侧与双侧限位的分段积分和时域检查](docs/stop_balance.md)，对比位移、力坐标校正、带外有效值与一个周期的返回误差。保留自由响应起步失败及逐阶补零成功两条路径。该算例使用 CPU。
