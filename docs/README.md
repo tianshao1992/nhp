@@ -138,7 +138,7 @@ for p in (points[0], points[-1]):
 60. **降低平均峰高能保护每片叶吗？** [48 叶台架和 18 叶输入检查](rig_measurements.md)逐个核对叶位、材料和频移。
 61. **超大刚度下如何追踪接触状态？** [保持法向力的初值预测](impeller_stiffness.md)比较失败回退、H95 双解和力谱收敛。[反力与弧长截面](impeller_arc.md)给出解析折点，[H97 零预压的另一条路径](impeller_h97.md)从线性场复算四个高刚度目标。[相邻阶往返](impeller_transfer.md)比较事件、压力峰和每周期耗能。[末阶柔度折返](impeller_order_arc.md)对比同一截断的三种接触历程。
 
-[移动端点与二阶导数](methods/07_event_derivatives.ipynb) · [七组标准对照](derivatives.md) · [高刚度残差检查](gap_1d_solver.md) · [下擦边的同频解与连续时间稳定性](lower_grazing.md)
+[移动端点与二阶导数](methods/07_event_derivatives.ipynb) · [七组标准对照](derivatives.md) · [高刚度残差检查](gap_1d_solver.md) · [下擦边的同频解与连续时间稳定性](lower_grazing.md) · [单周期与双周期的同频对照](grazing_double.md)
 
 ## 4　光滑峰与尖峰怎样分辨？
 
