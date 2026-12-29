@@ -2,6 +2,7 @@
 
 import unittest
 from importlib.util import find_spec
+from math import hypot
 
 import numpy as np
 from numpy.testing import assert_allclose, assert_array_equal
@@ -61,6 +62,34 @@ class BlockPCGTests(unittest.TestCase):
         result = block_pcg(PCG(a, coarse=basis), a @ basis)
         self.assertEqual(result.steps, 0)
         assert_allclose(result.x, basis, atol=1e-14)
+
+    def test_weighted_defect_survives_change_of_stiffness_units(self):
+        b = np.array([[1.0, 0.0, -2.0], [0.0, 0.0, 0.0]])
+        for units in (1.0, 1e300):
+            a = sparse.csr_matrix([[1.0, 1e-23], [1e-23, 1e-20]]) * units
+            solver = PCG(a)
+            short = block_pcg(solver, b, maxiter=1, rtol=1e-14)
+            self.assertFalse(short.converged)
+            self.assertLess(short.residual.max(), 1e-14)
+            self.assertEqual(short.scaled_residual[1], 0)
+            for j in (0, 2):
+                r = b[:, j] - a @ short.x[:, j]
+                ref = hypot(*(solver.scale * r)) / hypot(*(solver.scale * b[:, j]))
+                self.assertGreater(ref, 9e-14)
+                assert_allclose(short.scaled_residual[j], ref, rtol=1e-12)
+            out = block_pcg(solver, b, maxiter=2, rtol=1e-14)
+            self.assertTrue(out.converged)
+            assert_allclose(out.x * units, [[1, 0, -2], [-1e-3, 0, 2e-3]], rtol=1e-10)
+
+    def test_weighted_load_norm_larger_than_square_root_of_max(self):
+        a = sparse.csr_matrix([[1e-308, 5e-309], [5e-309, 1e-308]])
+        b = np.array([[1.0, 0.0, -0.25], [1.0, 0.0, -0.25]])
+        with np.errstate(over="raise", invalid="raise"):
+            out = block_pcg(PCG(a), b, maxiter=1)
+        self.assertTrue(out.converged)
+        assert_allclose(out.x * 1e-308, b * (2 / 3), rtol=1e-14)
+        with self.assertRaisesRegex(ArithmeticError, "Rescale"):
+            block_pcg(PCG(a), b * 1e300)
 
     @unittest.skipUnless(find_spec("pyamg"), "Optional PyAMG")
     def test_multilevel_block_with_balancing(self):

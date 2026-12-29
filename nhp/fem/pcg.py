@@ -8,7 +8,8 @@ from scipy.linalg import norm, solve_triangular
 from scipy.sparse import csr_matrix, issparse
 
 from ._nodal import nodal_jacobi
-from .residual import _checked_residual
+from ._symmetry import symmetric_part
+from .residual import _checked_residual, _roundoff_limits
 
 
 @dataclass(frozen=True)
@@ -102,18 +103,11 @@ class PCG:
         diagonal = a.diagonal()
         if not np.isfinite(a.data).all() or np.any(diagonal <= 0):
             raise ValueError("Expected finite coefficients and positive diagonal")
-        defect = a - a.T
-        if defect.nnz:
-            if norm(defect.data) > 1e-12 * norm(a.data):
-                raise ValueError("Expected symmetric positive definite input")
-            # Keep the original for independent residual checks.
-            symmetric = (a + a.T) * 0.5
-        else:
-            symmetric = a
-        del defect
+        # Keep the original for independent residual checks.
         self.host = a
-        a = symmetric
+        a = symmetric_part(a)
         self.scale = 1 / np.sqrt(diagonal)
+        self._roundoff = _roundoff_limits(self.host, self.scale)
         if cuda:
             import cupy as xp
             from cupyx.scipy.sparse import csr_matrix as gpu_csr
@@ -198,7 +192,9 @@ class PCG:
             x += delta if xp is np else delta.get()
         steps = restarts = 0
         while True:
-            residual = _checked_residual(self.host, x, b, self.scale, rtol * nb, scaled_rtol * ns)
+            residual = _checked_residual(
+                self.host, x, b, self.scale, rtol * nb, scaled_rtol * ns, self._roundoff
+            )
             raw, scaled = norm(residual) / nb, norm(self.scale * residual) / ns
             if not np.isfinite([raw, scaled]).all():
                 raise ArithmeticError("Non-finite true residual")

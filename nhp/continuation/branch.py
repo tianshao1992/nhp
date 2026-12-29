@@ -1,10 +1,11 @@
 """沿弧长顺序保存解与截面交点 / Record accepted states without sorting by frequency."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from math import isfinite
 from warnings import warn
 
 import numpy as np
+import torch
 
 from ..harmonic import same_state
 from ..local import NewtonSolver, SolverError
@@ -46,14 +47,15 @@ class Sweep:
         roots = []
         for i in range(len(delta)):
             if delta[i] == 0:
-                seed = self.coefficients[i]
-            elif i and delta[i - 1] * delta[i] < 0:
-                fraction = delta[i - 1] / (delta[i - 1] - delta[i])
+                q = solver.solve_w_X(w, X0=self.coefficients[i])
+            elif i and (delta[i - 1] < 0 < delta[i] or delta[i] < 0 < delta[i - 1]):
                 left, right = self.coefficients[i - 1 : i + 1]
-                seed = left + fraction * (right - left)
+                before = problem.scalar(self.values[i - 1]), problem.coefficients(left)
+                after = problem.scalar(self.values[i]), problem.coefficients(right)
+                target = problem.scalar(w)
+                q, _ = _endpoint(solver, target, target, before, after)
             else:
                 continue
-            q = solver.solve_w_X(w, X0=seed)
             if not any(same_state(q, other, rtol) for other in roots):
                 roots.append(q)
         return roots
@@ -61,6 +63,61 @@ class Sweep:
 
 class SweepLimit(RuntimeError):
     """The requested endpoint was not reached within the configured point budget."""
+
+
+def _endpoint(solver, frequency, target, before, after):
+    """Correct the local chord first. A distant Newton seed can succeed on a different root."""
+    p0, x0 = before
+    p1, x1 = after
+    fraction = (target - p0) / (p1 - p0)
+    t = fraction.item()
+    if not 0 < t < 1:
+        # No interpolation outside the last step.
+        q = solver.solve_w_X(frequency, X0=x1)
+        return q, solver.last_info
+
+    step = x1 - x0
+    seed = x0 + fraction * step
+    # A correction longer than the entire bracket is suspect even at zero
+    # force residual. Scale before computing norms in displacement units.
+    scale = step.abs().amax()
+    if scale.item() == 0:
+        q = solver.solve_w_X(frequency, X0=seed)
+        return q, solver.last_info
+    length = torch.linalg.vector_norm(step / scale)
+
+    def correct(initial):
+        q = solver.solve_w_X(frequency, X0=initial)
+        if torch.linalg.vector_norm((q - seed) / scale) <= length:
+            return q
+        raise SolverError(
+            replace(
+                solver.last_info,
+                converged=False,
+                message="Correction exceeds the local chord length, reduce the continuation step",
+            )
+        )
+
+    try:
+        q = correct(seed)
+    except SolverError as first:
+        # A straight chord can leave the basin of a highly curved branch.
+        # Reuse the closer bounding state without relaxing the tolerance.
+        try:
+            q = correct(x0 if t <= 0.5 else x1)
+        except SolverError as second:
+            info = replace(
+                second.info,
+                attempts=2,
+                section="endpoint-nearest",
+                message=(
+                    f"Endpoint chord failed ({first.info.message}), "
+                    f"nearest-state retry: {second.info.message}"
+                ),
+            )
+            raise SolverError(info) from second
+        return q, replace(solver.last_info, attempts=2, section="endpoint-nearest")
+    return q, replace(solver.last_info, section="endpoint-chord")
 
 
 def _collect(aft, steps, *, coordinate="w", frequency=None, keep_history=False):

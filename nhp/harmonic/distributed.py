@@ -1,10 +1,14 @@
 """双切向接触的矩阵自由线性化 / Three-coordinate distributed Jenkins balance."""
 
 from dataclasses import dataclass, replace
+from itertools import chain
+from math import frexp, fsum, ldexp
 
 import numpy as np
+from scipy.linalg import norm
 from scipy.sparse.linalg import LinearOperator, gmres
 
+from .._roundoff import _product
 from ..forces.jenkins import ClosureError
 from ..forces.jenkins import project as replay
 from ..forces.jenkins_reference import ReferenceError
@@ -42,6 +46,40 @@ def _offsets(offset, area, law):
     return values
 
 
+def _project_at_load(evaluate, x, law, offset, **options):
+    """Project a fresh, rotated k*q. Combine static loads before adding motion."""
+    if offset is None:
+        return evaluate(x, law, **options)
+    local = law.preload + offset
+    if options.get("fallback") is not None:
+        # A finite difference must perturb the small increment, never a large
+        # absolute preload. Only the explicit FD option needs scalar-law batches.
+        order = np.argsort(local, kind="stable")
+        cuts = np.flatnonzero(np.diff(local[order])) + 1
+        batches = []
+        for rows in np.split(order, cuts):
+            point_law = replace(law, preload=local[rows[0]])
+            batches.append(evaluate(x[rows], point_law, **options))
+        restore = np.argsort(order)
+        return tuple(np.concatenate(parts)[restore] for parts in zip(*batches, strict=True))
+    dc = x[:, 0, 0].copy()
+    x[:, 0, 0] += local
+    result = evaluate(x, replace(law, preload=0.0), **options)
+    force, opened = result[:2]
+    force[:, 0, 0] = np.where(opened == 0, dc, force[:, 0, 0] - local)
+    return result
+
+
+def _phase_inputs(q, area):
+    if np.iscomplexobj(q) or np.iscomplexobj(area):
+        raise ValueError("Phase alignment requires real coefficients and area fractions")
+    return np.asarray(q, dtype=float), np.asarray(area, dtype=float)
+
+
+class _PhaseLockError(ArithmeticError):
+    """The reference harmonic is too small to define the sampling phase."""
+
+
 @dataclass(frozen=True)
 class PhaseGrid:
     """采样相位 / Align the grid with the area's first harmonic along one axis.
@@ -62,24 +100,63 @@ class PhaseGrid:
     def phase(self, q, area):
         if self.axis is None:
             return self.offset, None
-        a, b = area @ q[:, self.axis, 1:3]
+        q, area = _phase_inputs(q, area)
+        ref = q[:, self.axis, 1:3]
+        a, b = area @ ref
+        peak = np.max(abs(q))
         amplitude = np.hypot(a, b)
-        if amplitude <= 1e-12 * np.max(abs(q)):
-            raise ArithmeticError("Cannot lock a vanishing first harmonic")
+        if amplitude <= 1e-4 * peak and peak > 0:
+            # A near cancellation can move the angle or even flip the lock
+            # decision. Scale by a power of two before splitting products.
+            exponent = frexp(peak)[1]
+            high, low = _product(area[:, None], np.ldexp(ref, -exponent))
+            a, b = (ldexp(fsum(chain(x, y)), exponent) for x, y in zip(high.T, low.T, strict=True))
+            amplitude = np.hypot(a, b)
+        if amplitude <= 1e-12 * peak:
+            raise _PhaseLockError("Cannot lock a vanishing first harmonic")
         grad = np.zeros(q.shape)
-        grad[:, self.axis, 1:3] = area[:, None] * np.array([-b, a]) / amplitude**2
+        direction = np.array([-b, a]) / amplitude
+        grad[:, self.axis, 1:3] = area[:, None] * direction / amplitude
         return self.offset + np.arctan2(b, a), grad
 
     def reaction(self, q, area, law, *, preload_offset=None):
+        q, area = _phase_inputs(q, area)
         preload_offset = _offsets(preload_offset, area, law)
         angle, _ = self.phase(q, area)
         trial = rotate(q, angle) * _stiffness(law)
-        if preload_offset is not None:
-            trial[:, 0, 0] += preload_offset
-        f = replay(trial, law)[0]
-        if preload_offset is not None:
-            f[:, 0, 0] -= preload_offset
+        f = _project_at_load(replay, trial, law, preload_offset)[0]
         return phasors(area[:, None, None] * rotate(f, -angle))
+
+
+def _snapshot(values):
+    """Borrow immutable storage across modes, never a caller's reusable work array."""
+    # A read-only NumPy owner may still have writable views created earlier.
+    if isinstance(values.base, bytes):
+        return values
+    return np.ndarray(values.shape, dtype=values.dtype, buffer=values.tobytes())
+
+
+def _transfer(g, v):
+    y = phasors(v).reshape(g.shape[:2])
+    return pairs((g @ y[..., None])[..., 0])
+
+
+def _parameter_columns(g, inputs):
+    return {k: _transfer(g, v) for k, v in inputs.items()}
+
+
+class _ParameterColumns:
+    """Keep the dataclass field and its dict API while deferring G F_p until first use."""
+
+    def __get__(self, state, owner=None):
+        if state is None:
+            raise AttributeError("partials")  # Required field, no dataclass default.
+        if callable(state._columns):
+            state._columns = state._columns()
+        return state._columns
+
+    def __set__(self, state, value):
+        state._columns = value
 
 
 @dataclass
@@ -88,7 +165,7 @@ class Linearization:
 
     residual: np.ndarray
     jacobian: LinearOperator
-    partials: dict[str, np.ndarray]
+    partials: dict[str, np.ndarray] = _ParameterColumns()
     orbit: Orbit
     force_jacobian: LinearOperator
     force_partials: dict[str, np.ndarray]
@@ -109,15 +186,27 @@ class Linearization:
 
     def solve(self, rhs, *, transpose=False, rtol=1e-10):
         """解 J v = rhs 或 Jᵀ v = rhs。No branch switching or regularization."""
-        if np.shape(rhs) != self.residual.shape or np.iscomplexobj(rhs) or not 0 < rtol < 1:
-            raise ValueError("Use real right-hand side shaped like q and 0 < rtol < 1")
+        if (
+            np.shape(rhs) != self.residual.shape
+            or np.iscomplexobj(rhs)
+            or not np.isfinite(rhs).all()
+            or not 0 < rtol < 1
+        ):
+            raise ValueError("Use finite real right-hand side shaped like q and 0 < rtol < 1")
         op = self.jacobian.T if transpose else self.jacobian
-        b = np.ravel(rhs)
-        x, status = gmres(op, b, rtol=rtol, restart=32, maxiter=6)
+        # BLAS nrm2 on a flat vector avoids overflow/underflow in b @ b.
+        b = np.asarray(rhs, dtype=float).ravel()
+        scale = norm(b)
+        if scale == 0:
+            return np.zeros_like(self.residual)
+        if not np.isfinite(scale) or scale < np.finfo(float).tiny:
+            raise ValueError("Rescale the right-hand side")
+        x, status = gmres(op, b / scale, rtol=rtol, restart=32, maxiter=6)
+        x = x * scale
         if (
             status
             or not np.isfinite(x).all()
-            or np.linalg.norm(op @ x - b) > 2 * rtol * np.linalg.norm(b)
+            or not norm(op @ x - b, check_finite=False) / scale <= 2 * rtol
         ):
             raise ArithmeticError("Unresolved Jenkins tangent solve")
         return x.reshape(self.residual.shape)
@@ -130,29 +219,56 @@ class JenkinsBalance:
     contact forces once. All derivatives act on the physical displacement.
     Optional preload_offset[j] adds to the reference preload before area
     weighting. The static reaction is balanced separately at each point.
+    The model snapshots g, free and area. Construct a new balance for changed inputs.
     """
 
-    def __init__(self, g, free, area, law, *, grid=PhaseGrid(), preload_offset=None):
-        self.g, self.free, self.area = _system(g, free, area)
+    _backend = None
+
+    def __init__(
+        self, g, free, area, law, *, grid=PhaseGrid(), preload_offset=None, fast_windows=False
+    ):
+        if not isinstance(fast_windows, bool):
+            raise ValueError("Use a boolean fast_windows option")
+        self.fast_windows = fast_windows
+        g, free, area = _system(g, free, area)
+        self._g, self.free, self.area = _snapshot(g), _snapshot(free), _snapshot(area)
         self.law, self.grid = law, grid
         self.shape = len(self.area), 3, 2 * len(self.free) - 1
         self.k = _stiffness(law)
         self.preload_offset = _offsets(preload_offset, self.area, law)
 
-    def scaled(self, q):
-        """力单位的试算系数 / Include point preload offsets only in the normal DC."""
+    @property
+    def g(self):
+        """Fixed receptance shared by the residual, tangent and deferred derivatives."""
+        return self._g
+
+    def _coefficients(self, q):
         if np.shape(q) != self.shape or np.iscomplexobj(q) or not np.isfinite(q).all():
             raise ValueError("Expected real coefficients (points,3,1+2H)")
-        trial = self.k * q
+        # Promote before multiplying harmonics in _rate. Integer overflow
+        # and single-precision rounding can be amplified by the phase gradient.
+        return np.asarray(q, dtype=float)
+
+    def scaled(self, q):
+        """力单位的试算系数 / Include point preload offsets only in the normal DC."""
+        trial = self.k * self._coefficients(q)
         if self.preload_offset is not None:
             trial[:, 0, 0] += self.preload_offset
         return trial
 
     def _reaction(self, f, angle):
-        result = rotate(f, -angle)
-        if self.preload_offset is not None:
-            result[:, 0, 0] -= self.preload_offset
-        return self.area[:, None, None] * result
+        return self.area[:, None, None] * rotate(f, -angle)
+
+    def _project(self, evaluate, aligned, **options):
+        return _project_at_load(
+            evaluate,
+            aligned,
+            self.law,
+            self.preload_offset,
+            backend=self._backend,
+            fast_windows=self.fast_windows,
+            **options,
+        )
 
     def reaction_dual(self, v):
         """Gᴴ v = conj(Gᵀ conj(v)). Avoid keeping another dense copy of G."""
@@ -163,9 +279,10 @@ class JenkinsBalance:
         return pairs(y)
 
     def orbit(self, q, iterations=0):
-        x = self.scaled(q)
+        q = self._coefficients(q)
+        x = self.k * q
         angle, _ = self.grid.phase(q, self.area)
-        f, opened, slipped, defect = project(rotate(x, angle), self.law)
+        f, opened, slipped, defect = self._project(project, rotate(x, angle))
         force = self._reaction(f, angle)
         return Orbit(
             phasors(q), phasors(force), opened, slipped, defect, iterations, self.preload_offset
@@ -176,7 +293,13 @@ class JenkinsBalance:
         return self._compatibility(q, force)
 
     def _compatibility(self, q, force):
-        return q + pairs((self.g @ force[..., None])[..., 0] - self.free)
+        # TwoSum recovers the rounding of the subtraction. Add that part
+        # after cancellation with q, identically for replay and Newton.
+        motion = (self.g @ force[..., None])[..., 0]
+        high = motion - self.free
+        part = high - motion
+        low = (motion - (high - part)) - (self.free + part)
+        return (q + pairs(high)) + pairs(low)
 
     def mixed_step(self, q, *, displacement_tol=1e-9, force_tol=1e-8):
         """同时校正位移与力 / One mixed Newton step near a regular solution.
@@ -239,7 +362,7 @@ class JenkinsBalance:
             if not with_tangent:
                 lin = self.linearize(q, fallback=fallback)
             change = lin.solve(r)
-            norm = np.linalg.norm(r)
+            size = norm(r.ravel(), check_finite=False)
             for j in range(9):
                 scale = 0.5**j
                 trial = q - scale * change
@@ -249,9 +372,9 @@ class JenkinsBalance:
                         err = candidate.residual
                     else:
                         err = self.residual(trial)
-                except (ClosureError, ReferenceError, TangentError):
+                except (ClosureError, ReferenceError, TangentError, _PhaseLockError):
                     continue
-                if np.linalg.norm(err) < (1 - 1e-4 * scale) * norm:
+                if norm(err.ravel(), check_finite=False) < (1 - 1e-4 * scale) * size:
                     q, r = trial, err
                     if with_tangent:
                         lin = candidate
@@ -266,15 +389,17 @@ class JenkinsBalance:
 
     def linearize(self, q, *, blocks=None, fallback=None):
         """J=I+G D. Include the rank-one phase change and its transpose."""
-        x = self.scaled(q)
+        q = self._coefficients(q)
+        x = self.k * q
         angle, grad = self.grid.phase(q, self.area)
         aligned = rotate(x, angle)
+        internal_tangent = blocks is None and fallback is None
         if blocks is None:
-            f, opened, slipped, defect, blocks = project_and_tangent(
-                aligned, self.law, fallback=fallback
+            f, opened, slipped, defect, blocks = self._project(
+                project_and_tangent, aligned, fallback=fallback
             )
         else:
-            f, opened, slipped, defect = project(aligned, self.law)
+            f, opened, slipped, defect = self._project(project, aligned)
         p, _, width = self.shape
         if (
             np.shape(blocks) != (p, 3 * width, 3 * width)
@@ -291,13 +416,15 @@ class JenkinsBalance:
             change = (a @ z.reshape(p, -1, 1)).reshape(self.shape)
             return rotate(change, -angle)
 
-        def transfer(a, v):
-            y = phasors(v).reshape(self.free.shape)
-            return pairs((a @ y[..., None])[..., 0])
-
         # δ′(q) rotates both the input displacement and output force.
+        correction = None
         if grad is not None:
             correction = apply(local, _rate(q)) - _rate(force)
+            if internal_tangent:
+                # A closed normal spring commutes with phase rotation. Even
+                # float64 subtraction here can swamp a tiny reference harmonic.
+                # Retain the sampled shear terms and any caller-supplied blocks.
+                correction[opened == 0, 0] = 0.0
 
         def forward(v):
             change = apply(local, v)
@@ -312,7 +439,7 @@ class JenkinsBalance:
             return change.ravel()
 
         def product(v):
-            return v.ravel() + transfer(self.g, forward(v).reshape(self.shape)).ravel()
+            return v.ravel() + _transfer(self.g, forward(v).reshape(self.shape)).ravel()
 
         def adjoint(v):
             return v.ravel() + backward(self.reaction_dual(v.reshape(self.shape)))
@@ -331,9 +458,21 @@ class JenkinsBalance:
             friction = force - shear
             friction[:, 0] = 0
             changes["mu"] = friction / self.law.mu
-        partials = {k: transfer(self.g, v) for k, v in changes.items()}
+        # The public force_partials remain writable. Retain independent inputs for
+        # the first read of partials, without copying G per linearization.
+        inputs = {k: v.copy() for k, v in changes.items()}
+        g = self.g
+
+        def partials():
+            return _parameter_columns(g, inputs)
+
         op = LinearOperator((q.size, q.size), matvec=product, rmatvec=adjoint, dtype=float)
-        residual = q + transfer(self.g, force) - pairs(self.free)
         derivative = LinearOperator(op.shape, matvec=forward, rmatvec=backward, dtype=float)
         orbit = Orbit(phasors(q), phasors(force), opened, slipped, defect, 0, self.preload_offset)
-        return Linearization(residual, op, partials, orbit, derivative, changes)
+        residual = self._compatibility(q, orbit.reaction.reshape(self.free.shape))
+        state = Linearization(residual, op, partials, orbit, derivative, changes)
+        return self._prepare(state, local, angle, grad, correction)
+
+    def _prepare(self, state, local, angle, grad, correction):
+        """Extension point for device solvers. CPU operators close over these same blocks."""
+        return state

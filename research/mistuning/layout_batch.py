@@ -18,11 +18,13 @@ class LayoutBatch:
         n, k = basis.lam.shape
         if k < 2 or np.shape(feedback) != (n * k, n * k):
             raise ValueError("Need at least two modes per wave and matching feedback")
-        if (
-            np.ndim(hz) != 1
-            or np.min(hz) != arrangement.BAND[0]
-            or np.max(hz) != arrangement.BAND[1]
-        ):
+        # Validate the host and device paths against the same physical endpoints.
+        if hasattr(hz, "__cuda_array_interface__"):
+            import cupy as cp
+
+            hz = cp.asnumpy(hz)
+        hz = arrangement.screening_grid(hz)
+        if hz.min() != arrangement.BAND[0] or hz.max() != arrangement.BAND[1]:
             raise ValueError("Use the full TD45 screening band")
         self.n, self.hz = n, xp.asarray(hz)
         low = np.arange(0, n * k, k)

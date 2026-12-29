@@ -1,6 +1,7 @@
 """No network or M³E files required. 主子块抽取与符号预算。"""
 
 import csv
+import os
 import unittest
 from importlib.util import find_spec
 from pathlib import Path
@@ -69,7 +70,7 @@ class ReservoirTests(unittest.TestCase):
         q = np.arange(125)
         with (
             TemporaryDirectory() as root,
-            patch.dict("os.environ", {"NHP_RUN_PARENT": root}),
+            patch.object(os, "environ", {**os.environ, "NHP_RUN_PARENT": root}),
             patch.object(reservoir, "matrix", return_value=chain(len(q))),
             patch.object(reservoir, "guenda_coefficients") as coordinates,
         ):

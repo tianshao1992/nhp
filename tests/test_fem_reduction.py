@@ -1,14 +1,16 @@
 """Craig–Bampton truncation and dynamic constraint checks, no external data required."""
 
 import unittest
+from fractions import Fraction
 from importlib.util import find_spec
 from unittest.mock import patch
 
 import numpy as np
 from scipy.linalg import eigh
-from scipy.sparse import diags
+from scipy.sparse import csr_matrix, diags
 
 from nhp.fem import FEMatrices, craig_bampton
+from nhp.fem.reduction import _balance
 
 CUDA = find_spec("nvmath") and find_spec("cupy")
 
@@ -51,13 +53,72 @@ class ReductionTests(unittest.TestCase):
     def test_keep_weak_but_independent_constraint_corrections(self):
         k = np.diag([5.0, 5, 1, 2, 3, 4])
         k[0, 3] = k[3, 0] = 0.5
-        k[1, 4] = k[4, 1] = 1e-8
-        fe = FEMatrices(M=np.eye(6), K=k)
-        v, _, stats = craig_bampton(fe, [0, 1], 1, enrich=True)
-        self.assertEqual(v.shape, (6, 5))
-        basis = v[2:, 2:]
-        np.testing.assert_allclose(basis @ basis.T, np.diag([1, 1, 1, 0]), atol=1e-12)
-        self.assertLess(stats["correction_residual"], 1e-13)
+        for coupling in (1e-8, 1e-180, 1e-300):
+            k[1, 4] = k[4, 1] = coupling
+            fe = FEMatrices(M=np.eye(6), K=k)
+            v, _, stats = craig_bampton(fe, [0, 1], 1, enrich=True)
+            self.assertEqual(v.shape, (6, 5))
+            basis = v[2:, 2:]
+            np.testing.assert_allclose(basis @ basis.T, np.diag([1, 1, 1, 0]), atol=1e-12)
+            self.assertLess(stats["correction_residual"], 1e-13)
+            # Differentiate the interior displacement with respect to frequency squared.
+            derivative = np.linalg.solve(k[2:, 2:], v[2:, 1] / coupling)
+            np.testing.assert_allclose(derivative, [0, 0, -1 / 9, 0], atol=1e-15)
+            np.testing.assert_allclose(basis @ (basis.T @ derivative), derivative, atol=1e-14)
+
+    def test_column_residual_detects_missing_load_and_zero_rhs(self):
+        rhs = np.diag([0.0, 1e-300, 1e200])
+        k = csr_matrix(np.eye(3))
+        self.assertEqual(_balance(k, rhs, rhs, 1e-8), 0)
+        for j in (1, 2):
+            lhs = rhs.copy()
+            lhs[:, j] = 0
+            self.assertEqual(_balance(k, lhs, rhs, 1e-8), 1)
+        lhs = rhs.copy()
+        lhs[0, 0] = 1e-300
+        self.assertEqual(_balance(k, lhs, rhs, 1e-8), np.inf)
+
+    def test_interface_balance_survives_cancellation_in_large_spring_pair(self):
+        s = 10_000_000
+        k = [[2, -1, 0], [-1, s + 1, -s], [0, -s, s + 1]]
+        v, _, stats = craig_bampton(FEMatrices(K=k, M=np.eye(3)), [0], 1)
+        x, y = map(Fraction, v[1:, 0])
+        exact = np.hypot(float(x + s * (x - y) - 1), float(y - s * (x - y)))
+        self.assertLess(exact, 1e-8)
+        self.assertAlmostEqual(stats["static_residual"] / exact, 1.0, places=13)
+
+    def test_unattainable_binary64_static_and_dynamic_columns_are_rejected(self):
+        # Both coordinates must be in [1/4, 3/4] to pass. Their difference
+        # is a multiple of 2**-54, too coarse to balance this spring pair.
+        s = 700_000_000
+        step = Fraction(2 * s + 1, 2**54)
+        floor = float(abs(round(1 / step) * step - 1)) / np.sqrt(2)
+        self.assertGreater(floor, 1e-8)
+        k = np.array([[2, -1, 0], [-1, s + 1, -s], [0, -s, s + 1]])
+        with self.assertRaisesRegex(ArithmeticError, "static_residual"):
+            craig_bampton(FEMatrices(K=k, M=np.eye(3)), [0], 1)
+
+        # Move the unit load to M_ib. Static columns vanish identically.
+        k[0, 1] = k[1, 0] = 0
+        m = [[2, 1, 0], [1, 1, 0], [0, 0, 1]]
+        with self.assertRaisesRegex(ArithmeticError, "dynamic constraint"):
+            craig_bampton(FEMatrices(K=k, M=m), [0], 1, enrich=True)
+
+    def test_balanced_modal_pair_is_not_rejected_by_separate_matvecs(self):
+        s = 2**39
+        k = csr_matrix([[s + 1.0, -s], [-s, s + 1.0]])
+        m = csr_matrix(np.eye(2))
+        x = np.full((2, 1), 0.1)
+        self.assertEqual(_balance(k, x, np.zeros_like(x), 1e-6, mass=(m, x, np.ones(1))), 0)
+
+    def test_modal_residual_includes_low_bits_of_eigenvalue_times_mass(self):
+        s = 2**39
+        k = csr_matrix([[s + 10.0, -s], [-s, s + 10.0]])
+        m = csr_matrix(0.1 * np.eye(2))
+        x = np.ones((2, 1))
+        exact = float(abs(10 - 100 * Fraction(0.1)) / (100 * Fraction(0.1)))
+        actual = _balance(k, x, np.zeros_like(x), 1e-6, mass=(m, x, np.array([100.0])))
+        self.assertAlmostEqual(actual / exact, 1.0, places=13)
 
     def test_repeated_modes_must_be_kept_together(self):
         # Matching frequencies alone cannot detect a rotated incomplete eigenspace.
@@ -142,3 +203,9 @@ class ReductionTests(unittest.TestCase):
         fe.K = fe.K + diags([1.0, 1.0], 1)
         with self.assertRaisesRegex(ValueError, "Symmetric"):
             craig_bampton(fe, [0], 1)
+        for scale in (1e-200, 1e200):
+            scaled = FEMatrices(M=fe.M, K=fe.K * scale)
+            with patch("nhp.fem.reduction._factor") as factor:
+                with self.assertRaisesRegex(ValueError, "Symmetric"):
+                    craig_bampton(scaled, [0], 1)
+                factor.assert_not_called()

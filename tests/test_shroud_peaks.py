@@ -63,6 +63,18 @@ class FieldTests(unittest.TestCase):
     def maps(self, hz):
         return [self.frames[h % 2].direct(h * tau * hz) for h in range(4)]
 
+    def test_all_contact_slopes_use_one_dual_and_no_direct_parameter_columns(self):
+        from nhp.harmonic import distributed
+
+        with patch.object(distributed, "_parameter_columns", side_effect=AssertionError):
+            total = study.evaluate(self.model, self.hz)
+            separate = study.evaluate(self.model, self.hz, by_point=True)
+        self.assertIsNone(total.local)
+        self.assertEqual(total.slopes, separate.slopes)
+        self.assertEqual(set(separate.local), {"kn", "kt", "mu", "preload"})
+        for key, values in separate.local.items():
+            self.assertAlmostEqual(total.slopes[key], values.sum(), places=13)
+
     def test_frequency_and_five_total_derivatives(self):
         hz = self.hz
         m = replace(self.model, law=replace(self.model.law, preload=0.11))

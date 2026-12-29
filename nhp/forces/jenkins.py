@@ -52,6 +52,24 @@ class Law:
         return _cycle
 
 
+def _return_units(elastic, limit, law):
+    """Use a local force unit for sampled disks smaller than one newton.
+
+    Projection is homogeneous in elastic force, friction radius and offset.
+    Keep the original absolute closure bound for larger disks. A large normal
+    preload alone does not set the scale of a nearly frictionless contact.
+    """
+    unit = np.ones(len(limit))
+    if law.method == "return":
+        amplitude = np.maximum(np.max(abs(elastic), axis=(1, 2)), limit.max(axis=1))
+        small = (amplitude > 0) & (amplitude < 1)
+        if small.any():
+            unit[small] = amplitude[small]
+            elastic = elastic / unit[:, None, None]
+            limit = limit / unit[:, None]
+    return elastic, limit, unit
+
+
 def _cycle(elastic, limit, offset):
     """c 是负的滑块偏置乘刚度。Project both tangents onto one disk."""
     force = np.empty_like(elastic)
@@ -68,8 +86,8 @@ def _cycle(elastic, limit, offset):
     return force, np.column_stack([cx, cy]), slipped
 
 
-def _closest_offset(centers, radii, first):
-    """Project 0 onto an intersection of disks. None means slip is unavoidable.
+def _closest_offset(centers, radii, first, target):
+    """Project the trial mean onto an intersection of disks. None means slip is unavoidable.
 
     每次加入违反最大的圆盘。若交集仍非空，新的最优点在新增圆周上，
     是该圆周上离原点最近的点，或与某个已有圆周的交点。
@@ -78,7 +96,9 @@ def _closest_offset(centers, radii, first):
     i = first
     for _ in radii:
         a, r = centers[i], radii[i]
-        closest = a * (1 - r / max(np.linalg.norm(a), 1e-100))
+        direction = target - a
+        direction = direction / max(np.hypot(*direction), 1e-100)
+        closest = a + r * direction
         if active:
             delta = centers[active] - a
             dist = np.linalg.norm(delta, axis=1)
@@ -95,7 +115,9 @@ def _closest_offset(centers, radii, first):
             feasible = candidates[(gap <= 1e-11).all(axis=1)]
             if not len(feasible):
                 return None
-            closest = feasible[np.argmin(np.linalg.norm(feasible, axis=1))]
+            # All candidates lie on the added circle. Comparing their full
+            # distances to a distant target would lose every significant bit.
+            closest = feasible[np.argmax((feasible - a) @ direction)]
         active.append(i)
         gap = np.linalg.norm(closest - centers, axis=1) - radii
         i = int(np.argmax(gap))
@@ -104,23 +126,36 @@ def _closest_offset(centers, radii, first):
     return None
 
 
-def _stick(elastic, limit):
-    """Choose the least initial plastic offset among all feasible stick histories."""
+def _disk_history(trial, grid, dc, law, full):
+    """Sample only AC shear. The trial DC is a projection target, not a motion."""
+    history = trial @ grid.T
+    radius = law.mu * np.maximum(history[:, 0], 0)
+    elastic, limit, unit = _return_units(history[:, 1:], radius, law)
+    with np.errstate(over="ignore"):
+        target = np.where(full[:, None], dc, 0.0) / unit[:, None]
+        x, y = (elastic + target[:, :, None]).transpose(1, 0, 2)
+        distance = np.hypot(x, y)
+    if not np.isfinite(distance).all():
+        raise ClosureError("Unrepresentable trial shear in local force units")
+    return elastic, limit, unit, target, distance
+
+
+def _stick(elastic, limit, target, distance):
+    """Project the trial DC onto feasible reaction means to minimize plastic offset."""
     centers = -elastic.transpose(0, 2, 1)
-    distance = np.linalg.norm(centers, axis=2)
     idx = np.arange(len(limit))
     first = (distance - limit).argmax(axis=1)
     a = centers[idx, first]
     radius = limit[idx, first]
-    offset = a * (1 - radius / np.maximum(distance[idx, first], 1e-100))[:, None]
-    stuck = (np.linalg.norm(offset[:, None] - centers, axis=2) <= limit + 1e-11).all(axis=1)
+    mean = a + radius[:, None] * ((target - a) / distance[idx, first, None])
+    stuck = (np.linalg.norm(mean[:, None] - centers, axis=2) <= limit + 1e-11).all(axis=1)
     # A pair of disjoint disks proves nonexistence without testing all intersections.
     conflict = (np.linalg.norm(a[:, None] - centers, axis=2) > limit + radius[:, None]).any(axis=1)
     for j in np.flatnonzero(~(stuck | conflict)):
-        solution = _closest_offset(centers[j], limit[j], first[j])
+        solution = _closest_offset(centers[j], limit[j], first[j], target[j])
         if solution is not None:
-            stuck[j], offset[j] = True, solution
-    return stuck, offset
+            stuck[j], mean[j] = True, solution
+    return stuck, mean
 
 
 def _pair_seed(elastic, limit):
@@ -159,10 +194,14 @@ def _pair_seed(elastic, limit):
     return seed
 
 
-def _periodic(elastic, limit, cycle):
+def _periodic(elastic, limit, cycle, *, backend=None):
     """求 c(2π)=c(0)。Accelerate weak contraction using the two offset directions."""
     # 始终重放整圈。Only the sampled return map is a sequence of disk projections.
     offset = _pair_seed(elastic, limit) if cycle is _cycle else np.zeros((len(limit), 2))
+    if backend is not None:
+        if cycle is not _cycle:
+            raise ValueError("Only the sampled return map can use a custom sweep")
+        cycle = backend.cycle
     for k in range(50):
         force, end, slipped = cycle(elastic, limit, offset)
         gap = end - offset
@@ -201,7 +240,9 @@ def _open_arc(q, windows, law, keep):
         # Exactly zero at opening and recontact, even when the two events lie in one grid cell.
         normal[[0, -1]] = 0
         elastic = np.array([[t1, t2]])
-        shear, _, slip = law.cycle(elastic, law.mu * np.maximum(normal[None], 0), -elastic[:, :, 0])
+        e, r, unit = _return_units(elastic, law.mu * np.maximum(normal[None], 0), law)
+        shear, _, slip = law.cycle(e, r, -e[:, :, 0])
+        shear *= unit[:, None, None]
         slipped |= slip[0]
         # Integrate E(θ)-E(left) exactly and only sample the slider correction.
         stick = q[1:].copy()
@@ -226,11 +267,13 @@ def _first_harmonic(trial, law):
     elastic = path[:, 1:]
     limit = law.mu * np.maximum(path[:, 0], 0)
     limit[:, [0, -1]] = 0
-    shear, _, slipped = law.cycle(elastic, limit, -elastic[:, :, 0])
+    e, r, unit = _return_units(elastic, limit, law)
+    shear, _, slipped = law.cycle(e, r, -e[:, :, 0])
+    stick_error = abs(shear - (e - e[:, :, :1])).max(axis=(1, 2))
+    shear *= unit[:, None, None]
     force = np.empty_like(trial)
     weight = (half / (np.pi * law.samples))[:, None, None] * np.array([1, 2, 2])
     force[:, 1:] = (shear @ grid.transpose(0, 2, 1)) * weight
-    stick_error = abs(shear - (elastic - elastic[:, :, :1])).max(axis=(1, 2))
     for i in np.flatnonzero((~slipped) & (stick_error < 1e-11)):
         mat = interval_matrix(2, center[i] - half[i], center[i] + half[i])
         stick = trial[i, 1:].copy()
@@ -313,11 +356,15 @@ def project(q, law):
     grid, transform = sampled_basis(nh, law.samples)
     trial = q.copy()
     trial[:, 0, 0] += law.preload
-    force = trial.copy()
+    # A reset erases the constant bias. Keep it separately for possible stick.
+    trial[:, 1:, 0] = 0
+    # A closed normal force increment is q itself. Reconstructing it by
+    # subtracting a large static preload can erase a real Newton residual.
+    force = q.copy()
     opened, slipped, defect = np.zeros(n), np.zeros(n, bool), np.zeros(n)
     # Sum of harmonic moduli is an upper bound. Resolve every ambiguous normal event.
-    harmonics = trial[:, 0, 1:].reshape(n, -1, 2)
-    possible = trial[:, 0, 0] <= np.linalg.norm(harmonics, axis=2).sum(axis=1)
+    amplitudes = np.hypot(trial[:, 0, 1::2], trial[:, 0, 2::2])
+    possible = trial[:, 0, 0] <= amplitudes.sum(axis=1)
     if nh == 2:
         amplitude = np.hypot(trial[:, 0, 1], trial[:, 0, 2])
         detached = trial[:, 0, 0] <= -amplitude
@@ -334,23 +381,24 @@ def project(q, law):
             opened[i] = 1 - sum(right - left for left, right in windows) / tau
             force[i], slipped[i] = _open_arc(trial[i], windows, law, keep)
 
+    # Only open windows above integrated absolute normal forces.
+    force[opened != 0, 0, 0] -= law.preload
     if law.mu == 0:
         force[:, 1:] = 0
-        force[:, 0, 0] -= law.preload
         return force, opened, np.zeros(n, bool), defect
 
-    history = trial @ grid[:, keep].T
-    limit = law.mu * np.maximum(history[:, 0], 0)
-    active = (opened == 0) & (np.linalg.norm(history[:, 1:], axis=1) > limit).any(axis=1)
+    full = opened == 0
+    if not np.any(full):
+        return force, opened, slipped, defect
+    e, r, unit, target, distance = _disk_history(trial, grid[:, keep], q[:, 1:, 0], law, full)
+    active = full & (distance > r).any(axis=1)
     if np.any(active):
         points = np.flatnonzero(active)
-        stuck, offset = _stick(history[points, 1:], limit[points])
-        force[points[stuck], 1:, 0] += offset[stuck]
+        stuck, mean = _stick(e[points], r[points], target[points], distance[points])
+        force[points[stuck], 1:, 0] = mean[stuck] * unit[points[stuck], None]
         moving = points[~stuck]
         if len(moving):
-            shear, defect[moving], slipped[moving] = _periodic(
-                history[moving, 1:], limit[moving], law.cycle
-            )
-            force[moving, 1:] = shear @ transform[keep].T
-    force[:, 0, 0] -= law.preload
+            shear, gap, slipped[moving] = _periodic(e[moving], r[moving], law.cycle)
+            defect[moving] = gap * unit[moving]
+            force[moving, 1:] = (shear @ transform[keep].T) * unit[moving, None, None]
     return force, opened, slipped, defect

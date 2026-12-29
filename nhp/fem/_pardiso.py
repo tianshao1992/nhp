@@ -12,6 +12,8 @@ from threading import get_ident
 import numpy as np
 from scipy.sparse import issparse, triu
 
+from ._symmetry import symmetric
+
 _MAX_INT = np.iinfo(np.int32).max
 
 
@@ -116,22 +118,24 @@ def _matrix(k, dtype):
     n = k.shape[0]
     if k.shape != (n, n) or not 0 < n <= _MAX_INT or k.nnz > _MAX_INT:
         raise ValueError("Expected a nonempty square matrix within LP64 limits")
-    k.check_format(full_check=True)
-    if not np.isfinite(k.data).all():
-        raise ValueError("Expected finite matrix values")
-    if dtype == np.float64:
-        if np.any(k.diagonal() <= 0):
-            raise ValueError("Expected a positive diagonal")
-        if np.linalg.norm((k - k.T).data) > 1e-12 * np.linalg.norm(k.data):
-            raise ValueError("Expected symmetric stiffness")
-        a = triu(k, format="csr")
-    else:
-        # General Z(ω), including nonsymmetric damping. Never assume Hermitian symmetry.
-        a = k.copy()
-    a.sum_duplicates()
-    a.sort_indices()
+    # check_format can prune storage and replace index arrays. Validate a
+    # separate CSR object. Real canonical input only needs a new upper triangle.
+    real = dtype == np.float64
+    a = type(k)((k.data, k.indices, k.indptr), shape=k.shape, copy=not real)
+    a.check_format(full_check=True)
+    if not a.has_canonical_format:
+        if real:
+            a = a.copy()
+        a.sum_duplicates()  # Sort and assemble before testing the physical matrix.
     if not np.isfinite(a.data).all():
         raise ValueError("Expected finite matrix values")
+    if real:
+        if np.any(a.diagonal() <= 0):
+            raise ValueError("Expected a positive diagonal")
+        if not symmetric(a):
+            raise ValueError("Expected symmetric stiffness")
+        a = triu(a, format="csr")
+    # General Z(ω), including nonsymmetric damping, retains both triangles.
     if np.any(np.diff(a.indptr) == 0):
         raise ValueError("Empty matrix row")
     return a

@@ -16,9 +16,14 @@ from papers.geometry import MESH
 from papers.shroud import interpolate, sectors, surface
 
 
-def zero_offset(elastic, limit):
-    """旧算法 / Restore just the old starting offset, keeping the same iteration budget."""
-    return np.zeros((len(limit), 2))
+def old_start(q):
+    """Zero plastic offset in physical coordinates means y=d in the translated frame."""
+
+    def seed(elastic, limit):
+        # Both controls use unit radius and peak shear >= 1, so the unit is one.
+        return q[:, 1:, 0].copy()
+
+    return patch.object(jenkins, "_pair_seed", seed)
 
 
 def collinear(delta, bias):
@@ -30,7 +35,7 @@ def collinear(delta, bias):
 class JenkinsClosureTests(unittest.TestCase):
     def test_weak_contraction_no_longer_exhausts_budget(self):
         q, law = collinear(6e-5, 5e-4)
-        with patch.object(jenkins, "_pair_seed", zero_offset):
+        with old_start(q):
             with self.assertRaises(ClosureError):
                 project(q, law)
         force, opened, slipped, defect = project(q, law)
@@ -42,7 +47,7 @@ class JenkinsClosureTests(unittest.TestCase):
 
     def test_small_history_gap_can_hide_spurious_transverse_force(self):
         q, law = collinear(1e-7, 2e-4)
-        with patch.object(jenkins, "_pair_seed", zero_offset):
+        with old_start(q):
             before, _, _, gap = project(q, law)
         self.assertLess(gap[0], 1e-10)
         self.assertGreater(before[0, 2, 0], 1.9e-4)
@@ -50,6 +55,26 @@ class JenkinsClosureTests(unittest.TestCase):
         self.assertTrue(slipped[0])
         self.assertLess(gap[0], 1e-13)
         np.testing.assert_allclose(after[0, 2], 0, atol=1e-14)
+
+    def test_second_harmonic_still_requires_a_certified_seed_after_centering(self):
+        # A transverse cosine has the same positive bias at both slipping extrema.
+        # Removing the DC alone cannot cure this weak contraction.
+        for delta, bias in ((6e-5, 5e-4), (1e-7, 2e-4)):
+            base, law = collinear(delta, 0.0)
+            q = np.pad(base, ((0, 0), (0, 0), (0, 2)))
+            q[0, 2, 3] = bias
+            with old_start(q):
+                if delta > 1e-6:
+                    with self.assertRaises(ClosureError):
+                        project(q, law)
+                else:
+                    wrong, _, _, gap = project(q, law)
+                    self.assertLess(gap[0], 1e-10)
+                    self.assertGreater(abs(wrong[0, 2, 0] + bias), 1.9e-4)
+            f, _, slipped, gap = project(q, law)
+            self.assertTrue(slipped[0])
+            self.assertLess(gap[0], 1e-13)
+            np.testing.assert_allclose(f[0, 2], [-bias, 0.0, 0.0, bias, 0.0], atol=1e-14, rtol=0)
 
     def test_phase_order_rotation_and_unequal_radii(self):
         # Unit friction radius plus 0.1 cos θ. The offset jumps by ±2δ at the two extrema.

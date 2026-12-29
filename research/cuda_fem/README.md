@@ -1,5 +1,7 @@
 # 叶盘有限元怎样接回 nhp，哪些步骤值得上 GPU？
 
+可选 Warp 求解与验证 · [常驻 T4/H8 静力](../../docs/warp_static.md) · [无矩阵 T4](../../docs/warp_t4.md) · [单切向摩擦](../../docs/warp_contact.md) · [双切向叶冠与伴随](../../docs/warp_distributed.md)
+
 现行实现与复算命令见[CPU 与 Warp 实验](../../docs/rotor_fem.md)。下表保留早期专用 NumPy 装配的计时，以便与新增 scikit-fem 基线区分。
 
 验证降阶精度时，在取得公开网格后运行 `python -m research.cuda_fem.harmonics`。程序对[整盘降阶模型和完整扇区](harmonics.py)分别求解摩擦接触，按谐波核对柔度、位移和反力，另检查采样相位与功平衡。

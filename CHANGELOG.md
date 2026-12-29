@@ -83,6 +83,22 @@ python -m docs.build_pages
 
 - [2666336](https://github.com/tianshao1992/nhp/commit/2666336d92d0bc5e8284d635e117436b5ec97169) Test phase closure and transient amplification on a 94-blade steam turbine
 
+## 2026-12-29 · 端口整数编号和重合限位的平衡验收
+
+**影响** [限位端口](docs/contact_krylov.md)在读入位移与装配反力时按整数索引处理字节数组，避免误当掩码。解析与自动微分的事件限位拒绝非有限间隙或刚度。双侧间隙为零时精确保留线性关系，单谐波接近半周期的积分改用余弦比计算半角。
+
+**复核** 本机已运行 `tests.test_port_indices`、`tests.test_gap_krylov`、导数与场重构等八个模块 63 项测试。原两端口算例漏算第一端口反力，现与整数列表和独立恢复相符。单位载荷、重合限位且总动刚度为零的反例现在拒绝。极端病态问题仍需独立回代，单谐波的闭式精度不能外推至多谐波。
+
+- [c8d1b95](https://github.com/tianshao1992/nhp/commit/c8d1b95460227158782d8ab4cb2ca3866bb980cb) Preserve integer port IDs and exact coincident stops in contact equilibrium
+
+## 2026-12-29 · 有限扫速、应变和叶尖信号的独立对照
+
+**影响** 合入主线的 [Diamond 变速穿越共振研究](docs/diamond.md)。在独立编码器与应变、叶尖通道上区分扫频滞后与峰位差。同步更新高阶接触、事件限位和变速试验的阅读入口与离线合集。
+
+**复核** 合并后已执行 `tests.test_diamond`、`tests.test_gap_krylov`、`tests.test_gap_first_harmonic`、`tests.test_contact_harmonics` 和 `tests.test_receptance`，共 45 项通过。新增 6 项使用合成数据。合并验证未重跑 252 次公开台架记录，真实试验复算需要 DuckDB 和原始数据库。
+
+- [d819d97](https://github.com/tianshao1992/nhp/commit/d819d971dfdd6405e782e1ab3ccd7d7efc1efdfc) Merge main through f2d9607 and verify finite ramp and event contact regressions
+
 ## 2026-12-29 · 升降速穿越共振与叶尖定时
 
 **影响** 增加五叶盘台架应变包络、恒频与变速单极点模型、跨每转基准的探头配对。按扫速分组比较频率，绝对位移仍缺标定。
@@ -90,6 +106,71 @@ python -m docs.build_pages
 **复核** 运行 `python -m unittest tests.test_diamond`。按 `docs/diamond.md` 用公开数据库复算 252 段，比较三档窗宽。双探头独立核对第 5 片的叶位。
 
 - [f2d9607](https://github.com/tianshao1992/nhp/commit/f2d9607fb222f324b29372f5e86711ca70a8b7ef) Test finite ramp effects on 252 public blisk resonance passages and align independent tip signals
+
+## 2026-12-29 · 限位端口的高阶力和切线乘积
+
+**影响** [Newton–GMRES](docs/contact_krylov.md) 现在支持解析事件积分的 `Gap` 与 `DoubleGap`。通过 `krylov_order=0` 启用无预条件校正，或选正的低阶预条件。闭合弧按侧累加谱，作用于全部保留阶次，允许端口子集和乱序力元。默认稠密路径及 Warp 入口保持原样。
+
+**复核** 已执行 `tests.test_gap_krylov`、`tests.test_receptance`、`tests.test_contact_harmonics` 等 23 个模块的 175 项测试和 129 阶示例。低阶截断可能令预条件器奇异而全阶系统仍可求解，程序保留失败原因。未把迭代收敛当作升阶收敛或稳定性判断。
+
+- [8949db5](https://github.com/tianshao1992/nhp/commit/8949db541ff68a3d737069a5215bb58733283015) Apply event stop tangents by convolution in full-band Newton-GMRES
+
+## 2026-12-29 · 单谐波擦边的小弧积分
+
+**影响** [单侧与双侧限位](docs/algorithms.md) 的事件法在只保留直流和基波时直接对较短的活动弧或开弧积分。临界处从原始输入判断接触，解析与自动微分均保留切线变化。默认采样法及更高阶求根路径不变。
+
+**复核** 已执行 `tests.test_gap_first_harmonic`、`tests.test_analytic_derivatives`、事件复用及接触射击等 18 个模块的 127 项测试。单位余弦与比 1 小一个浮点间隔的限位之间，原自动微分结果为零，新版反力基波与高精度公式一致。端点不可分辨及精确擦边的高阶导数仍受限制。
+
+- [e2638dd](https://github.com/tianshao1992/nhp/commit/e2638ddaf1c3ecd00f387a61b239b7f2d4bb1737) Resolve first-harmonic stop forces and tangents at binary64 grazing
+
+## 2026-12-29 · 双侧限位的事件积分与移动交点导数
+
+**影响** [双侧限位](docs/algorithms.md) 可传 `DoubleGap(..., integration="event")`。上下两侧分别定位和积分，解析切线与自动微分都支持。默认仍为采样法。重合限位在静止状态保持线性位移切线。
+
+**复核** 已执行 `tests.test_double_gap`、`tests.test_analytic_derivatives`、事件复用、间隙骨架、接触射击等 14 个模块的 95 项测试。32 点漏采两处接触的反例中，事件法的反力基波和振幅导数与闭式公式一致。高次截断误差仍需独立核对，擦边时高阶导数可能奇异。
+
+- [8a561d8](https://github.com/tianshao1992/nhp/commit/8a561d807f935fd86ecf9ed7e96ce1065a280841) Integrate symmetric gap contacts and moving tangents between Fourier samples
+
+## 2026-12-29 · TD‑45 筛查与独立核验共用物理频率
+
+**影响** [排列筛查](docs/rotor_batch.md)识别与额定等距网格逐点吻合、未出现重合的低精度副本。非标准输入保留实际频点，超出频带时拒绝。残差和峰值复核使用相同的双精度频移，不改变通用凝聚接口。
+
+**复核** 已运行 `python -m unittest tests.test_batch_band tests.test_condensed_band tests.test_wave_mistuning tests.test_wave_feedback`，34 项通过。另以四波两模态合成模型在 CuPy 上验证主机与设备网格、单精度与双精度输入、混合与双精度求解。拒绝 251 点缩为 118 个不同值的半精度网格。
+
+- [d732a48](https://github.com/tianshao1992/nhp/commit/d732a48b5a6715a71dbeffc108b73ec57317b5fe) Use one TD45 screening grid for batched, direct and reconstructed responses
+
+## 2026-12-29 · 近共振时的接触切换与动刚度相消
+
+**影响** [接触谐波](docs/fem.md) 在刚度和惯性相减后恢复频率平方与质量乘积的低位。场平衡存在相消风险时直接按原始矩阵复算实部、虚部及载荷范数。显式端口的位移相容与独立力回放要求保留。
+
+**复核** 已执行包含 `tests.test_contact_harmonics`、接触解支、射击、谐波自适应、端口预报、Warp 接触及有限元残差在内的 14 个模块，148 项通过。覆盖旧响应列误收、阻尼复载和双侧间隙。32 点一阶投影与独立接触支一致，仍需核对高次谐波和时间离散。
+
+- [7ce98c8](https://github.com/tianshao1992/nhp/commit/7ce98c82ded11f28dc9c43488233814389b67453) Preserve sub-ulp detuning and verify contact forces on the original pencil
+
+## 2026-12-29 · 固定界面降阶的静力、模态与惯性修正验收
+
+**影响** [Craig–Bampton](docs/fem.md) 逐列估计稀疏乘法的舍入风险，必要时从原始刚度、质量及耦合块复算缺陷。仍按原容差验收。极硬弹簧可能使双精度物理位移无法达到给定容差。
+
+**复核** 已运行 `python -m unittest tests.test_fem_reduction tests.test_residual tests.test_pardiso tests.test_shifted tests.test_reduction_benchmark tests.test_example_reduction`，含 cuDSS 的 68 项通过。用有理数核对实际返回的两点位移，并覆盖动态修正误收、模态误拒和非整乘积。此检查不替代降阶截断收敛性验证。
+
+- [c7e6750](https://github.com/tianshao1992/nhp/commit/c7e6750421b0bfa5994ccde65ec08cad59dd8b86) Replay cancellation-prone Craig-Bampton columns against original sparse equations
+
+## 2026-12-29 · 用插值上界筛除低峰，按通道保留双精度胜者
+
+**影响** `grid_peaks` 使用五点功率上界跳过不可能反超的局部峰。同分取较早频率，近并列用非负双精度位序归并。减少多峰 CPU 工作量和得分暂存，未分辨的窄峰仍须加密。
+
+**复核** 已运行 `python -m unittest tests.test_batch_band tests.test_condensed_band tests.test_contact_peaks tests.test_peak_scaling tests.test_peak_search tests.test_shroud_peaks tests.test_wave_feedback tests.test_wave_mistuning`，69 项通过。NumPy 与 CuPy 分别对照旧版，覆盖近并列、筛选反例和次正规数。驻留 GPU 的耗时可能增加，见 [计算与计时范围](docs/rotor_batch.md)。
+
+- [a2bb302](https://github.com/tianshao1992/nhp/commit/a2bb3029cf6ecfb424311ddb3633f6a5fc210774) Bound quartic peak gains and reduce competing crests at full precision
+
+## 2026-12-29 · 同一测点的多个共振峰与短时滑移复核
+
+**影响** [批量峰值细化](docs/rotor_batch.md)先比较同一测点的网格可见局部峰，再跨测点排序。原始网格结果保留。上一版把每个通道内的次高样本都排除了，可能丢掉较高的连续峰。同步叶冠漏滑后的独立加密回放。
+
+**复核** `python -m unittest tests.test_batch_band tests.test_condensed_band tests.test_contact_window_rotor` 对应的两组检查分别通过 67 和 27 项。本机和 A40 均核对 NumPy 和 CuPy。合成双峰 251 点时，对照传递函数驻点，主控从误判的通道 2 恢复为通道 1，峰频相差约 8.23 × 10⁻⁶ Hz。51 点仍会选错峰区，极近并列仍须用驻点复核。原整盘样本未按新方法全部重算。
+
+- [6028fed](https://github.com/tianshao1992/nhp/commit/6028fedeeebf54b0c1eb670f123cc4d88967ec3d) Merge main through 0eda0d9 and verify short-slip replay refinement
+- [3f2699d](https://github.com/tianshao1992/nhp/commit/3f2699ddf9e359266d49087f385ec6ec0a87db40) Refine competing visible resonances before ranking blade response peaks
 
 ## 2026-12-29 · 航空燃机叶轮与失谐叶冠时域复核
 
@@ -100,6 +181,15 @@ python -m docs.build_pages
 - [5a24cb2](https://github.com/tianshao1992/nhp/commit/5a24cb2f9b2095acf746f7465a02bdb5af263f13) Refine independent shroud replays after missed slip and compare 200 section states
 - [43996c3](https://github.com/tianshao1992/nhp/commit/43996c3068b513e51f701ba36b06871dc3978271) Check curved impeller elements, prestressed modes and shifted frequency response against TD13
 
+## 2026-12-29 · 面积参考相消、接触验收与叶轮频响
+
+**影响** [双切向接触](docs/distributed_balance.md)在弱参考基波下用缩放的乘积拆分复算面积加权相角，复用稀疏残差的乘积算法。导数与回溯不直接对极端幅值平方。普通回放和带切线的校正使用同一补偿加减法。同步主线[叶轮曲面单元与频响](docs/impeller_response.md)。
+
+**复核** `python -m unittest tests.test_distributed_balance tests.test_warp_distributed tests.test_residual` 对应的扩大组中，首轮 193 项通过，7 项 CUDA 另行补齐，同时复核 4 项 Warp。四点均值相消时，8 至 256 步与固定相角参考的反力系数一致。严格和宽松两档容差与有理数参照相符。验收补偿不覆盖矩阵向量乘法内部误差。另以叶轮、移频与凝聚等 48 项检查合并结果。
+
+- [27da58a](https://github.com/tianshao1992/nhp/commit/27da58ab5dc3b337d87edab70a743474cd4cdeb4) Merge main through 43996c3 and verify curved impeller elements and shifted solves
+- [c591942](https://github.com/tianshao1992/nhp/commit/c5919425bd3b65972fe8ef2aef9999db11e28030) Stabilize weak phase references and reconcile replay with Newton acceptance
+
 ## 2026-12-29 · 失谐整环候选排序与争峰复核
 
 **影响** 固定质量和载荷时，批量计算小型频带矩阵，按叶片插值后对争峰候选做极点法复核。保留网格边界、相邻近峰及精度不足的风险说明。
@@ -108,11 +198,46 @@ python -m docs.build_pages
 
 - [5b30e8d](https://github.com/tianshao1992/nhp/commit/5b30e8d8ee2a1d6ce5d67cb2fdbc28843f5b1d53) Batch mistuned frequency pencils and refine competing blade peaks on CPU and GPU
 
+## 2026-12-29 · 窄带频移精度与批量扫频
+
+**影响** [窄带凝聚](docs/rotor_peak.md) 在换算平方角频率前统一频点和端点的精度，拒绝平方后退化的频带。近共振时只看消去块的截断余项可能漏掉频移误差。合入[批量求解](docs/rotor_batch.md)和竞争峰细化。
+
+**复核** `python -m unittest tests.test_batch_band tests.test_condensed_band tests.test_wave_mistuning tests.test_wave_feedback` 通过 27 项。另在合入批量实现前完成含窄带在内的 51 项检查。1675 Hz 两阶例中，损耗为 10⁻⁵ 时单精度频点原复响应相对误差为 1.14%，修复后与解析值一致。受控模型不能推断实际整盘峰值变化。此处只复核批量 CPU 路径。
+
+- [882c182](https://github.com/tianshao1992/nhp/commit/882c182427b698743aeea514a488423c6f37ce2a) Merge main through 5b30e8d and verify single and batched condensed frequency solves
+- [fb5c6fa](https://github.com/tianshao1992/nhp/commit/fb5c6fa47ab85434faad4231675e775e5a82af13) Evaluate condensed frequency shifts in double precision at resonance
+
+## 2026-12-29 · 弱散热长行的稀疏残差验收
+
+**影响** [主机逐列复核](docs/fem.md)同时考虑 CSR 行长、绝对项和、对角尺度与通过边界的距离。PCG、块 PCG 与 Schur PCG 共用两个预估系数，必要时逐项补偿。原有迭代乘法、默认容差和返回接口不变。
+
+**复核** `python -m unittest tests.test_residual tests.test_pcg tests.test_block_pcg tests.test_schur` 覆盖冷启动、均温热启动、线性相关列、零列、一步预算和短行临界舍入。以有理数逐项重算 129 节点热网，修复后通过的原始相对残差均小于 2.12 × 10⁻⁹。扩大组首轮 136 项通过，9 项 CUDA 另测通过。79,841 阶钢轨的单列和四列对照均未触发补偿，筛选与复核有额外成本。
+
+- [7d84561](https://github.com/tianshao1992/nhp/commit/7d84561252c998fcbd124d16179734f9c23be1c5) Recheck PCG and Schur residuals when CSR row accumulation can change acceptance
+
+## 2026-12-29 · 双切向小力闭合、摩擦圆与直流偏置
+
+**影响** [离散返回和解析切线](docs/jenkins_tangent.md)按点或闭合弧缩放微小切向力，分开检查法向擦边、滑移和闭合。切向直流先留作粘着投影的目标，周期滑动和重接使用去直流的振荡量。[双圆盘初值](docs/jenkins_closure.md)的旧偏置对照按新坐标复算。法向幅值由 `hypot` 计算。接口保持不变，连续积分未应用分点缩放。
+
+**复核** 四步圆周解的假粘着曾产生零平衡残差，峰值切力却达三倍半径。修复后拒绝该点，正确自由响应从九成振幅起步三次校正收敛。运行 `python -m unittest tests.test_jenkins_closure tests.test_jenkins_tangent tests.test_warp_periodic tests.test_distributed_balance`，含二阶横向扰动、开离、远距离投影和极端法向振幅。扩大回归 121 项通过，另在 CUDA 上实测 4 项。只核实指定离散支与相应导数。
+
+- [b02171f](https://github.com/tianshao1992/nhp/commit/b02171f36f93e92fa86a2879c1ba0e579d3ff365) Separate shear bias from cyclic motion and project stick means without cancellation
+- [07735e2](https://github.com/tianshao1992/nhp/commit/07735e2f149886441719087f3cb444277153d819) Scale sampled friction disks per point to reject false stick and false Newton convergence
+
+## 2026-12-29 · 叶冠开离、热态材料与双燕尾接触路径
+
+**影响** 合入[短时开离与周期解](research/mistuning/contact_window.md)、[热态 Rotor 67](docs/rotor_material.md)、[双燕尾接触路径](research/mistuning/botto_path.md)及[模态修正](research/mistuning/botto_ritz.md)。TD-45 归档读取的主线与本分支补丁相同。两次合并都保留了双方的开发历史。
+
+**复核** 启用公开 H8 网格与双燕尾原始输入。`python -m unittest tests.test_botto_path tests.test_botto_ritz tests.test_botto_static tests.test_botto_friction` 通过 20 项。`python -m unittest tests.test_material_tangent tests.test_contact_window_rotor tests.test_contact_return_rotor tests.test_contact_survey_rotor tests.test_mistuned_contact tests.test_contact_path` 通过 47 项。材料切线中的合成算例验证离散实现，未独立重算全部热态与周期支研究数据。
+
+- [c8edafc](https://github.com/tianshao1992/nhp/commit/c8edafc452d804f8990e8ef89c4f53e53bffdb0d) Merge main through 81829de and verify hot rotor material sensitivity and shroud event windows
+- [3ad55dd](https://github.com/tianshao1992/nhp/commit/3ad55dd6856be49434a22d0f71499ed02374148c) Merge main through 2b482e5 and check dovetail reopening paths and Ritz correction
+
 ## 2026-12-29 · 失谐叶冠的逐根判稳与热态材料方向
 
 **影响** 接触分段追踪在擦边处拆段。打靶允许固定永久粘着记忆并保留相应的中性乘子，独立时域回放在统一激振相位上比较解支。Rotor 67 加入材料扰动后静力重平衡、单片导数卷积和固定阶数的降阶基修正。双燕尾新增单侧就位路径、模态校正以及全载荷复核。TD‑45 读取兼容包内两种路径分隔符。
 
-**复核** `tests.test_contact_window_rotor`、`tests.test_material_tangent`、`tests.test_botto_ritz` 与 TD‑45 读入相关测试通过。八叶盘 3228 Hz 的 27 个初值分别在三档模态数复核，较高两档另做每周期 32768 步的逐根配对。双燕尾 278 个接触集合与直接模态解比较。Rotor 67 五个频点以整环平衡检验同阶换基，两种刚度定义各筛选 209 对换位。全阶动力验证限于指定频点，公开网格和附加散差不代表在役试验。
+**复核** 主线记录的复核范围如下。 `tests.test_contact_window_rotor`、`tests.test_material_tangent`、`tests.test_botto_ritz` 与 TD‑45 读入相关测试通过。八叶盘 3228 Hz 的 27 个初值分别在三档模态数复核，较高两档另做每周期 32768 步的逐根配对。双燕尾 278 个接触集合与直接模态解比较。Rotor 67 五个频点以整环平衡检验同阶换基，两种刚度定义各筛选 209 对换位。全阶动力验证限于指定频点，公开网格和附加散差不代表在役试验。
 
 - [81829de](https://github.com/tianshao1992/nhp/commit/81829dedc511efe3581fb0a6f9eea17a4bfbb981) Rebalance hot Rotor 67 blade materials and enrich wave bases at fixed rank
 - [84785e2](https://github.com/tianshao1992/nhp/commit/84785e2eb6326a54bcbd2f1bbd8cef665d8a64f9) Resolve short shroud openings and verify 27 phase-aligned orbits with stick memory
@@ -120,6 +245,35 @@ python -m docs.build_pages
 - [55c62b8](https://github.com/tianshao1992/nhp/commit/55c62b8df4c35e1db84aac3de50de679f13cfa3e) Read TD-45 ZIP members consistently on Linux and Windows and reject ambiguous matches
 - [4cdc166](https://github.com/tianshao1992/nhp/commit/4cdc16604cdff26234c6a51d56ac6bc117c27ad3) Redistribute unilateral seating forces with a reusable dovetail contact compliance
 - [9140e46](https://github.com/tianshao1992/nhp/commit/9140e468f1f5ec15d3241b082dd9c338219d3d72) Resolve paired grazing folds and multiple periodic branches on the mistuned shroud ring
+
+## 2026-12-29 · 弱散热下的分层净热量与均温
+
+**影响** [分层稀疏求解](docs/reuse_and_checks.md)中，常量模态的误差会被很弱的截面散热放大。`solve_layers` 对正负热源并存的列先精确累加整数或用 `math.fsum` 补偿浮点消去，再归一化。保留真实的微小净输入。接口、其他频阶和求解后端选择不变。
+
+**复核** 运行 `python -m unittest tests.test_layers tests.test_pardiso tests.test_cudss_sequence tests.test_sequence_benchmark tests.test_residual`。本机首轮 54 项通过、3 项 CUDA 跳过，另在 CUDA 上通过分层与锁相两项检查。A40 与 RTX 3090 各通过含 TD-45、接触和分层求解的 70 项专项。七层非镜像平衡例中，全场最大绝对误差由 1.40 × 10⁻⁴ 降至 4.45 × 10⁻¹⁶ 以内。638,728 阶单线程 PARDISO 对照未观察到稳定提速。
+
+- [e88613d](https://github.com/tianshao1992/nhp/commit/e88613dcd43c22e436b4977157227676221ae3dc) Recover mixed-sign net heat before solving the constant layer mode
+
+## 2026-12-29 · 叶冠周期解与双燕尾单边接触
+
+**影响** 合入[叶冠折点与闭合支](docs/shroud_loops.md)、[双燕尾摩擦](research/mistuning/botto_friction.md)和[静态接触重分配](research/mistuning/botto_static.md)。合并后按两侧章节表重建离线合集。试件的面形与静力假设仍需独立验证。
+
+**复核** 配置公共 H8 网格、scikit-fem 和原始双燕尾输入。先运行 `python -m unittest tests.test_botto_friction tests.test_botto tests.test_botto_fe` 共 17 项。再运行 `python -m unittest tests.test_section tests.test_contact_path tests.test_event_brackets tests.test_contact_return_rotor tests.test_contact_survey_rotor tests.test_mistuned_contact` 共 39 项。静力合入后运行 `python -m unittest tests.test_botto_static tests.test_botto_friction` 共 12 项。三批均通过，测试有重叠。对照了局部接触反力、分离边界和完整矩阵残差，未证明所有周期支均已找到。
+
+- [93414dc](https://github.com/tianshao1992/nhp/commit/93414dcc9c6a3e027a1b1077a8f4f99fffdc6574) Merge main through 4cdc166 and verify unilateral dovetail seating and contact compliance
+- [5822f7a](https://github.com/tianshao1992/nhp/commit/5822f7ade9faff6113a348a3c2215ad851a4fac9) Merge main through 9140e46 and replay mistuned contact folds and periodic branch controls
+- [4e1dc8d](https://github.com/tianshao1992/nhp/commit/4e1dc8d7689354a3a9146bf99580b3a878a0479b) Merge main through 3a899db and verify the held-out dovetail friction controls
+
+## 2026-12-29 · 基波锁相、TD-45 跨平台复算与主线对照
+
+**影响** [移动网格](docs/distributed_balance.md)在相位微分前统一实系数精度，解析切线在整周闭合时直接使用法向弹簧的旋转不变性。试探点失锁时继续折半，初始点失锁仍报错。[TD-45](research/full_annulus/td45.md) 按完整相对路径读取两种分隔符并拒绝歧义。同步双燕尾输入、波带凝聚和叶片换位。
+
+**复核** 两台 Linux 机器在原包上复现同样三项读取错误。修正后用单线程 PARDISO 及 `NHP_TD45_STEADY=1`、`NHP_TD45_SOLVER=pardiso` 运行 `python -m unittest tests.test_td45 tests.test_aero tests.test_pressure_map tests.test_rotor_steady`，本机 21 项通过。波带和行波灵敏度专项 16 项通过。运行 `python -m unittest tests.test_distributed_balance tests.test_warp_distributed`，原失败用例改后通过，扩展接触专项 72 项通过。另在一台 CUDA 服务器按提交 37d50c4 核对上述四个 TD-45 模块、两个分布接触模块和 tests.test_layers 共 67 项，确认 Warp 核函数实际执行。专项与整库分开记录。
+
+- [37d50c4](https://github.com/tianshao1992/nhp/commit/37d50c4cd4bca2751948c949282fe39259fb0127) Protect phase-locked contact tangents and backtrack through undefined trial phases
+- [16dca40](https://github.com/tianshao1992/nhp/commit/16dca4086d3e2bec1ba721034463bdad98ca3f72) Merge main through 2242f95 and verify condensed bands and mistuning sensitivities
+- [da5b71b](https://github.com/tianshao1992/nhp/commit/da5b71b225f750944eeec0ba45604c3619788b94) Read TD-45 ZIP members consistently on Linux and Windows and reject ambiguous matches
+- [d3a6e6e](https://github.com/tianshao1992/nhp/commit/d3a6e6ee7692eae0351d5eef3f53c30edfe28d03) Merge main through 96712de and verify measured dovetail decays and reduced models
 
 ## 2026-12-29 · 整盘换位的峰值预测与双燕尾跨载荷复核
 
@@ -135,11 +289,31 @@ python -m docs.build_pages
 
 **影响** 固定同一份 Rotor 67 原包，在热态工作点加入体插值、分块应力切线和面质心载荷。保留原总拉格朗日基线及独立的单叶气动对照。双侧叶冠台架用于验证谐波需求与载荷漂移。
 
-**复核** 实跑 `research.mistuning.rotor_controls` 的逐项对照与 22 叶官方四图，默认面压模型调谐与失谐包络相对差约 1.01% 和 1.30%。`tests.test_ahmed` 含本地论文的五项核验通过。厂商三角形排序与旋转刚度扰动细节仍待确认，台架合力也不足以识别全部接触状态。
+**复核** 主线实跑 `research.mistuning.rotor_controls` 的逐项对照与 22 叶官方四图，默认面压模型调谐与失谐包络相对差约 1.01% 和 1.30%。`tests.test_ahmed` 含本地论文的五项核验通过。厂商三角形排序与旋转刚度扰动细节仍待确认，台架合力也不足以识别全部接触状态。合入后启用 TD-45 单扇区复算，单线程 PARDISO 下运行 `python -m unittest tests.test_rotor_mapping tests.test_spin_batch tests.test_rotor_steady tests.test_finite_spin`，20 项通过。
 
+- [5a15e50](https://github.com/tianshao1992/nhp/commit/5a15e50bf77e498f7f9a34ee768823e0dc9b1f94) Merge main through bdf8600 and verify pressure mapping and rotating stiffness controls
 - [bdf8600](https://github.com/tianshao1992/nhp/commit/bdf8600a091b1ddfcd10adb00982ed6bdeba6b17) Trace Rotor 67 response differences to surface pressure and nominal rotating stiffness
 - [6394f85](https://github.com/tianshao1992/nhp/commit/6394f853d19cfc31cc4f66080098a759a32c0d43) Check bidirectional shroud loads and harmonic sufficiency on the dual-contact rig
 - [975ebb5](https://github.com/tianshao1992/nhp/commit/975ebb5500d7eaad325de6e984c8e5371fb65548) Resolve EO2 prestress bias with solid interpolation and batched spatial tangents
+
+## 2026-12-29 · 大预载下的反力增量、预应力模态与台架对照
+
+**影响** [分布接触](docs/distributed_balance.md)在整周闭合时直接保留法向增量，先合并各点静载再叠加位移。显式指定差分回退且有偏置时，按有效预载分组，避免差分步被较大静载吞掉。同步 [TD-45 单扇区](research/mistuning/rotor_steady.md)、[双侧叶冠台架](research/mistuning/ahmed.md)和相关复核说明。刷新合集及低压汽轮机公式。
+
+**复核** 三个原本失败的回归均已通过。先执行接触、切线、叶冠和 Warp 主机路径 66 项，补入差分回退后复测 `python -m unittest tests.test_distributed_balance tests.test_warp_distributed` 共 24 项。配置已校验的 TD-45 数据包、单线程 PARDISO、`NHP_TD45_STEADY=1` 和 `NHP_TD45_SOLVER=pardiso`，运行 `python -m unittest tests.test_spin_batch tests.test_rotor_steady tests.test_finite_spin` 共 14 项通过。使用已校验的论文及 pypdf 运行 `python -m unittest tests.test_ahmed` 共 5 项通过。单扇区的频率核验针对指定模型。图中提取的谐波不能代替独立整机实测。
+
+- [7bccd61](https://github.com/tianshao1992/nhp/commit/7bccd61b7ba81ecc505ae6fa19f4a151f67d29dc) Merge main through 6394f85 and replay the bidirectional shroud signal checks
+- [a1bd88e](https://github.com/tianshao1992/nhp/commit/a1bd88e0488f9c1c3dad0d8287e90982aa94f899) Merge main through 975ebb5 and verify the TD45 single-sector prestressed EO2 mode
+- [8ecf6bb](https://github.com/tianshao1992/nhp/commit/8ecf6bbc751f5ea846f2af66f1a0213a64f3159a) Retain fully closed Jenkins increments and combine local preload before projection
+- [ef2d0cd](https://github.com/tianshao1992/nhp/commit/ef2d0cd7ccc46e07e03dda8fbeaceb30b08d5e67) Merge main through 56cb4f5, refresh the layer guide and render turbine equations
+
+## 2026-12-29 · 分层导热的镜像热源和常量模态
+
+**影响** [层间耦合与温度误差](docs/reuse_and_checks.md)增加七层反例。截面与耦合沿轴向恒定，且热源逐节点严格对称或反对称时，三种后端只分解对应奇偶性的模态。反对称时跳过常量模态，避免变换舍入值除以微弱的横向散热。普通热源保留原路径。
+
+**复核** 先用独立的三行矩阵复算反对称解，再运行 `python -m unittest tests.test_layers tests.test_cudss_sequence tests.test_sequence_benchmark tests.test_pardiso tests.test_residual`。本机 51 项通过，关闭 CUDA 时 3 项跳过。另在 79,841 阶截面组成的八层模型上逐次核验全场、测点、平衡和层间热流。近似镜像保留全部模态。精度仍受真实常量载荷与截面条件数限制。
+
+- [c36ff09](https://github.com/tianshao1992/nhp/commit/c36ff099e4f0bf506eb741459cd6e3643eee53b1) Resolve only excited reflection modes in layered sparse heat solves
 
 ## 2026-12-29 · 气动反馈、失谐叶冠与涡轮实测
 
@@ -151,15 +325,81 @@ python -m docs.build_pages
 - [e7e06d9](https://github.com/tianshao1992/nhp/commit/e7e06d96419d12d9eee97ce4f588e5917e667fff) Check paired SO-3 peak trends and follow distinct shroud opening branches
 - [63bfce7](https://github.com/tianshao1992/nhp/commit/63bfce79a6be9726f5269c57bd650e4afa2b675b) Verify rotating mistuned response with thermal prestress and non-Hermitian aerodynamic feedback
 
-## 2026-12-29 · 旋转机械的接触、激励与几何核验
+## 2026-12-29 · 扫频输入复用、风扇探头和背压留出试验
 
-**影响** 增加航空叶轮 T10、汽轮机临界转速及八叶联合失谐。Rotor 67 区分外部压力与振动诱导的气动力。厂商全环显式相位对应本库阶次 −2，旧的 +2 作为独立对照保留。
+**影响** [分布平衡模型](docs/distributed_balance.md)构造时固定自由响应和接触面积，外部工作数组可继续用于其他频点。`eq.free` 和 `eq.area` 为只读数组，变更工况须重建模型。同步 [DGEN 380 光学探头](research/mistuning/dgen380.md)和[低压汽轮机](research/mistuning/lp380.md)的逐叶检验。
 
-**复核** 首轮本机回归 1,027 项通过，其中包含此后待提交的局部试验。按 `research/mistuning/README.md` 可单独核验压力、预压和转速。气动系数与图 45.21 仍有约 4.22% 的差异，源数据和试验输出未提交。
+**复核** 先复现两点静态反例，再执行 `python -m unittest tests.test_distributed_balance tests.test_warp_distributed tests.test_jenkins_policy tests.test_jenkins_closure tests.test_shroud_peaks tests.test_shroud_pressure tests.test_shroud_work_sensitivity tests.test_warp_shroud_bench`，主机与 Warp CPU 共 54 项通过。另执行 `python -m unittest tests.test_lp380 tests.test_dgen380 tests.test_so3`，使用已有信号归档和论文图，13 项通过。光学重复特征与论文提取值不能代替独立实机的气动载荷验证。
 
+- [a7fa0c1](https://github.com/tianshao1992/nhp/commit/a7fa0c1bdaa8770bef396717f7f42f294601a6ff) Merge main through 7a8bf74 and validate probe alignment and pressure holdouts
+- [bb7f88c](https://github.com/tianshao1992/nhp/commit/bb7f88c22d9de45ba38d1430d2c77247f9924e9d) Keep distributed balance loads and areas stable across reused frequency buffers
+
+## 2026-12-29 · 分布接触的三机配对计时
+
+**影响** [分布接触与伴随](docs/distributed_balance.md)增加三台机器的同机配对和可运行的梯度示例，分别报告只构造线性化、再取四个显式列和再算逐点梯度的代价。对照固定版本 `db64d70` 与 `2c94fe8`。
+
+**复核** 三机各测两种规模、两条后端路径和三种工作量，每组预热一对、正式十对。核对输入分量、平衡残差、开离与滑移点数、梯度和 60 个表中数值。本机运行 128 点、384 点及原有伴随示例。计时不包括有限元分解、求参考伴随或完整 Newton 迭代。
+
+- [aaeb95a](https://github.com/tianshao1992/nhp/commit/aaeb95a55d199f100358222f319b9ffc44e08d5f) Compare distributed linearization and gradient workloads on three machines
+
+## 2026-12-29 · SO-3 叶尖定时与叶冠开离解支
+
+**影响** 合入[低速叶尖定时和高速峰值](research/mistuning/so3.md)、[叶冠开离与解支](research/mistuning/contact_survey.md)。两组 SO-3 工况的观测方式不同，不能跨试验按叶片编号配对。
+
+**复核** 执行 `python -m unittest tests.test_contact_survey_rotor tests.test_so3 tests.test_mistuned_contact`，20 项通过。使用核验过的本地低速测量、论文矢量图和 H8 网格，未重做全部参数扫描。高速峰值来自图中标签，未取得该试验的原始时序。
+
+- [9cf3f67](https://github.com/tianshao1992/nhp/commit/9cf3f679e3f9365be15ed47b47801dbbd891971d) Merge main through e7e06d9 and verify SO-3 blade data and shroud branches
+
+## 2026-12-29 · 离心与热预载下的叶盘气动反馈
+
+**影响** 同步[旋转预应力、非厄米反馈与参考图核验](docs/rotor_aerodynamics.md)。图区间最大响应和固定频率下的幅值偏差需分开报告。重新生成包含分布接触与旋转叶盘两章的离线合集。
+
+**复核** 本机执行 `python -m unittest tests.test_finite_spin tests.test_rotor_reference tests.test_wave_feedback tests.test_wave_mistuning tests.test_pressure_map tests.test_aero`，31 项通过。覆盖合成 H20 刚度、初应力、行波方向、显式整环残差、图像坐标和本地 TD-45 输入。未重新下载厂商图或求解全套流固耦合问题。
+
+- [501e886](https://github.com/tianshao1992/nhp/commit/501e886251192a9b2360a767081a0475c08e8c99) Merge main through 63bfce7 and check spin, pressure and aerodynamic feedback
+
+## 2026-12-29 · 接触导数的柔度快照
+
+**影响** [分布接触平衡](docs/distributed_balance.md)的 `JenkinsBalance.g` 改为只读属性。已有可写视图能改写标为只读的原数组，使主机切线、设备副本和延迟参数列不一致。构造模型时固定缓冲区，跨模式可传入 `eq.g` 复用。改变柔度需重新构造模型。
+
+**复核** 修复前新增两项回归均失败。修复后在 CPU 和 Warp 的 CPU 设备上运行 `python -m unittest tests.test_distributed_balance tests.test_warp_distributed tests.test_shroud_peaks`，29 项通过。核对单点闭合解的残差、正反向切线、两次读列和三点混合状态，并运行文档中的伴随示例。
+
+- [64b73f8](https://github.com/tianshao1992/nhp/commit/64b73f8c2b9816a24c9cb3b20ded65004cb7be1c) Freeze distributed receptance across cached columns and Warp tangent products
+
+## 2026-12-29 · 气动激励方向与行波
+
+**影响** 合入[外部压力映射](research/mistuning/pressure.md)和[叶片气动系数](research/mistuning/aero.md)，区分外部激励、行波阶次和运动相关的气动力。厂商全环显式相位对应本库阶次 −2，旧的 +2 作为独立对照保留。
+
+**复核** 本机执行 `python -m unittest tests.test_aero tests.test_pressure_map tests.test_wave_mistuning`，18 项通过。使用已有 TD-45 数据核对表面方向、复力投影和单叶悬臂响应，未重算流场。主线记录气动系数与图 45.21 仍有约 4.22% 的差异。其首轮本机回归的 1,027 项包含当时尚未提交的局部试验，不能当成固定快照的验收结果。
+
+- [169d250](https://github.com/tianshao1992/nhp/commit/169d250499fa5cd9f617d737486ecfe60a4d7c25) Merge main through 20070c9 and verify pressure mapping and wave orientation
 - [20070c9](https://github.com/tianshao1992/nhp/commit/20070c9553a399241b57412d03b7b622eb81024a) Separate external pressure mapping, travelling wave orientation and blade aerodynamic feedback
+
+## 2026-12-29 · 叶身刚度和接头预压的共同失谐
+
+**影响** 将[八叶盘接触算例](research/mistuning/contact.md)合入研发分支。逐叶改变刚度时重新装配整环，结合接头张开时长与功率平衡核对非线性响应。
+
+**复核** 本机执行 `python -m unittest tests.test_mistuned_contact tests.test_shroud_mistuning`，10 项通过。给定散差的数值算例中，预压分布的相对位置影响开离。材料与预压散差为指定值，未作实测识别。
+
+- [3591180](https://github.com/tianshao1992/nhp/commit/3591180ae5f9687f43489bac5fddc4e2cf331ad3) Merge main through 630fac1 with combined material and preload mistuning verification
 - [630fac1](https://github.com/tianshao1992/nhp/commit/630fac187d69efa2206110a7d8cbbd18ab23240b) Verify joint opening and energy balance with simultaneous blade and preload mistuning
+
+## 2026-12-29 · TD-13 曲边四面体与汽轮机激振交点
+
+**影响** 同步[曲边 T10 积分](research/mistuning/t10.md)、[叶轮独立网格](research/mistuning/impeller.md)和[Campbell 图表复算](research/mistuning/campbell.md)。保留扇区与整环各自的网格、单位和测点定义。
+
+**复核** 本机执行 `python -m unittest tests.test_campbell tests.test_impeller tests.test_t10`，17 项通过。使用缓存的表格和网格，核对压力合力、节点匹配、积分和交点，未执行外部求解器或重做整环非线性响应。
+
+- [f455bbe](https://github.com/tianshao1992/nhp/commit/f455bbea3bdc84099fd4ffd9f542aaa94770c629) Merge main through f76f418 and verify the TD-13 and Campbell checks
 - [f76f418](https://github.com/tianshao1992/nhp/commit/f76f418fb5255a1953ab8dc6f198c0a3abb73659) Audit TD-13 curved elements and recover steam blade Campbell intersections
+
+## 2026-12-29 · 二十节点单元的材料参数与装配复核
+
+**影响** 同步[二十叶整体叶盘](research/mistuning/blisk20.md)的预应力计算与材料接口。单独检出 `9142bdb` 时，H20 装配尚不接受材料关键字，需一并采用 `b1ce31f` 中的装配实现。
+
+**复核** 在同步分支先复现六面体与退化楔体的两处 `TypeError`。合入配套实现后执行 `python -m unittest tests.test_steam tests.test_blisk20 tests.test_wave_mistuning tests.test_research_fem`，24 项通过。包含缓存图表和单元合成载荷检查，未重算全叶盘的试验工况。
+
+- [76fec56](https://github.com/tianshao1992/nhp/commit/76fec5661efb0559a81e905c2a7a1f6d875a96e9) Merge main through b1ce31f with matched H20 material parameters and blade mistuning
 
 ## 2026-12-29 · 逐叶刚度失谐、快速扫频和实测叶片对照
 
@@ -173,6 +413,121 @@ python -m docs.build_pages
 - [19e4999](https://github.com/tianshao1992/nhp/commit/19e4999844f0dfa29574a40d0613609bdf7934ab) Verify measured rotor scatter and replay thirteen manual impact tests
 - [b8a4885](https://github.com/tianshao1992/nhp/commit/b8a4885be4beb572ea322b21a6d73e6a277c3b10) Reuse reciprocal wave transfers and static blocks in mistuned shroud solves
 
+## 2026-12-29 · 叶冠伴随的按需参数列与失谐实测核验
+
+**影响** 分布接触的 `lin.partials` 首次读取时才传递各参数列。CPU 与 Warp 共享只读柔度时可复用存储，可写输入会在模型构造时复制。[峰值求导](docs/distributed_balance.md)复用一次反力伴随，单列处理频率。并入[十三叶轮盘](research/mistuning/wheel.md)与[径流涡轮](research/mistuning/radial.md)的试验数据核验。原始输入独立缓存。
+
+**复核** 本机运行分布平衡、叶冠峰值、连续变分与设备投影等 38 项，另运行 `python -m unittest tests.test_wheel tests.test_radial` 共 9 项，含缓存实测。三阶制造解在 128 和 384 点各交替测十对，384 点只线性化时两个后端均改善，取全部列时四分位区间重叠。不能据此推算整场求解时间。
+
+- [210db50](https://github.com/tianshao1992/nhp/commit/210db50f6ce5d5a5b30f9d2bd54e36874f4f6cd1) Merge main through bbd4a23 with wheel and radial turbine measurement checks
+- [2c94fe8](https://github.com/tianshao1992/nhp/commit/2c94fe806d97fe6a9e2f2904f55cdb4716aadf64) Defer distributed parameter transfers and reuse one reaction dual for contact sensitivities
+
+## 2026-12-29 · 逐点预载、设备轨道与互易波传递
+
+**影响** 合并主线分布接触与 Warp 求解。[逐点预载](docs/warp_distributed.md)进入法向直流，回传增量力时扣除静态参考。带切线的求解保留同一次投影的轨道和开离状态。并入[失谐柔度](docs/mistuning_transfer.md)的互易关系和静态块复用。
+
+**复核** 本机 `python -m unittest discover -s tests -p "test_*distributed*.py"` 通过 21 项，含两点开离反例、移动相位和伴随。失谐叶盘专项 5 项通过，检验阻尼波的普通转置及驱动与观测端口顺序。Warp 路径限采样返回映射。
+
+- [db64d70](https://github.com/tianshao1992/nhp/commit/db64d70b2becd050902259f7a441a621d1a75980) Merge main through b8a4885 and rebuild the integrated methods guide
+- [d44e612](https://github.com/tianshao1992/nhp/commit/d44e612b81589f9ec7fe5eaa80516eb9d73b6b2b) Merge main through 81e81ac and retain point preload, orbit and adjoint in Warp solves
+
+## 2026-12-28 · 割线探点的频率权重与分块求解计数
+
+**影响** `FrequencySweep(secant=True)` 限制频率权重对探点校正半径的贡献，合并末段短步，不放宽精度或尝试次数。无效权重即使在探点结束也会被拒绝。`Batch-*` 发生短基回退时，`steps` 按已完成的回代统计，当前场实际采用的维数另见 `field_dimension`。见[割线探点与解支校验](docs/algorithms.md)和[计数反例](research/sparse_solvers/README.md)。
+
+**复核** 本机运行扫频、工作流、配点和网页日志测试共 37 项，稀疏专项 67 项。频率权重 0.001、1 和 1000 分别验证同一组 274 条单谐波路径，原权重 1000 的 16 次错支消除，三组均在默认十次内通过。另有 480 条留出检查和 20 条轨迹对照通过。回代反例实做两次，旧表只记一次，修复后仍保留测点失败。
+
+- [8d29ea9](https://github.com/tianshao1992/nhp/commit/8d29ea9c624a9632dd2c7dd0e4196f3c5e43a21f) Explain frequency weight limits and actual work after a prefix fallback
+- [fbbbd3e](https://github.com/tianshao1992/nhp/commit/fbbbd3eef2d3a90170dc385ab3d9b03fb01e20ab) Count all anchor backsolves when a gyro block falls back to a shorter prefix
+- [8bc1729](https://github.com/tianshao1992/nhp/commit/8bc1729fc320a2f9ef1107c31412ed838bb5a5cb) Bound secant probe corrections under frequency rescaling and avoid tiny terminal steps
+
+## 2026-12-28 · 实矩阵复移位的 CUDA 补偿复核与分块扫频
+
+**影响** `ShiftedKrylov(..., cuda_replay=True)` 可将有相消风险的实矩阵复移位筛查交给 CUDA，默认关闭。临界值和异常量级转回主机完整求和，校正仍在主机。`gyro` 的 `Batch-*` 方法采用静刚度实基和块内重新投影。`--block` 选择块宽，`--cuda-replay` 启用设备筛查，CSV 增加实际位移维数、复核和回退次数。组首计入共享工作，按整段比较。见[误差余量和三机对照](docs/reuse_and_checks.md)。
+
+**复核** `0a4f944` 的三个主机各通过 64 个专项。两后端、三次序、两种投影与两种筛查共 2,880 个正式点，96 个未重新投影的首遍 1800 Hz 检测向量超差。开启重新投影时 1,440 个正式点全通过。切换筛查未改变验收状态。独立 cuDSS 分解位移有微小差异，另在本机固定回代结果复查 30 对均相同。`113360a` 的分块命令在本机运行，专项增至 66 项。运行 `python -m unittest tests.test_cuda_replay tests.test_gyro_response` 检查消去、边界回退和弱测点。
+
+- [ce8766d](https://github.com/tianshao1992/nhp/commit/ce8766df0827f49af428098a23c6cf665622140c) Document CUDA replay safeguards and three-host gyro block comparisons
+- [113360a](https://github.com/tianshao1992/nhp/commit/113360ae7132af2faf1d7d69fc1c20e8a2e5cc13) Benchmark block reprojection and report actual CUDA checks per gyro frequency
+- [0a4f944](https://github.com/tianshao1992/nhp/commit/0a4f9448ed7e1fa7592e6117a1b6d4504d4b4785) Screen shifted equilibrium on CUDA with compensated products and host fallback
+
+## 2026-12-28 · 同一批次内共用后续频点的投影空间
+
+**影响** `ShiftedKrylov.solve_many(..., enrich=True)` 在重建全场前用同一块内已增长的基重算较早移位的小型投影。原方程超差时再检查原短基，默认关闭。额外投影不需要锚点回代，仍须独立核验检测输出。见[两自由度反例与频率顺序对照](docs/reuse_and_checks.md)。
+
+**复核** 本机运行移位、残差、陀螺仪、复用及工业专项 54 项。覆盖块宽为一、实基和复基、重复频率及近似逆导致大基超差的回退。真实陀螺仪在两个后端和三种次序下首轮从 26/30 增至 30/30，每次仍用十次静刚度回代。三机方法计时另用 `7624fb3`，只比较逐点求解。
+
+- [d41d4a0](https://github.com/tianshao1992/nhp/commit/d41d4a0729b0f1199f30a91e255ff53cc6b0ac36) Describe optional block reprojection and compare static gyro factors across hosts
+- [d5b7e87](https://github.com/tianshao1992/nhp/commit/d5b7e8766fb909b4a7852008a66e86ff2c6aa2aa) Reproject early shifts in the shared block basis with a checked prefix fallback
+
+## 2026-12-28 · 陀螺仪的实锚点扫频和弱测点验收
+
+**影响** [陀螺仪频响](research/sparse_solvers/gyro.py)新增 `Static-SuperLU`、`Static-PARDISO-1`、`Static-PARDISO-8` 和 `Static-cuDSS`。每轮只分解一次实静刚度，逐频扩展共用实基。`gyro.csv` 的 `passed` 现要求求解器状态正常、原方程力平衡达标，且全场和检测向量相对差均不超过 `--response-rtol`，默认 1e-7。`balance_passed` 与 `response_passed` 分列保留。旧表须先统一判据。详见[弱测点反例](docs/reuse_and_checks.md)。
+
+**复核** 本机专项 49 项通过。独立双振子反例在弱载荷下力残差小于 1e-9，检测向量误差却超过 99%，新判据识别出超差。真实陀螺仪每种方法五频，预热一次、正式一次。力容差 1e-8 时，四种方法在 1800 Hz 均因检测向量超差被拒绝。改为 3e-9 后，正式 20 点通过。仅用于数值核验。
+
+- [c8a0ce0](https://github.com/tianshao1992/nhp/commit/c8a0ce00934b3c381873834070466b783410a45f) Explain static factor reuse and independent gyro detector acceptance
+- [be4dfc7](https://github.com/tianshao1992/nhp/commit/be4dfc7752587a1e23f265988e12271f6e0bedf7) Benchmark a single real static factor across complex gyro frequencies
+- [31ec0e2](https://github.com/tianshao1992/nhp/commit/31ec0e23fff5cd578effce4b45a3db6013c20189) Require solver success and detector accuracy in gyro benchmark acceptance
+
+## 2026-12-28 · 复移位原方程核验的高低位乘积复用
+
+**影响** 同一批 CSR 行内复用重复因子的高低位。低于半个网格间距时直接把该项累加到尾和，保留原累加顺序与临界回退。没有跨批缓存，未更改求解容差或公开接口。见[五频复核的三机计时](docs/reuse_and_checks.md)。
+
+**复核** 在提交 `c2f63a9` 上三台主机各通过 91 项，覆盖复移位、稀疏残差、cuDSS、扫频、配点和限位等。单线程 PARDISO 复锚的陀螺仪五频实测，每台主机与 `354d87c` 逐次核对位移与补偿残差向量摘要，预热一轮后交替六轮。该 CPU 算例的全程中位耗时分别降低约 8.5%、10.9% 和 13.4%。本机另以有理数验收 100 条小型算例，判定均一致。
+
+- [c280dea](https://github.com/tianshao1992/nhp/commit/c280dea8c9de3f3b99fd1bffdbdc2800ab7477d8) Report three-host costs of the compensated frequency checks
+- [c2f63a9](https://github.com/tianshao1992/nhp/commit/c2f63a95bca5442bba9f24aface161125d9c6060) Share local product splits and skip zero heads during compensated CSR checks
+
+## 2026-12-28 · 割线扫频的局部预测与探点细分
+
+**影响** `FrequencySweep(..., secant=True)` 从校正后的起点沿频率切线预测第二个解。Newton 失败或加权校正距离超过预测步长时减半重试。内部细分点只参与定向，曲线仍保存指定的探点。探点阶段也受 max_step 约束。失败时保留起点与对应的时域缓存。见[探点与折点复核](docs/algorithms.md)。
+
+**复核** 本机运行扫频、限位、分析、共振和算例稳健性专项 33 项。两种导数的 20 个探点工况联合验收从 6 项通过增至全部通过。单谐波三解区另取 270 个有序探点，默认预算下同支 268 个，明确失败 2 个，预算调至 16 次后全部同支。七阶稳定高支仅在共有频率对照独立时域积分。未验证任意强弯曲解支的唯一性。
+
+- [4df90e1](https://github.com/tianshao1992/nhp/commit/4df90e12f975548af3854dbc30b218d13b1aef5a) Explain weighted secant probes and quantify branch selection near folds
+- [7af80f3](https://github.com/tianshao1992/nhp/commit/7af80f35514d02ecb8d2dc5b48339705443ea99d) Predict secant probes along the frequency tangent and subdivide distant corrections
+
+## 2026-12-28 · 扫频、扫参与已保存曲线的截面校正
+
+**影响** 终点被严格夹住时，先在两端解的全部系数上插值。校正距离超过一整段弦长时，从参数更近的端点重试一次。两次校正均失败时保留失败诊断。已保存曲线的横截查询采用相同检查。距离只是局部筛查条件，不能保证穿过折返后解支唯一。见[同频多解对照](docs/reuse_and_checks.md)。
+
+**复核** 本机专项通过 35 项。对照 Duffing 降频低支、升频中支与刚度扫参，在一至七阶奇数截断下分别采用解析导数和自动微分，粗步与细步的全系数及力平衡联合验收从 6/24 增至 24/24。另用单谐波幅相方程核验多根，仅对七阶降频低支做独立时域对照。高刚度限位算例也复核了端点残差。
+
+- [3054e0e](https://github.com/tianshao1992/nhp/commit/3054e0e2e1ddeab4c38c186b8dc7283d675f7245) Explain branch checks for coarse sweep endpoints and transverse sections
+- [17aa750](https://github.com/tianshao1992/nhp/commit/17aa75052af3fcd10fb9f03a88326b69d88cb6d6) Guard continuation endpoints and saved crossings against converged distant roots
+
+## 2026-12-28 · 实数锚点和复频率扫频
+
+**影响** `ShiftedKrylov(..., real_basis=True)` 允许直接传入实数回代。仅当两矩阵、锚点和载荷为实且逆算子返回实数组时适用。两组大基容量减半，目标移位和响应仍可为复数，默认行为不变。参见[静刚度与通道误差对照](docs/reuse_and_checks.md)。
+
+**复核** 本机运行 `tests.test_shifted`、`tests.test_gyro_response`、`tests.test_reuse_benchmark`、`tests.test_residual` 和 `tests.test_industrial` 共 46 项。对照 50,000 阶三对角链与真实陀螺仪。后者在静刚度锚点的首频曾满足力残差却未满足测点精度。仅为该实验收紧容差后，PARDISO 和 cuDSS 的五频结果均达标。重复运行时通道误差末位有差异，仍须独立验收。
+
+- [25df375](https://github.com/tianshao1992/nhp/commit/25df375e4787b74b43aaacf859d9a3a852b43246) Explain static real anchor reuse and verify detector accuracy separately from force balance
+- [8c3fc6a](https://github.com/tianshao1992/nhp/commit/8c3fc6a0115b77859570a8d9b717526723c2690e) Allow a real Arnoldi basis and real sparse factors for complex target shifts
+
+## 2026-12-28 · 复移位扫频的误判与补偿核验成本
+
+**影响** `ShiftedKrylov.solve` 和 `solve_many` 共用原始复矩阵的补偿回代。先估计各自由度上的力，再对可能改变判定的列分块求和。基用尽后，允许利用已有投影最多修正两次。构造时设 `refine_steps=0` 可关闭修正，返回值的 `refinements` 记录实际接受次数。参见[轻阻尼振子和陀螺仪复算](docs/reuse_and_checks.md)。
+
+**复核** 运行 `tests.test_shifted`、`tests.test_gyro_response`、`tests.test_reuse_benchmark`、`tests.test_industrial`、`tests.test_residual` 和 `tests.test_cudss_sequence`，三台主机同一提交 `755bd46` 各通过 51 项。对照共振、刚性支座、奇异点、重复下标、空行及临界残差。用真实结构五个频点复查完整方程、位移和十二个检测通道。分块核验配对只比较相同补偿策略的实现成本。
+
+- [7215bbc](https://github.com/tianshao1992/nhp/commit/7215bbcd1b992e52f80c388d5c530bda604c43cd) Document resonance checks and the cost of verifying a real gyroscope sweep
+- [755bd46](https://github.com/tianshao1992/nhp/commit/755bd460149e92b1497901c8dc8592aa671b4b54) Accelerate sparse pencil checks with segmented exact leading sums and a full fallback
+- [2b3c178](https://github.com/tianshao1992/nhp/commit/2b3c17887fafb819d0b5847483d47a40b712894f) Screen shifted residual roundoff with actual displacements at stiff supports
+- [aa96fb6](https://github.com/tianshao1992/nhp/commit/aa96fb63134a41444d87836e2669d13a6ceff31c) Refine rejected resonant shifts in the existing Arnoldi space with independent acceptance
+- [f277daa](https://github.com/tianshao1992/nhp/commit/f277daa1c6e408b1c76a474abd7ae4eb63f45039) Recheck cancellation-sensitive Krylov shifts against the original complex pencil
+
+## 2026-12-28 · 定频配点兼容和延拓探点的解支归属
+
+**影响** 恢复 `TimeCollocation` 的定频平衡调用，仅在追峰预校正需要时传入参数覆盖。`FrequencySweep` 和 `ParameterSweep` 的探点统一从已校正起点出发，降低独立线性初值导致的跳支风险。过大探测间隔仍需独立检查。
+
+**复核** 首次整库发现三项配点错误，修复后在三台主机完成同一提交 `6cb276b` 的 891 项回归。运行 `tests.test_collocation`、`tests.test_sweep` 和 `tests.test_workflow`，核对单谐波解析根、七阶升频及独立时域复算。见[探点换支对照](docs/algorithms.md)。
+
+- [3d0718e](https://github.com/tianshao1992/nhp/commit/3d0718e34864284e20a8029a0a36fa043bfbfb79) Document how corrected probes preserve the driven Duffing branch
+- [6cb276b](https://github.com/tianshao1992/nhp/commit/6cb276b42de4431b2c7bc7d5f97e584dcbe9fdc1) Start frequency and parameter probes from the corrected branch state
+- [4d81540](https://github.com/tianshao1992/nhp/commit/4d815408031524a89de4f96958843083ce4ed465) Keep fixed-frequency Newton compatible with time collocation during peak bootstrap
+
 ## 2026-12-28 · 摩擦分离的时域多解和刚度稳定边界
 
 **影响** 在三自由度双斑块算例上增加[摩擦射击](docs/friction_shooting.md)、[冲量补偿差分](docs/friction_replay.md)和[局部幅值延拓](docs/friction_boundary.md)。按闭合相位与状态识别重复轨道，保留未通过的初值。仅接受第二斑块全开、第一斑块每段先粘后滑直到分离的事件序列。
@@ -182,13 +537,15 @@ python -m docs.build_pages
 - [7edf48c](https://github.com/tianshao1992/nhp/commit/7edf48cc20d114037952e082d917e28f8435e27f) Connect two four-contact orbits through an amplitude cut and verify fold and flip boundaries
 - [2f285c5](https://github.com/tianshao1992/nhp/commit/2f285c5696a8c0151f5ea86c544488bd7b5ad1dc) Recover distinct intermittent friction orbits with event shooting and check slip work against independent replay
 
-## 2026-12-28 · 装配力与剩余间隙的联合灵敏度
+## 2026-12-28 · 分层导热的系数求和与 SuperLU 排序
 
-**影响** [装配公差](docs/fit_sensitivity.md)支持反向传播静态压力和未接触处的初始间隙。仅考虑压力可能改变导数符号。增加静态集合、闭合弧数量与滑移遗漏检查。
+**影响** 派生钢轨直接对截面刚度存储值求和，显式检查正耦合，分离指数避免中间缩放溢出。`solve_layers` 新增可选 `superlu_order`。默认 `MMD_AT_PLUS_A`，显式指定时不能同时选 PARDISO 或 CUDA。
 
-**复核** 运行 `tests.test_shroud_installation`、`tests.test_shroud_peaks` 及三档网格对照。仅移动静态开口点时，原网格最不利方向没有改变任何预载，响应斜率仍约为 0.03086 μm/μm。限局部固定接触集合。
+**复核** 实跑 `tests.test_layers`、`tests.test_industrial`、`tests.test_reuse_benchmark`、`tests.test_sequence_benchmark` 共 33 项。对照近消去矩阵、质量单位变化及 79,841 自由度截面的两层模型，用全矩阵残差、六个测点和全场核对两种排序。见[复算与单次计时边界](docs/reuse_and_checks.md)。
 
-- [7698bd1](https://github.com/tianshao1992/nhp/commit/7698bd1127617f691b7b9d8672aaeba6cdbecf79) Differentiate installed clearances and preload together and reject unresolved contact sensitivities
+- [99e8dde](https://github.com/tianshao1992/nhp/commit/99e8dde5f8f163d33ef7c66cbe4d1e7d709c257b) Document rail heat loss cancellation and reproducible SuperLU ordering checks
+- [201b450](https://github.com/tianshao1992/nhp/commit/201b450cad86171f93b1e98c2daffb96ff4bbe29) Allow explicit SuperLU ordering for coupled and independent layer solves
+- [eb37281](https://github.com/tianshao1992/nhp/commit/eb37281c4249577a55e9b692f06c2ec234672a63) Preserve layer coupling under stiffness cancellation and extreme mass units
 
 ## 2026-12-28 · 刚度折返、分离端反力与多周期打靶
 
@@ -201,16 +558,34 @@ python -m docs.build_pages
 - [527e417](https://github.com/tianshao1992/nhp/commit/527e41712fdf405aa54ddbecf773844b1eb01e54) Recover very late slip without masking shear at lift-off and check mixed reactions through extreme stiffness
 - [d63a741](https://github.com/tianshao1992/nhp/commit/d63a741e2990b00116716543fdf08edd340baf30) Verify normal-contact turns by shooting and retain consistent reaction increments at extreme stiffness
 
-## 2026-12-28 · 叶冠装配、局部压力与耗能导数
+## 2026-12-28 · 共振峰的单位换算、零种子和弱三阶响应
 
-**影响** 建立[法向装配](docs/shroud_installation.md)、逐节点[峰高压力导数](docs/shroud_pressure.md)及闭合接头记忆检查。将[三解和两折点](docs/shroud_branch_resolution.md)的离散滑移与连续事件积分并列，检查摩擦功、伴随导数和非物理的全粘判断。
+**影响** 固定参数追峰和弧长延拓用目标谐波的幅值平方验收驻点，最终候选变小时收紧尺度。目标直接受迫时单独检查其力平衡。线性初值缺少目标谐波时先按请求参数定频校正，无可用幅值则报告 `SolverError`。普通定频调用不变。
 
-**复核** 运行 `tests.test_shroud_pressure`、`tests.test_shroud_branch_resolution`、`tests.test_shroud_work_sensitivity` 和 Jenkins 接触测试。中幅解每弧 16 个间隔时，伴随和差分共同漏掉摩擦系数的影响。固定压力与固定过盈必须分别求导。
+**复核** 本机运行 `tests.test_peak_scaling`、`tests.test_resonance`、`tests.test_workflow` 等 81 项和[算法说明](docs/algorithms.md)中七段示例。用解析峰、单谐波 Duffing 公式、三次卷积和独立时域灵敏度核对两种求导与三档截断。时域对照仅覆盖从静止可达的局部周期支。
 
-- [5dd7289](https://github.com/tianshao1992/nhp/commit/5dd7289b0375df421446467017f3c94d72953784) Trace stiffness reversals on matrix-free sections and resolve transient energy growth across the full disk
-- [4c4f630](https://github.com/tianshao1992/nhp/commit/4c4f6306bbf09ac468201a6b0b83873a2a29c6e4) Check two-tangent shroud Floquet multipliers with slip-entry saltation and independent Newmark replay
-- [ca91907](https://github.com/tianshao1992/nhp/commit/ca9190768563a6adce4560f38e8742c5f842539d) Expose missed slip and false zero work sensitivities on three shroud branches and two folds
-- [1e1394e](https://github.com/tianshao1992/nhp/commit/1e1394e34adbf9e908a620614716447670aeb745) Verify shroud fold directions and reject unresolved Krylov reductions in Hill counts
+- [5df513f](https://github.com/tianshao1992/nhp/commit/5df513fd263d4296b3b84be3143b21b2cdb79e58) Explain dimensionally consistent peak checks and independent Duffing time integration
+- [0312c9d](https://github.com/tianshao1992/nhp/commit/0312c9deb26b980ebcf0f337eecd84fa12a65166) Scale peak balance and stationarity by the observed harmonic across continuation steps
+
+## 2026-12-28 · 实正定序列的 GPU 分解与分层导热
+
+**影响** 新增 `nhp.fem.cudss_sequence` 与 `solve_layers(..., cuda=True)`。同模式实正定 CSR 复用 cuDSS 分析，系数变化后重新做数值分解。与 PARDISO 路径互斥。`layered` 的热平衡改用载荷绝对值之和归一化。见[复算与适用边界](docs/reuse_and_checks.md)。
+
+**复核** 实跑 `tests.test_cudss_sequence`、`tests.test_layers`、`tests.test_sequence_benchmark` 等 60 项专项，在三台主机逐列核对三对角、NASA 4704 和 Rail 79,841，并校验八层模型的全矩阵回代和测点。序列使用单线程 CPU 基准和单卡独立复测，跨平台末位差单列。此批未重跑整库。
+
+- [66b80c0](https://github.com/tianshao1992/nhp/commit/66b80c002e9717621a1e26d05fd2e2e692d2c2f0) Document same-pattern GPU solves and verified layered heat balance
+- [34a1e71](https://github.com/tianshao1992/nhp/commit/34a1e711a1d8778cb7af5ba657d853ca1fc9e619) Pair cuDSS and PARDISO analysis reuse with independent industrial matrix checks
+- [28ac811](https://github.com/tianshao1992/nhp/commit/28ac81101a372005c9b561689639bd1a01baab86) Compare GPU direct section solves on the layered rail and handle zero net heat
+- [9f9b994](https://github.com/tianshao1992/nhp/commit/9f9b9948580ef3a18e3190446fef4660986cf538) Offer cuDSS for layered SPD sections and reuse one analysis across cosine modes
+- [4e3d786](https://github.com/tianshao1992/nhp/commit/4e3d786e3e485d036899ce9de99d6a203e2ebc45) Reuse cuDSS symbolic analysis for validated SPD sequences with fixed device storage
+
+## 2026-12-28 · 装配力与剩余间隙的联合灵敏度
+
+**影响** [装配公差](docs/fit_sensitivity.md)支持反向传播静态压力和未接触处的初始间隙。仅考虑压力可能改变导数符号。增加静态集合、闭合弧数量与滑移遗漏检查。
+
+**复核** 运行 `tests.test_shroud_installation`、`tests.test_shroud_peaks` 及三档网格对照。仅移动静态开口点时，原网格最不利方向没有改变任何预载，响应斜率仍约为 0.03086 μm/μm。限局部固定接触集合。
+
+- [7698bd1](https://github.com/tianshao1992/nhp/commit/7698bd1127617f691b7b9d8672aaeba6cdbecf79) Differentiate installed clearances and preload together and reject unresolved contact sensitivities
 
 ## 2026-12-28 · 全环扰动、瞬态增益与弱失稳
 
@@ -223,6 +598,52 @@ python -m docs.build_pages
 - [17a1f2b](https://github.com/tianshao1992/nhp/commit/17a1f2b1294eacf037a282362929ac6ad2143595) Reuse closed-contact transfers and distinguish friction memory decay from structural instability
 - [285a437](https://github.com/tianshao1992/nhp/commit/285a4379bdf9ae962ef96a27b279a91f20097099) Resolve pointwise shroud preload sensitivities and verify joint minimum of the forced peak
 - [a60dd35](https://github.com/tianshao1992/nhp/commit/a60dd351648c07090bbc1989318e68ee5483189e) Track transverse boundaries, growing modes and folds under H8 mesh refinement
+
+## 2026-12-28 · 叶冠装配、局部压力与耗能导数
+
+**影响** 建立[法向装配](docs/shroud_installation.md)、逐节点[峰高压力导数](docs/shroud_pressure.md)及闭合接头记忆检查。将[三解和两折点](docs/shroud_branch_resolution.md)的离散滑移与连续事件积分并列，检查摩擦功、伴随导数和非物理的全粘判断。
+
+**复核** 运行 `tests.test_shroud_pressure`、`tests.test_shroud_branch_resolution`、`tests.test_shroud_work_sensitivity` 和 Jenkins 接触测试。中幅解每弧 16 个间隔时，伴随和差分共同漏掉摩擦系数的影响。固定压力与固定过盈必须分别求导。
+
+- [5dd7289](https://github.com/tianshao1992/nhp/commit/5dd7289b0375df421446467017f3c94d72953784) Trace stiffness reversals on matrix-free sections and resolve transient energy growth across the full disk
+- [4c4f630](https://github.com/tianshao1992/nhp/commit/4c4f6306bbf09ac468201a6b0b83873a2a29c6e4) Check two-tangent shroud Floquet multipliers with slip-entry saltation and independent Newmark replay
+- [ca91907](https://github.com/tianshao1992/nhp/commit/ca9190768563a6adce4560f38e8742c5f842539d) Expose missed slip and false zero work sensitivities on three shroud branches and two folds
+- [1e1394e](https://github.com/tianshao1992/nhp/commit/1e1394e34adbf9e908a620614716447670aeb745) Verify shroud fold directions and reject unresolved Krylov reductions in Hill counts
+
+## 2026-12-28 · 稀疏测试顺序与环境隔离
+
+**影响** PARDISO、工业矩阵和气藏测试只替换 Python 读取的环境副本，避免 Windows 在还原整个进程环境时删除原值为空的变量，导致后续 Git 子进程出错。求解器行为不变。
+
+**复核** 已复现 PARDISO 测试先运行时日志测试中的 Git 初始化失败。修改后运行 `python -m unittest tests.test_pardiso tests.test_industrial tests.test_reservoir tests.test_changelog` 涉及的模块及相关回归，112 项中 106 项通过，6 项设备测试在 CPU 模式跳过。逐组检查子进程中的空值数量及 Git 退出码。
+
+- [05ace24](https://github.com/tianshao1992/nhp/commit/05ace246928a260ce3ed19ac441fb88bec4d05f4) Keep sparse benchmark fixtures from clearing empty Windows environment values
+
+## 2026-12-28 · 稀疏求解的尺度保护与逐列验收
+
+**影响** [有限元接口](docs/fem.md)补充了 Schur 单列、分批、重排和块 PCG 的量纲反例。高风险列缩放后求解，分别核验原始和对角加权残差。不能无损缩放的 Schur 载荷将明确报错。实数 PARDISO 输入先归并重复坐标，保护调用方的 CSR 数组，与 PCG、Schur 和固定界面降阶共用相对对称性检查。Craig–Bampton 在质量内积前缩放非零修正方向。复数一般矩阵和单列 PCG 的接口不变。
+
+**复核** 已运行 `python -m unittest tests.test_pardiso_inputs tests.test_pardiso tests.test_fem_reduction tests.test_block_pcg tests.test_pcg tests.test_schur tests.test_residual` 涉及的模块，另测有限元装配、降阶算例、说明页和日志。此批专项仅用 CPU，设备项单独复测。Schur 的限步失败与充足预算均按独立回代复核。对称性错误在原生求解前拦截，实矩阵复用与逐次分解用已有 NASA 4704 输入和合成扰动核对，不能据此推断其他稀疏模式的加速比。
+
+- [6e99fd1](https://github.com/tianshao1992/nhp/commit/6e99fd12a745949dacc2522887d5e331f29e8ff5) Explain unit-sensitive sparse acceptance and reproduce the false Schur convergence
+- [724e360](https://github.com/tianshao1992/nhp/commit/724e3604be0405918fd7eea99c537358dd8a7d88) Preserve weak Craig-Bampton correction directions before mass normalization
+- [ba667ca](https://github.com/tianshao1992/nhp/commit/ba667ca55a73ca2f9df092f50753e40d1b32ba56) Validate assembled CSR symmetry across scales before PARDISO and SPD solves
+- [0b5f1e7](https://github.com/tianshao1992/nhp/commit/0b5f1e7c65c553a247a29f83925ea1135864b6ef) Rescale extreme Schur loads per panel and verify restored displacements
+- [aae8d1e](https://github.com/tianshao1992/nhp/commit/aae8d1ea850c9cf221431b8ed5c3adf7c84a3fb6) Guard block PCG energy and per-column residual checks under stiffness rescaling
+
+## 2026-12-28 · 稀疏复用、扫频终点和分阶段切线求解
+
+**影响** [稀疏求解与非线性校正](docs/reuse_and_checks.md)涵盖分层复用、分组复移位、全场与切线残差的尺度保护、解析间隙投影复用和终点重试。FrequencySweep 的种子与终点继承 max_err，显式 newton_options 优先。[Warp 叶冠](docs/warp_distributed.md)可选设备整周返回与投影、单窗判别、分块柔度乘法和分方向选择求解器。默认继续使用原 Warp 路径。
+
+**复核** 9a6b481 的 844 项整库标识在三端均通过，其中一端先跑 CPU，再单独补测 12 项设备测试。双机五组 H8 叶冠和三组构造解以 90ad0df 验证。后续对齐基准预处理与回代顺序，17 项相关测试及四轮配对通过。复算用 `python -m research.sparse_solvers.reuse_benchmark --repeat 4` 与 `python -m research.cuda_fem.warp_distributed --device cuda:0 --repeat 3 --compare`。六项教程与日志测试通过。计时仅适用于实测配置，区分首次校准、暖态和构造解。
+
+- [7d0ca33](https://github.com/tianshao1992/nhp/commit/7d0ca33776005426b7bfa8f269054dbf97dfd13a) Document sparse reuse, sweep recovery and measured Warp dispatch with runnable examples
+- [312b780](https://github.com/tianshao1992/nhp/commit/312b78073f6282860de433847dc6d894dbcc2216) Match preprocessing and report paired sparse timings without interleaved replay
+- [9a6b481](https://github.com/tianshao1992/nhp/commit/9a6b481695e686247fb00753bb4e901e22926f0a) Pair sparse factor reuse and shifted sweeps with independent field checks
+- [f238170](https://github.com/tianshao1992/nhp/commit/f238170479def4179bbd8771ddaad895bb67d7ed) Respect sweep tolerances and retry failed endpoint corrections from the bracketing chord
+- [9248ca0](https://github.com/tianshao1992/nhp/commit/9248ca0a130c82eab1b1a46390f0fc383672f680) Reuse identical analytic gap events and reconstruct sampled histories on demand
+- [d8dbdd4](https://github.com/tianshao1992/nhp/commit/d8dbdd4f2f6fe867c4790f1379c0bbe2dd39b250) Reuse one factor for uniform or uncoupled layers and batch verified shifted Krylov solves
+- [90ad0df](https://github.com/tianshao1992/nhp/commit/90ad0df5ac2119eabb919c486b44e9d05c39a7c0) Close sliding histories on device and benchmark verified CPU and Warp tangent dispatch
+- [4d5a62b](https://github.com/tianshao1992/nhp/commit/4d5a62bb4e47e0418f19993484255455eb49bfa1) Preserve relative harmonic force checks across load scales
 
 ## 2026-12-28 · 半角向量传递与力积分对照
 
@@ -249,6 +670,16 @@ python -m docs.build_pages
 - [f0c0229](https://github.com/tianshao1992/nhp/commit/f0c02294c99a57fdd1dba153792fa536d30176d6) Re-equilibrate continuous friction peaks with shared Gauss variations and verify gradient sign changes
 - [625f5f1](https://github.com/tianshao1992/nhp/commit/625f5f109bb883aafaa68634b9c865bd55c7e9a8) Differentiate separating two-tangent arcs and resolve slow decay at lift-off
 - [12f5972](https://github.com/tianshao1992/nhp/commit/12f59724f0081da8aafeb6961423bda9bfa5f61d) Resolve vanishing friction radii and recontact in continuous two-tangent histories
+
+## 2026-12-28 · Warp 双切向圆盘投影、Newton 与伴随
+
+**影响** [Warp 双切向叶冠](docs/warp_distributed.md)沿用分布接触的法向事件、周期闭合与锁相判据。显式选择 WarpJenkinsBalance.newton 后，设备执行双切向返回、导数推进与矩阵自由 GMRES，支持转置求解。默认 CPU 路径保留，solve 仍为 Anderson。
+
+**复核** 已运行 27 项 Warp 专项、五组 H8 叶冠端口与全场伴随对照、三档已知解规模对照。复算入口为 `python -m research.cuda_fem.warp_distributed --device cuda:0 --repeat 3` 及 `python -m research.cuda_fem.warp_distributed_scale --device cuda:0 --repeat 3`。设备测试仅针对 return 离散，不证明未知解支唯一。
+
+- [c125bc3](https://github.com/tianshao1992/nhp/commit/c125bc36bc1074bb4714f4bb5b790eadf52dc21e) Document the Warp shroud solver and paired EO4 validation
+- [c6ada33](https://github.com/tianshao1992/nhp/commit/c6ada33ab3c6d5a784e6203c04c2772192c7ab8d) Run two-tangent Jenkins histories, phase-aware Newton and adjoint solves with Warp
+- [2130538](https://github.com/tianshao1992/nhp/commit/2130538410c00655d05b69f7b9aea0524696767f) Integrate published EO4 contact model c17ae30 into the Warp feature branch
 
 ## 2026-12-28 · 叶冠分区扫频保持相位数一致
 
@@ -283,6 +714,14 @@ python -m docs.build_pages
 
 - [b0f98cd](https://github.com/tianshao1992/nhp/commit/b0f98cdff722e5202ae21bb9d586f5037d0bde5b) Track distributed EO4 resonances and verify peak sensitivities with full FE adjoints
 - [990a1e1](https://github.com/tianshao1992/nhp/commit/990a1e190e67f5ea531d85eb2c873120ead9f768) Solve distributed contact with phase-aware Newton and matrix-free adjoints
+
+## 2026-12-28 · Warp 常驻静力、无矩阵 T4 与采样摩擦 Newton–GMRES
+
+**影响** 新增 [块稀疏静力](docs/warp_static.md)、[无矩阵 T4](docs/warp_t4.md) 与[采样摩擦接触](docs/warp_contact.md)三条显式可选路径。静力迭代限定实对称正定系统。耦合 Jenkins 的 AFT 历史和方向导数用于端口 Newton–GMRES，外层回溯与独立全场复核保留在 CPU。原有装配和事件积分默认行为不变。
+
+**复核** 运行 `python -m unittest discover -s tests -p "test_warp*.py"`，新增 15 项通过。备齐本地输入和叶冠图表后运行 `python -m unittest discover -s tests -v`，756 项通过，无跳过。三个研究入口在 Warp CPU 上完成对照，另有小网格与多接触 CUDA 单测。运行 Ruff 和文档示例检查。未将局部算子用时外推为端到端加速。
+
+- [29d1ed4](https://github.com/tianshao1992/nhp/commit/29d1ed418f4407cea9ef6a81ac76f933052166e3) Solve static elasticity and sampled Jenkins contact with opt-in Warp Krylov operators
 
 ## 2026-12-27 · 双切向滑移的离散解析切线
 

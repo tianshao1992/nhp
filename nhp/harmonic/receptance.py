@@ -103,6 +103,7 @@ def solve_receptance(
     reuse_state=False,
     polish=False,
     krylov_order=None,
+    warp_device=None,
     timing_hook=None,
 ):
     """Solve d + G F(d) = g. Return displacement and force in the same port order.
@@ -116,9 +117,11 @@ def solve_receptance(
     reuse_state requires a fixed deterministic force law during this call.
     仅在连续两次请求的系数完全一致时复用本轮的力投影和微分图。
     polish optionally corrects a failed LM small-step exit without relaxing max_err.
-    For analytic coupled event friction, krylov_order=q instead uses local
+    For analytic event Gap, DoubleGap or coupled friction, krylov_order=q uses local
     Newton–GMRES with a q-order preconditioner (0 disables preconditioning).
     Its event state is always reused. polish applies only to dense LM.
+    warp_device selects Warp Newton–GMRES for one sampled analytic (x,y) slider.
+    Give a nearby initial solution. Unsupported combinations raise without fallback.
     """
     from ..local import solve_lm
 
@@ -128,6 +131,15 @@ def solve_receptance(
         raise ValueError("Initial coefficients must have the same shape as g")
     if not np.isfinite(seed).all() or seed[0].imag.any():
         raise ValueError("Coefficients must be finite with real DC terms")
+    if warp_device is not None:
+        if seed_order is not None or krylov_order is not None or polish:
+            raise ValueError("Warp requires a direct initial state without LM or event options")
+        from .warp_contact import WarpContact
+
+        with measure(timing_hook, "port.warp"):
+            return WarpContact([force], config, device=warp_device).solve(
+                G, g, initial=seed, max_err=max_err
+            )
     if seed_order is not None:
         if initial is not None:
             raise ValueError("Choose initial or seed_order, not both")

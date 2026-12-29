@@ -128,7 +128,8 @@ class PardisoChecks(unittest.TestCase):
             load.assert_not_called()
 
     def test_wrong_integer_abi_stops_before_passing_csr_pointers(self):
-        with patch.dict(os.environ, MKL_INTERFACE_LAYER="ILP64"):
+        # Restoring os.environ in place can delete unrelated empty values on Windows.
+        with patch.object(os, "environ", {**os.environ, "MKL_INTERFACE_LAYER": "ILP64"}):
             with self.assertRaisesRegex(ValueError, "LP64"), _pardiso.factor(stiffness()):
                 pass
         with patch.object(_pardiso, "_runtime") as load:

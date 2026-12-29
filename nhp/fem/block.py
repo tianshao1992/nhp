@@ -6,7 +6,7 @@ from numbers import Integral
 import numpy as np
 
 from .pcg import PCG
-from .residual import _checked_residual
+from .residual import _checked_residual, _column_norms
 
 
 @dataclass(frozen=True)
@@ -72,8 +72,21 @@ def block_pcg(solver: PCG, b, *, rtol=1e-8, maxiter=1500):
     amp[amp == 0] = 1.0
     rhs = b / amp
     weight = solver.scale[:, None]
-    nb, ns = (np.linalg.norm(v, axis=0) for v in (rhs, weight * rhs))
-    nb[nb == 0] = ns[ns == 0] = 1.0
+    nb, ns = _column_norms(rhs), _column_norms(weight * rhs)
+    empty = nb == 0
+    nb[empty] = ns[empty] = 1.0
+    # If stiffness units push squared energies out of range, split the exponent
+    # between the raw and weighted loads. Keep ordinary RHS normalization intact.
+    bounds = np.finfo(float)
+    risky = (rtol * ns < np.sqrt(bounds.tiny)) | (ns > np.sqrt(bounds.max))
+    if risky.any():
+        with np.errstate(over="ignore"):
+            amp[risky] *= np.sqrt(ns[risky] / nb[risky])
+        if not np.all((amp > 0) & np.isfinite(amp)):
+            raise ArithmeticError("Rescale the load before solving")
+        rhs = b / amp
+        nb, ns = _column_norms(rhs), _column_norms(weight * rhs)
+        nb[empty] = ns[empty] = 1.0
     xp = solver.xp
     target, scaled_target = xp.asarray(rtol * nb), xp.asarray(rtol * ns)
     t = solver.t
@@ -83,10 +96,12 @@ def block_pcg(solver: PCG, b, *, rtol=1e-8, maxiter=1500):
     unchanged = False
     while True:
         x = _host(u) * amp
-        true = _checked_residual(solver.host, x, b, solver.scale, rtol * nb * amp, rtol * ns * amp)
+        true = _checked_residual(
+            solver.host, x, b, solver.scale, rtol * nb * amp, rtol * ns * amp, solver._roundoff
+        )
         true /= amp
-        raw = np.linalg.norm(true, axis=0) / nb
-        scaled = np.linalg.norm(weight * true, axis=0) / ns
+        raw = _column_norms(true) / nb
+        scaled = _column_norms(weight * true) / ns
         if not np.isfinite([raw, scaled]).all():
             raise ArithmeticError("Non-finite true residual")
         active = (raw > rtol) | (scaled > rtol)

@@ -7,12 +7,29 @@ import numpy as np
 from numpy.testing import assert_allclose, assert_array_equal
 from scipy import sparse
 
-from nhp.fem import PCG, rigid_body_modes
+from nhp.fem import PCG, SchurPCG, rigid_body_modes
 from research.sparse_solvers.solvers import measure
 from research.sparse_solvers.systems import System, grid, weak_mode
 
 
 class CheckedPCGTests(unittest.TestCase):
+    def test_finite_working_matrix_when_sums_and_norms_overflow(self):
+        for skew in (1e-13, 0.4):
+            a = sparse.csr_matrix([[1.5, 0.25], [0.25 + skew, 1.3]]) * 1e308
+            if skew > 1e-12:
+                with self.assertRaisesRegex(ValueError, "symmetric"):
+                    PCG(a)
+                with self.assertRaisesRegex(ValueError, "symmetric"):
+                    SchurPCG(a, [-1, 0])
+                continue
+            solver = PCG(a)
+            reduced = SchurPCG(a, [-1, 0])
+            ref = a.toarray() / 1e308
+            assert_array_equal(solver.host.data, a.data)
+            assert_array_equal(reduced.host.data, a.data)
+            assert_allclose(solver.a.toarray() / 1e308, (ref + ref.T) / 2, rtol=1e-15)
+            assert_array_equal(reduced.boundary.diagonal(), a.diagonal()[:1])
+
     def test_nodal_preconditioner_preserves_each_triple_and_load(self):
         local = np.array([[4, 1, 2], [1, 3, 0], [2, 0, 4]], dtype=float)
         base = sparse.block_diag([local, 3 * local]).tocsr()
@@ -149,6 +166,18 @@ class CheckedPCGTests(unittest.TestCase):
 
         if not cupy.is_available():
             self.skipTest("No CUDA device")
+        # A long hub row has a trustworthy uniform warm start. Recheck
+        # both the initial trial and the GPU iterate on the original host CSR.
+        n, c, h = 128, 0.1, 3e-8
+        hub = np.diag(np.r_[n * c, np.full(n, c)] + h)
+        hub[0, 1:] = hub[1:, 0] = -c
+        load = np.full(n + 1, h)
+        star = PCG(sparse.csr_matrix(hub), cuda=True)
+        self.assertEqual(star.solve(load, x0=np.ones(n + 1)).steps, 0)
+        cold = star.solve(load)
+        self.assertTrue(cold.converged)
+        self.assertLessEqual(cold.residual, 1e-8)
+        assert_allclose(cold.x, 1.0, atol=1e-8, rtol=0)
         case = grid(25, kind="poisson")
         solver = PCG(case.a, preconditioner="amg", coarse=np.ones(625), cuda=True)
         result = solver.solve(case.b[:, 0], rtol=1e-10)

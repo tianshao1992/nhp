@@ -12,8 +12,9 @@ from scipy.sparse import coo_matrix, csr_matrix, issparse
 from scipy.sparse.csgraph import dijkstra
 from scipy.sparse.linalg import LinearOperator, SuperLU, cg, splu
 
+from ._symmetry import symmetric, symmetric_part
 from .pcg import _coarse
-from .residual import _checked_residual
+from .residual import _checked_residual, _column_norms, _roundoff_limits
 
 _BATCH = 24
 
@@ -249,7 +250,7 @@ def _sparse_coarse(boundary, domains, basis):
         raise ValueError("Expected positive energy for each sparse coarse vector")
     scale = 1 / np.sqrt(diagonal)
     gram = gram.multiply(scale).multiply(scale[:, None]).tocsr()
-    if norm((gram - gram.T).data) > 1e-10 * norm(gram.data):
+    if not symmetric(gram, rtol=1e-10):
         raise ArithmeticError("Asymmetric coarse energy after scaling")
     factor = _factor((gram + gram.T) * 0.5, pivot_floor=1e-12)
     return z.multiply(scale).tocsr(), w.multiply(scale).tocsr(), factor
@@ -298,13 +299,15 @@ class SchurPCG:
             raise ValueError("Expected finite coefficients and positive diagonal")
         self.host = a
         self.scale = 1 / np.sqrt(d)
-        defect = a - a.T
-        if defect.nnz:
-            if norm(defect.data) > 1e-12 * norm(a.data):
-                raise ValueError("Expected symmetric positive definite input")
-            a = (a + a.T) * 0.5
+        self._roundoff = _roundoff_limits(self.host, self.scale)
+        # Bound both raw and diagonal-weighted dot products for ordinary loads.
+        bounds = np.finfo(float)
+        high = max(1.0, self.scale.max())
+        self._lower = np.sqrt(bounds.tiny) / min(1.0, self.scale.min()) * high
+        self._upper = np.sqrt(bounds.max / len(d)) / high
+        a = symmetric_part(a)
+        if a is not self.host:
             a.eliminate_zeros()
-        del defect
 
         self.domains = list(_domains(a, labels, g))
         self.calibration_seconds = 0.0
@@ -417,6 +420,38 @@ class SchurPCG:
                 f[part.trace] -= part.coupling.T @ part.factor.solve(residual[part.interior])
         return f
 
+    def _working(self, b, rtol):
+        """Scale risky columns by exact powers of two within a single panel."""
+        peak = np.maximum(abs(b.min(axis=0)), abs(b.max(axis=0)))
+        with np.errstate(under="ignore"):
+            risky = (peak > 0) & ((peak * rtol <= self._lower) | (peak >= self._upper))
+        if not np.any(risky):
+            return b, None
+        exponent = np.where(risky, np.frexp(peak)[1], 0)
+        with np.errstate(under="ignore"):
+            work = np.ldexp(b, -exponent)
+            if not np.array_equal(np.ldexp(work, exponent), b):
+                raise ArithmeticError("Rescale the load: lost a component within one column")
+        return work, exponent
+
+    def _restore(self, b, exponent, result, rtol):
+        if exponent is None:
+            return result
+        x, steps, raw, scaled, restarts = result
+        with np.errstate(over="ignore", under="ignore"):
+            physical = np.ldexp(x, exponent)
+            returned = np.ldexp(physical, -exponent)
+        if not np.isfinite(returned).all():
+            raise ArithmeticError("Rescale the load: solution outside the finite range")
+        # Exact inverse scaling preserves both relative residuals. If rounding
+        # altered the returned field, check that field in the working units.
+        if not np.array_equal(x, returned):
+            weight = self.scale if b.ndim == 1 else self.scale[:, None]
+            _, raw, scaled = self._check(
+                b, returned, rtol, _column_norms(b), _column_norms(weight * b)
+            )
+        return physical, steps, raw, scaled, restarts
+
     def _start(self, b, rtol, nb, ns):
         """Compute the initial trace and condensed residual after coarse correction."""
         target = rtol * np.minimum(nb, ns / self.scale[self.interface].max())
@@ -443,7 +478,7 @@ class SchurPCG:
         # 收敛列退出，避免零方向和秩亏。最终在原方程上复核。
         p = rho = None
         for _ in range(maxiter):
-            keep = norm(r, axis=0) > target[active]
+            keep = _column_norms(r) > target[active]
             if not keep.all():
                 active, r = active[keep], r[:, keep]
                 if not len(active):
@@ -475,11 +510,14 @@ class SchurPCG:
 
     def _check(self, b, x, rtol, nb, ns):
         """Check nonzero loads on the original system, compensating risky columns."""
-        residual = _checked_residual(self.host, x, b, self.scale, rtol * nb, rtol * ns)
+        residual = _checked_residual(
+            self.host, x, b, self.scale, rtol * nb, rtol * ns, self._roundoff
+        )
         scale = self.scale if b.ndim == 1 else self.scale[:, None]
-        axis = None if b.ndim == 1 else 0
-        raw = norm(residual, axis=axis) / nb
-        scaled = norm(scale * residual, axis=axis) / ns
+        if not np.isfinite([nb, ns]).all():
+            raise ArithmeticError("Non-finite load norm")
+        raw = _column_norms(residual) / nb
+        scaled = _column_norms(scale * residual) / ns
         if not np.isfinite([raw, scaled]).all():
             raise ArithmeticError("Non-finite true residual")
         return residual, raw, scaled
@@ -538,8 +576,8 @@ class SchurPCG:
 
     def _batch(self, b, rtol, maxiter):
         """Recover once per domain. 只对未通过复核且尚有预算的列做缺陷校正。"""
-        nb = norm(b, axis=0)
-        ns = norm(self.scale[:, None] * b, axis=0)
+        nb = _column_norms(b)
+        ns = _column_norms(self.scale[:, None] * b)
         u, r, target = self._start(b, rtol, nb, ns)
         u, steps = self._iterate(u, r, target, maxiter)
         return self._finish(b, u, steps, rtol, maxiter, nb, ns)
@@ -571,12 +609,12 @@ class SchurPCG:
         nb, ns, target, size = np.zeros((4, count))
         for j in range(0, len(cols), width):
             ids = cols[j : j + width]
-            b = rhs[:, ids]
-            nb[ids], ns[ids] = norm(b, axis=0), norm(self.scale[:, None] * b, axis=0)
+            b, _ = self._working(rhs[:, ids], rtol)
+            nb[ids], ns[ids] = _column_norms(b), _column_norms(self.scale[:, None] * b)
             u, r, target[ids] = self._start(b, rtol, nb[ids], ns[ids])
             x[np.ix_(g, ids)] = u
             residual[:, ids] = r
-            size[ids] = norm(r, axis=0)
+            size[ids] = _column_norms(r)
         active = size[cols] > target[cols]
         live, idle = cols[active], cols[~active]
         # Fill the last live batch with idle columns so recovery remains batched.
@@ -588,8 +626,11 @@ class SchurPCG:
             used = np.zeros(len(ids), dtype=int)
             if j < len(live):
                 u, used = solver._iterate(u, residual[:, ids], target[ids], maxiter)
-            block = solver._finish(rhs[:, ids], u, used, rtol, maxiter, nb[ids], ns[ids])
-            x[:, ids], steps[ids], raw[ids], scaled[ids], restarts[ids] = block
+            b, exponent = self._working(rhs[:, ids], rtol)
+            block = solver._finish(b, u, used, rtol, maxiter, nb[ids], ns[ids])
+            x[:, ids], steps[ids], raw[ids], scaled[ids], restarts[ids] = self._restore(
+                b, exponent, block, rtol
+            )
             if j == 0 and select is not None and len(live) > width:
                 # Only spend a cache budget after full-system acceptance of the pilot.
                 if not restarts[ids].any() and np.maximum(raw[ids], scaled[ids]).max() <= rtol:
@@ -625,6 +666,8 @@ class SchurPCG:
 
         pack=True regroups columns by their actual need for interface iterations.
         It stores an additional interface by load array. 零界面载荷仍恢复内点。
+        Extreme loads are rescaled independently inside each panel. Reject
+        columns that cannot be scaled without losing a component.
         内点恢复与原方程复核共享多列乘法，必要的缺陷校正仍按列处理。
         """
         b, width = self._loads(b, rtol, maxiter, batch_size)
@@ -639,17 +682,19 @@ class SchurPCG:
         for start in range(0, rhs.shape[1], width):
             panel = rhs[:, start : start + width]
             if panel.shape[1] == 1:
-                j = start
-                x[:, j], steps[j], raw[j], scaled[j], restarts[j] = self._column(
-                    panel[:, 0], rtol, maxiter
+                ids, solve = start, self._column
+            else:
+                live = np.flatnonzero(panel.any(axis=0))
+                if not len(live):
+                    continue
+                ids = (
+                    slice(start, start + len(live)) if len(live) == panel.shape[1] else start + live
                 )
-                continue
-            live = np.flatnonzero(panel.any(axis=0))
-            if not len(live):
-                continue
-            ids = slice(start, start + len(live)) if len(live) == panel.shape[1] else start + live
-            x[:, ids], steps[ids], raw[ids], scaled[ids], restarts[ids] = self._batch(
-                rhs[:, ids], rtol, maxiter
+                solve = self._batch
+            load, exponent = self._working(rhs[:, ids], rtol)
+            result = solve(load, rtol, maxiter)
+            x[:, ids], steps[ids], raw[ids], scaled[ids], restarts[ids] = self._restore(
+                load, exponent, result, rtol
             )
         passed = bool(max(raw.max(), scaled.max()) <= rtol)
         return SchurResult(x.reshape(b.shape), steps, raw, scaled, restarts, passed)

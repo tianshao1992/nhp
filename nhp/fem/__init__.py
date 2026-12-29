@@ -1,5 +1,6 @@
 """稀疏有限元 / Matrix exchange and optional CPU or GPU assembly."""
 
+from ._cudss import sequence as cudss_sequence
 from ._pardiso import PardisoMemory, pardiso64, pardiso_memory
 from ._pardiso import sequence as pardiso_sequence
 from .abaqus import read_abaqus
@@ -42,6 +43,7 @@ __all__ = [
     "box_solve",
     "compliance_bounds",
     "craig_bampton",
+    "cudss_sequence",
     "layer_partition",
     "normal_contact",
     "pardiso64",

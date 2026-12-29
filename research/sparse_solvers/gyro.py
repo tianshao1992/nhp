@@ -7,6 +7,7 @@ The ANSYS benchmark models structural forcing only. With exp(iωt),
 
 import argparse
 from contextlib import ExitStack
+from numbers import Integral
 from time import perf_counter
 
 import numpy as np
@@ -21,8 +22,12 @@ from research.sparse_solvers.solvers import backend
 HZ = (1800, 2300, 2384, 2398.8, 2600)
 FORCE_N = 0.055e-6
 BETA_S = 1e-6
-METHODS = ("SuperLU", "PARDISO-8", "cuDSS")
+RESPONSE_RTOL = 1e-7
+METHODS = ("SuperLU", "PARDISO-1", "PARDISO-8", "cuDSS")
 SEQUENCE = ("Fresh-8", "Reuse-8", "Shifted-8")
+STATIC = tuple(f"Static-{name}" for name in METHODS)
+BATCH = tuple(f"Batch-{name}" for name in METHODS)
+SHARED = STATIC + BATCH + ("Shifted-8",)
 
 
 def _gmres(d, b, solve, rtol, maxiter):
@@ -74,16 +79,43 @@ def _outputs(aux, x, ref):
     return fields
 
 
-def sweep(problem, methods=("SuperLU",), hz=HZ, *, trial=0, rtol=1e-8, maxiter=60):
+def sweep(
+    problem,
+    methods=("SuperLU",),
+    hz=HZ,
+    *,
+    trial=0,
+    rtol=1e-8,
+    maxiter=60,
+    response_rtol=RESPONSE_RTOL,
+    block=8,
+    cuda_replay=False,
+):
     """Sum total_ms by method and trial. 分解 K 计入首点，退出上下文计入末点。
 
     Direct solves factor each D. Shifted-8 factors only the first normalized D.
+    Static-* uses one real factorization of K and a shared real Arnoldi basis.
+    Batch-* also reprojects early fields in each block. Count shared work at
+    the first field of that block. Compare sums over the entire sweep.
+    cuda_replay applies only to shifted methods with a shared basis.
     Exclude assembly, loading and external verification. Include host/device transfers.
+    Require a successful solver status, physical balance and agreement with the
+    direct reference in both full-field and detector-vector relative 2-norm.
     """
     if not len(hz) or not methods or maxiter < 1 or not 0 < rtol < 1:
         raise ValueError("Choose frequencies, methods, positive steps and 0 < rtol < 1")
-    if not set(methods) <= set(METHODS + SEQUENCE) or not np.all(np.isfinite(hz)) or min(hz) <= 0:
+    if not 0 < response_rtol < 1:
+        raise ValueError("Choose 0 < response_rtol < 1 for field and detector checks")
+    if (
+        not set(methods) <= set(METHODS + SEQUENCE + STATIC + BATCH)
+        or not np.all(np.isfinite(hz))
+        or min(hz) <= 0
+    ):
         raise ValueError("Expected a supported backend and positive finite frequencies")
+    if isinstance(block, bool) or not isinstance(block, Integral) or block < 1:
+        raise ValueError("Expected a positive integer block size")
+    if not isinstance(cuda_replay, bool) or (cuda_replay and not set(methods).intersection(SHARED)):
+        raise ValueError("cuda_replay requires at least one shared-basis method")
     aux = problem["aux"]
     k, m = problem["A"].tocsr(), aux["M"].tocsr()
     k.sort_indices()
@@ -93,22 +125,42 @@ def sweep(problem, methods=("SuperLU",), hz=HZ, *, trial=0, rtol=1e-8, maxiter=6
     def run(method, solve=None, factors=None):
         rows = []
         basis = None
-        for f in hz:
+        batch = method in BATCH
+        for position, f in enumerate(hz):
             w = 2 * np.pi * f
             d = (1 + 1j * w * BETA_S) * k - w**2 * m
             start = perf_counter()
-            if method == "Shifted-8":
+            if method in SHARED:
                 # D = scale (K − σ M). Only the scalar shift and load amplitude vary.
                 scale = 1 + 1j * w * BETA_S
                 shift = w**2 / scale
                 if basis is None:
-                    anchor = factors.enter_context(pardiso_sequence(k - shift * m, threads=8))
-                    basis = ShiftedKrylov(k, m, b, shift, anchor, max_basis=maxiter)
+                    if method == "Shifted-8":
+                        anchor = factors.enter_context(pardiso_sequence(k - shift * m, threads=8))
+                    else:
+                        anchor = solve
+                    basis = ShiftedKrylov(
+                        k,
+                        m,
+                        b,
+                        shift if method == "Shifted-8" else 0,
+                        anchor,
+                        max_basis=maxiter,
+                        real_basis=method != "Shifted-8",
+                        cuda_replay=cuda_replay,
+                    )
+                    if batch:
+                        omega = 2 * np.pi * np.asarray(hz, dtype=float)
+                        shifts = omega**2 / (1 + 1j * omega * BETA_S)
+                        results = basis.solve_many(shifts, rtol=rtol, block=block, enrich=True)
                 previous = basis.dimension
+                checks, fallbacks = basis.cuda_checks, basis.cuda_fallbacks
                 ready = perf_counter()
-                result = basis.solve(shift, rtol=rtol)
+                result = next(results) if batch else basis.solve(shift, rtol=rtol)
                 x = result.x / scale
-                steps, info = result.dimension - previous, int(not result.converged)
+                # Block reconstruction can use a checked short prefix even
+                # though later frequencies have already extended this basis.
+                steps, info = basis.dimension - previous, int(not result.converged)
                 done = perf_counter()
             elif factors is not None:
                 # 同一稀疏模式沿用排序，每频点都更新数值因子。
@@ -140,22 +192,39 @@ def sweep(problem, methods=("SuperLU",), hz=HZ, *, trial=0, rtol=1e-8, maxiter=6
             residual = norm(d @ x - b) / norm(b)
             if method == "Complex-SuperLU" and not residual <= 1e-7:
                 raise ArithmeticError(f"Check gyro reference residual at {f} Hz")
+            outputs = _outputs(aux, x, refs[f])
+            balance_passed = bool(residual <= rtol)
+            response_passed = bool(
+                outputs["forward"] <= response_rtol and outputs["output_error"] <= response_rtol
+            )
             rows.append(
                 dict(
                     method=method,
                     trial=trial,
                     hz=f,
                     rtol=rtol,
+                    response_rtol=response_rtol,
                     maxiter=maxiter,
                     steps=steps,
+                    block=block if batch else None,
+                    block_start=(position % block == 0) if batch else None,
+                    field_dimension=result.dimension if basis is not None else None,
+                    cuda_replay=cuda_replay and basis is not None,
+                    cuda_checks=basis.cuda_checks - checks if basis is not None else 0,
+                    cuda_fallbacks=basis.cuda_fallbacks - fallbacks if basis is not None else 0,
                     basis_size=basis.dimension if basis is not None else None,
+                    basis_bytes=basis.u.nbytes + basis.v.nbytes if basis is not None else None,
+                    shifted_residual=result.residual if basis is not None else None,
+                    refinements=result.refinements if basis is not None else None,
                     info=info,
                     residual=residual,
-                    passed=bool(residual <= rtol and (basis is None or info == 0)),
+                    balance_passed=balance_passed,
+                    response_passed=response_passed,
+                    passed=bool(info == 0 and balance_passed and response_passed),
                     setup_ms=(ready - start) * 1e3,
                     solve_ms=(done - ready) * 1e3,
                     total_ms=total * 1e3,
-                    **_outputs(aux, x, refs[f]),
+                    **outputs,
                 )
             )
         return rows
@@ -172,24 +241,40 @@ def sweep(problem, methods=("SuperLU",), hz=HZ, *, trial=0, rtol=1e-8, maxiter=6
             yield from rows
             continue
         start = perf_counter()
-        with backend(k, 2, method) as (solve, _):
+        static = method in STATIC + BATCH
+        engine = method.split("-", 1)[1] if static else method
+        with backend(k, 1 if static else 2, engine) as (solve, _):
             setup = (perf_counter() - start) * 1e3
-            rows = run(f"GMRES-{method}", solve)
+            rows = run(method if static else f"GMRES-{method}", solve)
             end = perf_counter()
             del solve
         rows[-1]["total_ms"] += (perf_counter() - end) * 1e3
-        rows[0]["setup_ms"] = setup
+        rows[0]["setup_ms"] += setup
         rows[0]["total_ms"] += setup
         yield from rows
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--methods", nargs="+", choices=METHODS + SEQUENCE, default=["SuperLU"])
+    parser.add_argument(
+        "--methods", nargs="+", choices=METHODS + SEQUENCE + STATIC + BATCH, default=["SuperLU"]
+    )
+    parser.add_argument("--block", type=int, default=8, help="Frequencies per Batch-* block")
+    parser.add_argument(
+        "--cuda-replay",
+        action="store_true",
+        help="Use CUDA for compensated Static-*, Batch-* and Shifted-8 residual screening",
+    )
     parser.add_argument("--hz", nargs="+", type=float, default=HZ)
     parser.add_argument("--repeat", type=int, default=3)
     parser.add_argument("--maxiter", type=int, default=60)
     parser.add_argument("--rtol", type=float, default=1e-8)
+    parser.add_argument(
+        "--response-rtol",
+        type=float,
+        default=RESPONSE_RTOL,
+        help="Field and detector-vector tolerance",
+    )
     args = parser.parse_args()
     if args.repeat < 1:
         parser.error("Request at least one repeat after warmup")
@@ -200,14 +285,36 @@ def main():
         benchmark(suite("gyro"), output, **vars(args))
 
 
-def benchmark(problem, output, methods, hz=HZ, repeat=3, rtol=1e-8, maxiter=60):
+def benchmark(
+    problem,
+    output,
+    methods,
+    hz=HZ,
+    repeat=3,
+    rtol=1e-8,
+    maxiter=60,
+    response_rtol=RESPONSE_RTOL,
+    block=8,
+    cuda_replay=False,
+):
     rows = []
     for trial in range(repeat + 1):
-        for row in sweep(problem, methods, hz, trial=trial, maxiter=maxiter, rtol=rtol):
+        for row in sweep(
+            problem,
+            methods,
+            hz,
+            trial=trial,
+            maxiter=maxiter,
+            rtol=rtol,
+            response_rtol=response_rtol,
+            block=block,
+            cuda_replay=cuda_replay,
+        ):
             rows.append(row)
             print(
                 f"{trial} {row['method']:<17} {row['hz']:7.1f} Hz {row['total_ms']:9.2f} ms "
-                f"{row['steps']:3} it  r={row['residual']:.2e}  Δy={row['output_error']:.2e}  "
+                f"{row['steps']:3} it  info={row['info']}  r={row['residual']:.2e}  "
+                f"Δx={row['forward']:.2e}  Δy={row['output_error']:.2e}  "
                 f"{'OK' if row['passed'] else 'MISS'}",
                 flush=True,
             )

@@ -11,9 +11,10 @@ def grid_peaks(hz, amplitudes):
     """Estimate each channel's strongest sampled peak on a uniform frequency grid.
 
     Input amplitudes are nonnegative [sample, frequency, channel]. Fit power
-    at five grid points. Keep the sampled maximum if the fitted polynomial
-    is not strictly concave on the central two intervals. This estimates a
-    local maximum, not the solution or equilibrium at a new frequency.
+    at five grid points around competitive local maxima. Compare
+    accepted strictly concave fits with the strongest original sample.
+    Hidden peaks between samples still require a finer grid. The estimate
+    does not solve the equilibrium at the interpolated frequency.
     """
     if hasattr(amplitudes, "__cuda_array_interface__"):
         import cupy as xp
@@ -41,21 +42,35 @@ def grid_peaks(hz, amplitudes):
         & (y >= 0).all()
     ):
         raise ValueError("Expected a uniform ascending grid and finite nonnegative amplitudes")
-    i = y.argmax(axis=1)
-    batch = xp.arange(len(y))[:, None]
-    channel = xp.arange(y.shape[2])
-    top = y[batch, i, channel]
-    # Normalize before squaring. Edge and zero channels retain their actual sample.
-    center = xp.clip(i, 2, len(grid) - 3)
-    scale = xp.where(top > 0, top, 1)
-    left, a, u, b, right = ((y[batch, center + k, channel] / scale) ** 2 for k in range(-2, 3))
+    sampled = y.argmax(axis=1)
+    rows = xp.arange(len(y))[:, None]
+    cols = xp.arange(y.shape[2])
+    top = y[rows, sampled, cols]
+
+    # A lower sample can belong to the highest continuous peak. Refine
+    # every competitive interior crest, taking the first point of a plateau.
+    mid = y[:, 2:-2]
+    # The positive interpolation weights bound the fitted power by
+    # 75/64 times the local power plus 3/128 times the channel maximum.
+    # Below 90% of the peak amplitude this cannot beat a grid sample.
+    cutoff = xp.where(top >= np.finfo(float).tiny, 0.9 * top, 0)
+    batch, i, channel = xp.nonzero(
+        (mid > y[:, 1:-3]) & (mid >= y[:, 3:-1]) & (mid >= cutoff[:, None, :])
+    )
+    if not i.size:
+        return grid[sampled], top
+    i += 2
+    # A common scale per channel bounds all five values even when the
+    # second neighbour belongs to a much stronger peak.
+    scale = top[batch, channel]
+    left, a, u, b, right = ((y[batch, i + k, channel] / scale) ** 2 for k in range(-2, 3))
     # P(t)=u+c1*t+...+c4*t^4, t=(f-f_i)/h.
     c1 = (8 * (b - a) - right + left) / 12
     c2 = (16 * (a + b) - left - right - 30 * u) / 24
     c3 = (right - left - 2 * (b - a)) / 12
     c4 = (left + right - 4 * (a + b) + 6 * u) / 24
-    ok = (i == center) & (2 * c2 + 6 * abs(c3) + 12 * abs(c4) < 0)
-    t = xp.zeros_like(top)
+    ok = 2 * c2 + 6 * abs(c3) + 12 * abs(c4) < 0
+    t = xp.zeros_like(u)
     for _ in range(4):
         slope = c1 + t * (2 * c2 + t * (3 * c3 + 4 * t * c4))
         curvature = 2 * c2 + t * (6 * c3 + 12 * t * c4)
@@ -65,7 +80,21 @@ def grid_peaks(hz, amplitudes):
     gain = t * (c1 + t * (c2 + t * (c3 + t * c4)))
     slope = c1 + t * (2 * c2 + t * (3 * c3 + 4 * t * c4))
     ok &= (gain > 0) & (abs(slope) <= 1e-9 * abs(c2))
-    return grid[i] + h * xp.where(ok, t, 0), top * xp.sqrt(1 + xp.where(ok, gain, 0))
+    # Every normalized candidate is nonnegative. Binary64 bit order then
+    # matches numeric order. Integer atomics avoid float32 rounding in
+    # some CuPy maximum.at implementations.
+    ids = batch, channel
+    value = xp.where(ok, u + gain, 0)
+    power = xp.ones_like(top)
+    xp.maximum.at(power.view(xp.uint64), ids, value.view(xp.uint64))
+    # nonzero emits crests in increasing frequency order per channel.
+    # Keep the first winner on ties. An unmatched slot uses the sample.
+    winner = xp.full(top.shape, i.size, dtype=xp.uint64)
+    pos = xp.arange(i.size, dtype=xp.uint64)
+    xp.minimum.at(winner, ids, xp.where(value == power[ids], pos, i.size))
+    first = xp.minimum(winner, i.size - 1)
+    refined = grid[i[first]] + h * t[first]
+    return xp.where(power > 1, refined, grid[sampled]), top * xp.sqrt(power)
 
 
 def batch_band(dynamic, drive, output, keep, hz, *, degree=6, mixed=False, tol=1e-8, recover=False):

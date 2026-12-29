@@ -8,7 +8,7 @@ import torch
 
 from ..local import NewtonSolver
 from .arclength import ArcLengthSolver
-from .branch import SweepLimit, _collect
+from .branch import SweepLimit, _collect, _endpoint
 
 
 @dataclass(frozen=True)
@@ -41,17 +41,18 @@ class ParameterSweep:
         if self.endpoints:
             yield p, x, newton.last_info
         force.setfrom(name, p1)
-        x1 = newton.solve_w_X(w)
+        x1 = newton.solve_w_X(w, X0=x)
         ds = torch.sqrt((p1 - p) ** 2 + torch.norm(x1 - x) ** 2)
         direction = 1 if stop > start else -1
         arc = ArcLengthSolver(problem, arc_len=ds, direction=direction)
         for _ in range(self.max_points):
+            old = p, x
             p, x = arc.solve_p_X(w, p, x, name)
             if self.endpoints and direction * (p.item() - stop) > 0:
-                p = problem.scalar(stop)
-                force.setfrom(name, p)
-                x = newton.solve_w_X(w, X0=x)
-                yield p, x, newton.last_info
+                target = problem.scalar(stop)
+                force.setfrom(name, target)
+                x, info = _endpoint(newton, w, target, old, (p, x))
+                yield target, x, info
                 return
             yield p, x, arc.last_info
             if direction * (p.item() - stop) >= 0:

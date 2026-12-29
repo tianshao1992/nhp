@@ -232,6 +232,56 @@ class SchurTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "batch_size"):
                 solver.solve(b, batch_size=bad)
 
+    def test_large_norm_cannot_hide_failed_raw_residual(self):
+        a = sparse.csr_matrix([[1e40, 1, 0], [1, 1, 0], [0, 0, 1e40]])
+        solver = SchurPCG(a, [-1, -1, 0])
+        b = np.array([0.0, 1e153, 1e160])
+        panel = np.column_stack([b, 0 * b])
+        # One Jacobi step leaves a 1e153 defect on the first interface row.
+        for load, width, pack in ((b, 1, False), (panel, 2, False), (panel, 1, True)):
+            out = solver.solve(load, maxiter=1, rtol=1e-8, batch_size=width, pack=pack)
+            self.assertFalse(out.converged)
+            self.assertEqual(out.steps[0], 1)
+            assert_allclose(out.residual[0], 1e-7, rtol=1e-12, atol=0)
+            assert_allclose(out.scaled_residual[0], 1e-20, rtol=1e-12, atol=0)
+
+    def test_mixed_exponents_preserve_panel_order_and_idle_columns(self):
+        a = chain(15)
+        labels = layer_partition(a, 4)
+        x = np.random.default_rng(84).normal(size=(15, 7))
+        x[labels == -1, 1] = 0
+        x[:, 4] = x[:, 0]
+        scales = np.array([1e-175, 1e160, 1.0, 0.0, 1e-175, -1e250, 1e-280])
+        loads = (a @ x) * scales
+        original = loads.copy()
+        active = scales != 0
+        for method in ("jacobi", "principal"):
+            solver = SchurPCG(a, labels, preconditioner=method, cache_bytes=1024)
+            for width, pack in ((1, False), (3, False), (2, True), (10, False)):
+                out = solver.solve(loads, batch_size=width, pack=pack, rtol=1e-10)
+                self.assertTrue(out.converged)
+                self.assertEqual(out.steps[0], out.steps[4])
+                assert_array_equal(out.steps[[1, 3]], 0)
+                assert_array_equal(out.x[:, 3], 0)
+                recovered = out.x[:, active] / scales[active]
+                assert_allclose(recovered, x[:, active], atol=1e-12, rtol=1e-11)
+                assert_allclose(a @ recovered, loads[:, active] / scales[active], atol=1e-12)
+        assert_array_equal(loads, original)
+
+    def test_extreme_output_and_lost_input_component(self):
+        tiny = np.nextafter(0.0, 1.0)
+        solver = SchurPCG(4 * sparse.eye(2), [-1, 0])
+        # Successful normalized solve, but the returned displacement rounds to zero.
+        with np.errstate(all="raise"):
+            out = solver.solve([tiny, 0.0])
+        self.assertFalse(out.converged)
+        assert_array_equal(out.x, 0)
+        assert_array_equal(out.residual, 1.0)
+        with self.assertRaisesRegex(ArithmeticError, "component"):
+            solver.solve([1e175, 1e-175])
+        with self.assertRaisesRegex(ArithmeticError, "finite range"):
+            SchurPCG(0.25 * sparse.eye(2), [-1, 0]).solve([1e308, 0.0])
+
     def test_panel_shrinks_and_keeps_per_column_budget(self):
         a = sparse.block_diag([chain(5), chain(1)], format="csr")
         solver = SchurPCG(a, [-1] * 5 + [0])

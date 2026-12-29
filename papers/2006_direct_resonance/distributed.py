@@ -73,10 +73,12 @@ def evaluate(model, hz, seed=None, *, by_point=False):
     if defect > 2e-9:
         raise ArithmeticError(f"Inconsistent harmonic residual {defect:g}")
     adj = lin.solve(gradient(case), transpose=True)
-    columns = dict(hz=model.slope(hz, lin.reaction), **lin.partials)
-    slopes = {k: -np.vdot(adj, r) for k, r in columns.items()}
-    local = lin.contributions(eq.reaction_dual(adj)) if by_point else None
-    return Point(hz, case, slopes, defect, local)
+    # One shared reaction dual for all contact parameters. The frequency also
+    # changes the free response and receptance, so keep its separate column.
+    local = lin.contributions(eq.reaction_dual(adj))
+    slopes = {"hz": -np.vdot(adj, model.slope(hz, lin.reaction))}
+    slopes.update({k: values.sum() for k, values in local.items()})
+    return Point(hz, case, slopes, defect, local if by_point else None)
 
 
 def peak(model, guess, *, seed=None, width=2.0, side=0.1):

@@ -11,8 +11,9 @@ import numpy as np
 
 from .analytic.fourier import basis, interval_matrix, sampled_basis, weights
 from .events import find_crossings, windows_from_cuts
-from .jenkins import _coefficients, _periodic, _stick
+from .jenkins import _coefficients, _disk_history, _periodic, _return_units, _stick
 from .jenkins import project as reference
+from .jenkins_windows import single_windows
 
 
 class TangentError(ArithmeticError):
@@ -49,8 +50,8 @@ def _path_jac(grid):
     return dx
 
 
-def _offset_jac(e, r, c, grid, mu, tol):
-    """零向量到圆盘交集的投影。One active disk or two transverse boundaries."""
+def _mean_jac(e, r, c, target, grid, mu, tol):
+    """直流试算力到圆盘交集的投影。One active disk or two transverse boundaries."""
     dist = np.linalg.norm(e + c, axis=1)
     active = np.flatnonzero(np.abs(dist - r) <= tol)
     w = grid.shape[1]
@@ -60,14 +61,18 @@ def _offset_jac(e, r, c, grid, mu, tol):
         return None
     dx = _path_jac(grid[None, active])[0]
     dr, de = mu * dx[:, 0], dx[:, 1:]
+    # The disk centers move with AC only. Differentiate the projected mean
+    # directly, avoiding cancellation against the identity for distant targets.
+    ac = de.copy()
+    ac[:, :, [w, 2 * w]] = 0
     u = (e[active] + c) / dist[active, None]
     if len(active) == 1:
         j = active[0]
-        a = (r[j] / np.linalg.norm(e[j])) * (np.eye(2) - u.T @ u)
-        return (a - np.eye(2)) @ de[0] + u.T @ dr
-    if abs(np.linalg.det(u)) < 1e-8 or np.min(np.linalg.solve(u.T, -c)) <= tol:
+        a = (r[j] / np.hypot(*(e[j] + target))) * (np.eye(2) - u.T @ u)
+        return a @ de[0] - ac[0] + u.T @ dr
+    if abs(np.linalg.det(u)) < 1e-8 or np.min(np.linalg.solve(u.T, target - c)) <= tol:
         return None
-    return np.linalg.solve(u, dr - np.einsum("bi,bij->bj", u, de))
+    return np.linalg.solve(u, dr - np.einsum("bi,bij->bj", u, ac))
 
 
 def _sweep(elastic, radius, shear, dx, mu, tol, periodic):
@@ -110,47 +115,72 @@ def _sweep(elastic, radius, shear, dx, mu, tol, periodic):
     return result[..., :p], bad
 
 
-def _full(trial, law, keep, tol, result, jac, bad):
+def _disk_tol(e, r):
+    return 2e-10 * np.maximum(1, np.maximum(np.max(abs(e), axis=(1, 2)), r.max(axis=1)))
+
+
+def _full(trial, dc, law, keep, result, jac, bad, backend):
     """Full-period stick, shifted stick and sliding histories."""
     force, opened, slipped, defect = result
     full = opened == 0
     nh = (len(keep) + 1) // 2
     grid, transform = sampled_basis(nh, law.samples)
     grid = grid[:, keep]
-    history = trial @ grid.T
-    limit = law.mu * np.maximum(history[:, 0], 0)
-    excess = (np.linalg.norm(history[:, 1:], axis=1) - limit).max(axis=1)
+    # dT/dq is unchanged by simultaneous scaling of input and output.
+    elastic, limit, unit, target, distance = _disk_history(trial, grid, dc, law, full)
+    tol = _disk_tol(elastic, limit)
+    excess = (distance - limit).max(axis=1)
     bad |= full & (np.abs(excess) <= tol)
     points = np.flatnonzero(full & (excess > 0))
     if not len(points):
         return
-    stuck, offset = _stick(history[points, 1:], limit[points])
-    force[points[stuck], 1:, 0] += offset[stuck]
+    stuck, mean = _stick(elastic[points], limit[points], target[points], distance[points])
+    force[points[stuck], 1:, 0] = mean[stuck] * unit[points[stuck], None]
     w = len(keep)
     if jac is not None:
-        for i, c in zip(points[stuck], offset[stuck]):
-            dc = _offset_jac(history[i, 1:].T, limit[i], c, grid, law.mu, tol[i])
-            if dc is None:
+        for i, c in zip(points[stuck], mean[stuck]):
+            block = _mean_jac(elastic[i].T, limit[i], c, target[i], grid, law.mu, tol[i])
+            if block is None:
                 bad[i] = True
             else:
-                jac[i, [w, 2 * w]] += dc
+                jac[i, [w, 2 * w]] = block
     idx = points[~stuck]
     if len(idx):
-        e, r = history[idx, 1:], limit[idx]
-        shear, defect[idx], slipped[idx] = _periodic(e, r, law.cycle)
-        force[idx, 1:] = shear @ transform[keep].T
+        e, r = elastic[idx], limit[idx]
+        resident = getattr(backend, "full_period", None)
+        if resident is not None:
+            dx = None if jac is None else _path_jac(grid[None])
+            rejected = np.zeros(len(idx), dtype=bool)
+            for batch in _batches(len(idx), law.samples, w):
+                sites = idx[batch]
+                projected = resident(e[batch], r[batch], transform[keep], dx, law.mu, tol[sites])
+                if projected is None:
+                    break  # Recompute the whole group with the original closure below.
+                f, gap, slipped[sites], blocks, switch = projected
+                force[sites, 1:] = f * unit[sites, None, None]
+                defect[sites] = gap * unit[sites]
+                if jac is not None:
+                    jac[sites, w:] = blocks
+                    rejected[batch] = switch
+            else:
+                bad[idx] |= rejected
+                return
+        shear, gap, slipped[idx] = _periodic(e, r, law.cycle, backend=backend)
+        defect[idx] = gap * unit[idx]
+        force[idx, 1:] = (shear @ transform[keep].T) * unit[idx, None, None]
         if jac is not None:
+            sweep = _sweep if backend is None else backend.sweep
             dx = _path_jac(grid[None])
             for batch in _batches(len(idx), law.samples, w):
                 sites = idx[batch]
-                dt, switch = _sweep(e[batch], r[batch], shear[batch], dx, law.mu, tol[sites], True)
+                dt, switch = sweep(e[batch], r[batch], shear[batch], dx, law.mu, tol[sites], True)
                 bad[sites] |= switch
                 jac[sites, w:] = (transform[keep] @ dt.swapaxes(1, 2)).reshape(
                     len(sites), 2 * w, -1
                 )
 
 
-def _arc(trial, law, keep, tol, left, right, derive):
+def _arc(trial, law, keep, tol, left, right, derive, backend):
     """Batch closed windows. 法向区间矩精确，切向保留原积分规则。"""
     n, _, w = trial.shape
     nh = (w + 1) // 2
@@ -169,14 +199,17 @@ def _arc(trial, law, keep, tol, left, right, derive):
     elastic = path[:, 1:]
     radius = law.mu * np.maximum(path[:, 0], 0)
     radius[:, [0, -1]] = 0
-    shear, _, slip = law.cycle(elastic, radius, -elastic[:, :, 0])
+    cycle = law.cycle if backend is None else backend.cycle
+    e, r, unit = _return_units(elastic, radius, law)
+    scaled, _, slip = cycle(e, r, -e[:, :, 0])
+    shear = scaled * unit[:, None, None]
 
     # H>1: project E(θ)−E(a) exactly and sample only the remainder.
     stick = trial[:, 1:].copy()
     stick[:, :, 0] -= elastic[:, :, 0]
     remainder = shear - stick @ grid.swapaxes(1, 2)
     if nh == 2:
-        error = abs(shear - (elastic - elastic[:, :, :1])).max(axis=(1, 2))
+        error = abs(scaled - (e - e[:, :, :1])).max(axis=(1, 2))
         exact = (~slip) & (error < 1e-11)
         stick[~exact] = 0
         remainder[~exact] = shear[~exact]
@@ -197,7 +230,8 @@ def _arc(trial, law, keep, tol, left, right, derive):
     angle = np.linspace(ends[:, 0], ends[:, 1], law.samples + 1, axis=1)
     dx = _path_jac(grid)
     dx[..., :w] += slope[..., None] * angle[:, :, None]
-    dt, switch = _sweep(elastic, radius, shear, dx, law.mu, tol, False)
+    sweep = _sweep if backend is None else backend.sweep
+    dt, switch = sweep(e, r, scaled, dx, law.mu, _disk_tol(e, r), False)
     bad |= switch
     if nh == 2:
         # At exact stick the original H=1 rule switches quadrature.
@@ -223,22 +257,32 @@ def _arc(trial, law, keep, tol, left, right, derive):
     return force, slip, jac, bad
 
 
-def _evaluate(q, law, derive):
+def _evaluate(q, law, derive, backend=None, fast_windows=False):
+    if backend is not None and law.method != "return":
+        raise ValueError("Custom sweeps require the sampled return method")
     n, _, w = q.shape
     keep = np.r_[0, 2 : w + 1]
     trial = q.copy()
     trial[:, 0, 0] += law.preload
-    force = trial.copy()
+    trial[:, 1:, 0] = 0  # Retain the bias separately only for full-period stick.
+    force = q.copy()  # exact normal increment for a fully closed cycle
     opened, slipped, defect = np.zeros(n), np.zeros(n, bool), np.zeros(n)
     jac = np.tile(np.eye(3 * w), (n, 1, 1)) if derive else None
-    tol = 2e-10 * np.maximum(1, np.max(abs(trial), axis=(1, 2)))
+    # Normal grazing depends only on the normal history, not on shear.
+    tol = 2e-10 * np.max(abs(trial[:, 0]), axis=1)
     mean = trial[:, 0, 0]
-    radius = np.linalg.norm(trial[:, 0, 1:].reshape(n, w // 2, 2), axis=2).sum(axis=1)
+    radius = np.hypot(trial[:, 0, 1::2], trial[:, 0, 2::2]).sum(axis=1)
     bad = np.zeros(n, bool)
     opened[mean < -radius - tol] = 1
     windows = []
-    for i in np.flatnonzero(abs(mean) <= radius + tol):
-        if w == 3:
+    possible = np.flatnonzero(abs(mean) <= radius + tol)
+    simple = {}
+    if fast_windows and w > 3 and len(possible) > 1:
+        simple = single_windows(trial[possible, 0], tol[possible])
+    for row, i in enumerate(possible):
+        if row in simple:
+            arcs = [simple[row]]
+        elif w == 3:
             bad[i] = abs(abs(mean[i]) - radius[i]) <= tol[i]
             if abs(mean[i]) < radius[i]:
                 center = np.arctan2(trial[i, 0, 2], trial[i, 0, 1])
@@ -257,7 +301,7 @@ def _evaluate(q, law, derive):
         jac[~full] = 0
     for batch in _batches(len(windows), law.samples + 1, w):
         idx, left, right = map(np.array, zip(*windows[batch]))
-        f, slip, j, switch = _arc(trial[idx], law, keep, tol[idx], left, right, derive)
+        f, slip, j, switch = _arc(trial[idx], law, keep, tol[idx], left, right, derive, backend)
         np.add.at(force, idx, f)
         np.logical_or.at(slipped, idx, slip)
         if derive:
@@ -270,20 +314,20 @@ def _evaluate(q, law, derive):
         if derive:
             jac[:, w:] = 0
     elif np.any(full):
-        _full(trial, law, keep, tol, result, jac, bad)
-    force[:, 0, 0] -= law.preload
+        _full(trial, q[:, 1:, 0], law, keep, result, jac, bad, backend)
+    force[~full, 0, 0] -= law.preload
     return result, jac, bad
 
 
-def project(q, law):
+def project(q, law, *, backend=None, fast_windows=False):
     """Same output as jenkins.project, batching simultaneous recontact windows."""
     q = _coefficients(q, law)
-    if q.shape[-1] == 3 or law.method != "return":
+    if backend is None and (q.shape[-1] == 3 or law.method != "return"):
         return reference(q, law)
-    return _evaluate(q, law, False)[0]
+    return _evaluate(q, law, False, backend, fast_windows)[0]
 
 
-def project_and_tangent(q, law, *, fallback=None):
+def project_and_tangent(q, law, *, fallback=None, backend=None, fast_windows=False):
     """Return (*project(q, law), blocks). Optional fallback is an absolute FD step (N)."""
     q = _coefficients(q, law)
     if fallback is not None and (not np.isfinite(fallback) or fallback <= 0):
@@ -297,7 +341,7 @@ def project_and_tangent(q, law, *, fallback=None):
 
         return continuous_tangent(q, law, rtol=law.rtol, panels=law.samples)
     analytic = law.method == "return"
-    result, jac, bad = _evaluate(q, law, analytic)
+    result, jac, bad = _evaluate(q, law, analytic, backend, fast_windows)
     if not analytic:
         bad[:] = True
         jac = np.empty((len(q), 3 * q.shape[2], 3 * q.shape[2]))

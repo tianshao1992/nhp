@@ -22,7 +22,7 @@ class DeriveAFT(HarmonicProjection):
     def __init__(self, Nh, Nt, Nf, force, device=torch.device("cpu"), *, timing_hook=None):
         super().__init__(Nh, Nt, Nf, force, device=device, timing_hook=timing_hook)
         self._uses_fft_samples = False
-        self._event_friction = False
+        self._can_reuse_events = False
         self._local_projection = None
         prepare = getattr(force, "prepare_analytic", None)
         if callable(prepare):
@@ -31,20 +31,21 @@ class DeriveAFT(HarmonicProjection):
             return
         if isinstance(force, Friction):
             self._uses_fft_samples = force.integration == "aft"
-            self._event_friction = type(force) is Friction and force.integration == "event"
+            self._can_reuse_events = type(force) is Friction and force.integration == "event"
             prepare = sampled_friction.prepare if self._uses_fft_samples else friction.prepare
             self._prepare = partial(prepare, force)
             return
         for law, prepare, uses_fft_samples in (
             (Cubic, cubic.prepare, False),
             (Gap, gap.prepare, False),
-            (DoubleGap, sampled.prepare_double_gap, True),
+            (DoubleGap, gap.prepare_double_gap, True),
             (Rub, sampled.prepare_rub, True),
             (CoupledCubic, sampled.prepare_coupled_cubic, True),
         ):
             if isinstance(force, law):
                 self._prepare = partial(prepare, force)
                 self._uses_fft_samples = uses_fft_samples
+                self._can_reuse_events = type(force) in (Gap, DoubleGap)
                 return
         raise TypeError(f"no analytic projection registered for {type(force).__name__}")
 
@@ -53,17 +54,20 @@ class DeriveAFT(HarmonicProjection):
         self.dFdX = None
         self.x_freq = X.detach()
         pairs = self._harmonic_pairs(self.x_freq)
-        # 事件摩擦从谐波直接投影。Only reconstruct diagnostic samples when requested.
-        self._history = None if self._event_friction else self._sampled_history(pairs)
+        # Event laws project from harmonics. Reconstruct diagnostic samples on demand.
+        event = self._can_reuse_events and self.force.integration == "event"
+        self._history = None if event else self._sampled_history(pairs)
         local = pairs.cpu().numpy()
         reuse = (
-            self._event_friction
-            and self._local_projection is not None
+            event
+            and hasattr(self._local_projection, "matches")
             and self._local_projection.matches(self.force, local)
         )
         with measure(self.timing_hook, "aft.reuse_force" if reuse else "aft.project_force"):
             if not reuse:
-                kwargs = {"displacement": self.x_time} if self._uses_fft_samples else {}
+                kwargs = (
+                    {"displacement": self.x_time} if self._uses_fft_samples and not event else {}
+                )
                 self._local_projection = self._prepare(local, self.Nt, **kwargs)
             # 残差与切线共用一次事件定位。Reassemble even on a hit: DOFs can move.
             self._store_force(pairs, pairs.new_tensor(self._local_projection.force))

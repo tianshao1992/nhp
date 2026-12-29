@@ -75,14 +75,14 @@ for p in (points[0], points[-1]):
 3. **核对截断。** 增加保留的谐波阶数，重新求解。观察峰频、接触力和接触窗是否同时趋于稳定。[定频对照](harmonic.md)用同一个振子分别检查配点混叠、两种微分和自动增阶。
 4. **核对多解。** [摩擦接触的多解与选阶](contact_discovery.md)在同一条刚度路径上比较只取第一根和保留回程根，再用相同的升阶历史比较三种停止条件。[动手实验 09](methods/09_contact_discovery.ipynb)不需要时域初值。
 5. **判断何时继续升阶。** [接触分离的数值对照](contact_survey.md)从[遗漏高阶共振](methods/10_omitted_resonance.ipynb)讲到[峰顶移动](methods/11_contact_turns.ipynb)，最后用[自由事件积分与返回矩阵](methods/12_event_replay.ipynb)独立复核。
-6. **接近掠碰时，高阶解值得算吗？** [实验 13](methods/13_contact_krylov.ipynb)只切换驻点余量检查，观察第五次接触何时出现。[方法与计时](contact_krylov.md)说明如何用解析方向导数和 FFT 卷积降低升阶代价。
+6. **接近掠碰时，高阶解值得算吗？** [实验 13](methods/13_contact_krylov.ipynb)只切换驻点余量检查，观察第五次接触何时出现。[方法与计时](contact_krylov.md)说明如何用解析方向导数和 FFT 卷积降低升阶代价，并给出单侧、双侧限位的端口求解和索引验收示例。
 7. **折返值怎么求导？** [实验 14](methods/14_turn_sensitivity.ipynb)以一个伴随方程同时计算预载、切向刚度与摩擦系数的对数灵敏度，再用邻点差分和时域解复算。
 8. **稳定性发生变化后，真的存在两周期解吗？** [实验 15](methods/15_contact_family.ipynb)从三条单周期解出发，在时域和谐波域分别观察周期交替。[计算细节与反例](contact_family.md)说明如何排除简单重复。
 9. **刚度给定后，为什么有时越升阶越难求？** [高阶折返](contact_limits.md)展示同一局部弧从两根到零根再到两根的变化。[实验 16](methods/16_contact_amplitude.ipynb)用奇次幅值追踪很弱的两周期响应。
 10. **两次升阶都通过，还要继续算吗？** [跨阶与时域复核](contact_adaptive.md)用反例解释错误停阶，比较两种幅值校正器。[实验 17](methods/17_contact_adaptive.ipynb)把相邻周期叠画后放大半差。
 11. **全粘的判断可靠吗？** [实验 18](methods/18_shroud_stick.ipynb)找出采样点之间的微滑。[叶冠分区与全阶核查](shroud_patches.md)把判据用于最多 256 对节点的八叶盘。
-12. **滑块记忆如何求导？** [双切向解析切线](jenkins_tangent.md)从初始切力的周期闭合条件求雅可比，分开验证摩擦功、预载偏导与滑移判据。
-13. **怎样只解一次转置系统就得到多个灵敏度？** [分布接触与伴随](distributed_balance.md)从三个实坐标的局部块构造全局算子，推导移动采样网格带来的秩一项。
+12. **滑块记忆如何求导？** [双切向解析切线](jenkins_tangent.md)从初始切力的周期闭合条件求雅可比，分开验证摩擦功、预载偏导与滑移判据，并用四步圆周解核查微小切力下的错误收敛。
+13. **怎样只解一次转置系统就得到多个灵敏度？** [分布接触与伴随](distributed_balance.md)从三个实坐标的局部块构造全局算子，推导移动采样网格带来的秩一项，核对相消后的锁相角与牛顿验收，比较按需计算参数列与复用反力伴随的成本，并用单点算例核对柔度快照和大预载下的真实残差。
 14. **闭合残差很小，横向切力就正确吗？** [双圆盘几何初值](jenkins_closure.md)解释弱收缩时的伪切力，逐个采样点验证几何初值，再重放整个周期。
 15. **三个共振峰，还是一次时间离散误差？** [实验 19](methods/19_sampling_phase.ipynb)以分段解析基准分辨伪峰，再对照[双切向峰值、灵敏度和全阶回代](shroud_peaks.md)。
 16. **扫频遇到折返以后怎么办？** [相位延拓](shroud_branches.md)从一条低幅解连续穿过两处折点，寻找同频的另外两条解。
@@ -118,11 +118,11 @@ for p in (points[0], points[-1]):
 46. **叶片刚度不同时，如何识别最大振幅和控制叶片？** [整盘失谐与降阶](blade_mistuning.md)用 747,120 自由度的物理平衡验证附加刚度方向，并分开计时建基与扫频。
 47. **峰值接近能否说明逐叶响应准确？** [旋转热预载与气动反馈](rotor_aerodynamics.md)分开核对试探切线、气动复刚度、非正规极点展开及厂商的四张频响图。
 48. **还差的十几个百分点来自哪里？** [面压力与旋转失谐算子](rotor_transfer.md)在同一降阶基上切换压力传递、旋转软化和分量模态失谐，复核整带包络与固定频率的逐叶幅值。
-49. **能靠一阶导数安排换叶吗？** [叶片换位与峰值灵敏度](rotor_peak.md)比较窄带凝聚、复方程自动微分与解析梯度，再用 209 对叶片的换位检验局部预测。
+49. **能靠一阶导数安排换叶吗？** [叶片换位与峰值灵敏度](rotor_peak.md)比较窄带凝聚、共振点的频移舍入误差、复方程自动微分与解析梯度，再用 209 对叶片的换位检验局部预测。
 50. **同一频率上为什么有 27 组周期解？** [四条闭合路径和两个擦边窗口](shroud_loops.md)用 12,480 个自由度的八叶盘检验弧长、谐波截断和开闭分段对漏解的影响。
 51. **折点两侧都可能失稳吗？** [打靶、擦边和永久粘着](../research/mistuning/contact_window.md)逐根比较事件顺序、分离时长、相位对齐后的接头位移和扰动谱。
 52. **改动叶片材料后还要重算静平衡吗？** [热态重平衡与材料降阶基](rotor_material.md)比较 22 片叶的刚度定义、静力卷积、同阶换基和换位筛选。
-53. **十万种叶序怎样筛选？** [批量凝聚和峰位插值](rotor_batch.md)对照 GPU 与单线程 CPU，追查频率网格引起的主控叶片误判。
+53. **十万种叶序怎样筛选？** [批量凝聚和峰位插值](rotor_batch.md)对照 GPU 与单线程 CPU，说明低精度频率输入怎样核对，同一测点的多个候选峰怎样筛选和复核，给出主控叶片误判反例及计时。
 54. **频率很接近，幅值为何仍有偏差？** [13 扇区航空燃机叶轮](impeller_response.md)比较两种叶冠约束与三种线性求解路径。
 55. **升降速差就说明有非线性吗？** [五叶盘实测与瞬态扫频](diamond.md)比较 252 次过共振，核对应变片、编码器和两只叶尖探头。
 56. **九个相角就够判断颤振吗？** [94 片末级动叶](lp350.md)对照原表、相位闭合、插值、假设失谐与短时增长。
@@ -144,17 +144,19 @@ for p in (points[0], points[-1]):
 - 两侧斜率没有趋零时，用 `PeakSearch` 在候选点两侧重新求解，改变间距，核验响应和状态序列。窗口内未确认到峰时保留缺失记录。
 - 如果频率本身折返，先沿伪弧长追踪，必要时改用相位截面。判断轨道稳定性还需另解扰动方程。
 
-[两侧求峰实验](methods/06_nonsmooth_resonance.ipynb) · [频响、接触与相位截面](algorithms.md) · [稳定性实验](methods/03_stability.ipynb)
+[两侧求峰实验](methods/06_nonsmooth_resonance.ipynb) · [频响、双侧限位、单谐波擦边积分与相位截面](algorithms.md) · [稳定性实验](methods/03_stability.ipynb)
 
 ## 继续探索
 
 | 目的 | 文档与入口 |
 |---|---|
 | 选择求解方法或设计新的验证 | [四组算法与迁移](architecture.md) · [探索中的算例](../research/README.md) |
+| 检查复用收益与求解精度 | [分层热源对称性、cuDSS 重分解、CUDA 补偿复核与终点换支](reuse_and_checks.md) · [逐点与分块扫频、测点验收](../research/sparse_solvers/README.md) · [GPU 与 CPU 分阶段选择](warp_distributed.md) |
 | 找出扫频遗漏的孤立解 | [定频求根与闭环延拓](methods/08_cubic_isola.ipynb) · [论文图表对照](cubic_isola.md) |
-| 从模型推到残差和灵敏度 | [基本理论](theory.md) · [求解器算法](algorithms.md) · [隐式求导](methods/02_sensitivity.ipynb) |
+| 从模型推到残差和灵敏度 | [基本理论](theory.md) · [割线探点的权重、解支核对与峰值尺度](algorithms.md) · [隐式求导](methods/02_sensitivity.ipynb) |
 | 复算文献 | [逐篇索引](../papers/README.md) · [叶冠有限元对照](disk_contact.md) · [大网格与三解核查](disk_refinement.md) · [Petrov 方法导读](petrov.md) · [开源实现对照](implementations.md) |
-| 新增模型或接入有限元矩阵 | [架构](architecture.md) · [有限元接口](fem.md) · [14 本基础算例](../demo/basics/README.md) · [导出与批量对照](examples.md) |
+| Warp 求解与复核 | [常驻稀疏静力](warp_static.md) · [无矩阵 T4](warp_t4.md) · [单切向摩擦](warp_contact.md) · [双切向叶冠、逐点预载与伴随](warp_distributed.md) |
+| 新增模型或接入有限元矩阵 | [架构](architecture.md) · [有限元接口、近共振接触与固定界面残差验收](fem.md) · [14 本基础算例](../demo/basics/README.md) · [导出与批量对照](examples.md) |
 
 ## 离线阅读和更新
 

@@ -1,18 +1,20 @@
 """实稀疏平衡复核 / Recover products lost to cancellation in b − A x."""
 
 from itertools import chain
-from math import fsum
+from math import frexp, fsum, ldexp
 
 import numpy as np
 from scipy.linalg import norm
 from scipy.sparse import issparse
 
+from .._roundoff import _product, _split
 
-def _split(x):
-    """Dekker split in binary64. 工作量按非零元数分批限制。"""
-    c = (2**27 + 1) * x
-    high = c - (c - x)
-    return high, x - high
+
+def _column_norms(v):
+    """BLAS nrm2 scales each real vector before squaring. Check ratios at the caller."""
+    if v.ndim == 1:
+        return norm(v, check_finite=False)
+    return np.array([norm(col, check_finite=False) for col in v.T])
 
 
 def _column(a, x, b):
@@ -25,17 +27,162 @@ def _column(a, x, b):
         stop = max(start + 1, int(np.searchsorted(ptr, first + 65536, side="right")) - 1)
         entries = slice(first, ptr[stop])
         u, v = a.data[entries], x[a.indices[entries]]
-        p = u * v
-        uh, ul = _split(u)
-        vh, vl = _split(v)
-        # TwoProduct: exact product = p + low in the normal exponent range.
-        low = ul * vl - (((p - uh * vh) - ul * vh) - uh * vl)
+        p, low = _product(u, v)
         for i in range(start, stop):
             row = slice(ptr[i] - first, ptr[i + 1] - first)
             # Include b before rounding the sum. 先将 Ax 舍入再减 b 会丢掉小残差。
             out[i] = -fsum(chain((-b[i],), p[row], low[row]))
         start = stop
     return out
+
+
+def _action_error(a, x):
+    """Columnwise rounding allowance for a real CSR action, including a few sums."""
+    # The magnitude sum also incurs rounding. Use eps rather than eps/2
+    # and keep slack for scaling, subtraction and normal-range norm evaluation.
+    weight = (np.diff(a.indptr) + 8.0) * np.finfo(float).eps
+    magnitude = abs(a) @ abs(x)
+    return _column_norms(magnitude * (weight if x.ndim == 1 else weight[:, None]))
+
+
+def _sum_actions(b, *terms):
+    """Accumulate b + sum(alpha * A @ x) before rounding. Real CSR and real vectors."""
+    out = np.empty_like(b, dtype=float)
+    start = 0
+    with np.errstate(over="raise", invalid="raise"):
+        while start < len(b):
+            stop = min(
+                int(np.searchsorted(a.indptr, int(a.indptr[start]) + 65536, side="right")) - 1
+                for _, a, _ in terms
+            )
+            stop = max(start + 1, stop)
+            parts = []
+            for alpha, a, x in terms:
+                if not alpha:
+                    continue
+                ptr = a.indptr[start : stop + 1]
+                entries = slice(ptr[0], ptr[-1])
+                u, v = a.data[entries], x[a.indices[entries]]
+                factors = (alpha * v,) if abs(alpha) == 1 else _product(alpha, v)
+                products = tuple(chain.from_iterable(_product(u, t) for t in factors))
+                parts.append((ptr - ptr[0], products))
+            for i in range(stop - start):
+                row = (v[ptr[i] : ptr[i + 1]] for ptr, values in parts for v in values)
+                out[start + i] = fsum(chain((b[start + i],), *row))
+            start = stop
+    return out
+
+
+def _complex_terms(a, x, rows, shift=None):
+    """Real and imaginary product expansions for -Ax or A(σx) on a CSR row batch."""
+    ptr = a.indptr[rows.start : rows.stop + 1]
+    entries = slice(ptr[0], ptr[-1])
+    data = a.data[entries]
+    v = x[a.indices[entries]]
+    if shift is None:
+        re, im = (-v.real,), (-v.imag,)
+    else:
+        # Do not round σx or assemble K - σM before summation.
+        vr, vi = _split(v.real), _split(v.imag)
+        re = (*_product(shift.real, v.real, right=vr), *_product(-shift.imag, v.imag, right=vi))
+        im = (*_product(shift.real, v.imag, right=vi), *_product(shift.imag, v.real, right=vr))
+        del vr, vi, v
+    # Each stored entry multiplies two or eight parts on this same CSR slice.
+    # Share the split only within the slice, never between matrices or sweeps.
+    ar = data.real.astype(float, copy=False)
+    parts = _split(ar)
+    real = [_product(ar, part, left=parts) for part in re]
+    imag = [_product(ar, part, left=parts) for part in im]
+    if np.iscomplexobj(data):
+        ai = data.imag.astype(float, copy=False)
+        parts = _split(ai)
+        real.extend(_product(ai, -part, left=parts) for part in im)
+        imag.extend(_product(ai, part, left=parts) for part in re)
+    return ptr - ptr[0], tuple(chain(*real)), tuple(chain(*imag))
+
+
+def _grid_sum(b, kp, kr, mp, mr):
+    """Sum the leading bits exactly across CSR rows, then add the small parts."""
+    width = 1 + int(np.max(np.diff(kp) * len(kr) + np.diff(mp) * len(mr)))
+    k_bounds = [float(np.abs(v).max(initial=0)) for v in kr]
+    m_bounds = [float(np.abs(v).max(initial=0)) for v in mr]
+    largest = max(float(np.abs(b).max(initial=0)), *k_bounds, *m_bounds)
+    if not largest:
+        return np.zeros_like(b), 0.0
+    exponent = frexp(largest)[1] + width.bit_length()
+    if not -960 <= exponent <= 1022:
+        raise ArithmeticError("Unsafe extraction scale")
+
+    # Adding offset rounds to a common grid with spacing 2^(exponent-52).
+    # Both signs stay in one binade. Even the sum of the absolute grid
+    # coefficients fits in 53 bits. Subtraction recovers each tail exactly.
+    offset = ldexp(1.5, exponent)
+    half_grid = ldexp(1.0, exponent - 53)
+    high = (offset + b) - offset
+    low = b - high
+    for ptr, terms, bounds in ((kp, kr, k_bounds), (mp, mr, m_bounds)):
+        if not ptr[-1]:
+            continue
+        rows = np.flatnonzero(np.diff(ptr))
+        starts = ptr[rows]
+        for v, bound in zip(terms, bounds, strict=True):
+            # Below half a grid unit the extracted head is identically zero.
+            # Keep the tail in its original position, including empty CSR rows.
+            if bound < half_grid:
+                if bound:
+                    low[rows] += np.add.reduceat(v, starts)
+                continue
+            head = (offset + v) - offset
+            high[rows] += np.add.reduceat(head, starts)
+            low[rows] += np.add.reduceat(v - head, starts)
+
+    # At most width terms per row, each tail <= eps * offset. Allow
+    # for the within-array and between-array sums. Check final rounding
+    # separately at the norm scale, including the load normalization.
+    return high + low, 4 * width**2 * np.finfo(float).eps ** 2 * offset
+
+
+def _pencil_batches(k, m, shift, x, b, *, segmented):
+    out = np.empty_like(b, dtype=complex)
+    start, error = 0, 0.0
+    limit = 65536 if segmented else 8192
+    while start < len(b):
+        # One exceptionally wide row can exceed the batch target.
+        stop = min(
+            int(np.searchsorted(p, int(p[start]) + limit, side="right")) - 1
+            for p in (k.indptr, m.indptr)
+        )
+        rows = slice(start, max(start + 1, stop))
+        kp, kr, ki = _complex_terms(k, x, rows)
+        mp, mr, mi = _complex_terms(m, x, rows, shift)
+        if segmented:
+            out.real[rows], er = _grid_sum(b.real[rows], kp, kr, mp, mr)
+            out.imag[rows], ei = _grid_sum(b.imag[rows], kp, ki, mp, mi)
+            error = np.hypot(error, np.hypot(er, ei) * np.sqrt(rows.stop - start))
+        else:
+            for i in range(rows.stop - start):
+                a, z = slice(kp[i], kp[i + 1]), slice(mp[i], mp[i + 1])
+                j = start + i
+                out.real[j] = fsum(chain((b.real[j],), *(t[a] for t in kr), *(t[z] for t in mr)))
+                out.imag[j] = fsum(chain((b.imag[j],), *(t[a] for t in ki), *(t[z] for t in mi)))
+        start = rows.stop
+    return out, error
+
+
+def _pencil_residual(k, m, shift, x, b, *, target=None):
+    """Evaluate b - Kx + M(σx). An optional absolute target enables fast screening."""
+    with np.errstate(over="raise", invalid="raise"):
+        if target is not None and len(b) >= 512:
+            try:
+                out, error = _pencil_batches(k, m, shift, x, b, segmented=True)
+                size = norm(out)
+                error += 16 * np.finfo(float).eps * max(size, target)
+                if error < min(abs(size - target), 1e-3 * size):
+                    return out
+            except ArithmeticError:
+                pass
+        # Always use full summation for ambiguous decisions and correction steps.
+        return _pencil_batches(k, m, shift, x, b, segmented=False)[0]
 
 
 def accurate_residual(a, x, b):
@@ -71,28 +218,52 @@ def accurate_residual(a, x, b):
     return r
 
 
-def _checked_residual(a, x, b, scale, raw_target, scaled_target):
-    """Check whether diagonal terms alone threaten either absolute target.
+def _roundoff_limits(a, scale):
+    """Screen raw and Jacobi-scaled CSR sums using two reusable scalar factors.
 
-    This is a cancellation indicator, not a bound on the rounding error.
-    仅在原方程复核或重启时使用，内部迭代仍用常规稀疏乘法。
+    For z=max |x_j/scale_j|, sum_j |a_ij x_j| <= z sum_j |a_ij| scale_j.
+    All callers have a stored positive diagonal, hence no empty rows.
     """
+    ptr = a.indptr
+    eps = np.finfo(float).eps
+    bound = np.empty_like(scale)
+    start = 0
+    with np.errstate(over="ignore", under="ignore"):
+        while start < len(scale):
+            first = int(ptr[start])
+            stop = max(start + 1, int(np.searchsorted(ptr, first + 65536, side="right")) - 1)
+            entries = slice(first, ptr[stop])
+            weights = np.abs(a.data[entries]) * scale[a.indices[entries]]
+            sums = np.add.reduceat(weights, ptr[start:stop] - first)
+            width = np.diff(ptr[start : stop + 1])
+            bound[start:stop] = (width + 1.0) * eps * sums
+            start = stop
+        return norm(bound, check_finite=False), norm(scale * bound, check_finite=False)
+
+
+def _checked_residual(a, x, b, scale, raw_target, scaled_target, limits):
+    """Replay a column if CSR roundoff could change either stopping decision."""
     if not x.any():
         return b.copy()
 
-    def at_risk(u, raw, scaled):
-        dx = u / scale  # √D x
-        eps = np.finfo(float).eps
-        return eps * norm(dx) >= scaled or eps * norm(dx / scale) >= raw
+    def at_risk(u, v, raw, scaled):
+        peak = np.max(abs(u / scale))
+        if peak == 0:
+            return False
 
-    if x.ndim == 1:
-        if at_risk(x, raw_target, scaled_target):
-            return accurate_residual(a, x, b)
-        return b - a @ x
+        def close(size, target, factor):
+            # Include final subtraction and guard the comparison near the boundary.
+            risk = peak * factor + 8 * np.finfo(float).eps * size
+            return not risk < min(target, abs(size - target))
 
-    # Keep the fast matrix-block multiply for ordinary columns.
+        return close(norm(v, check_finite=False), raw, limits[0]) or close(
+            norm(scale * v, check_finite=False), scaled, limits[1]
+        )
+
     r = b - a @ x
+    if x.ndim == 1:
+        return accurate_residual(a, x, b) if at_risk(x, r, raw_target, scaled_target) else r
     for j, u in enumerate(x.T):
-        if at_risk(u, raw_target[j], scaled_target[j]):
+        if at_risk(u, r[:, j], raw_target[j], scaled_target[j]):
             r[:, j] = accurate_residual(a, u, b[:, j])
     return r

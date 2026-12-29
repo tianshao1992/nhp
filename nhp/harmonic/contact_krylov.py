@@ -8,25 +8,39 @@ import numpy as np
 from scipy.linalg import LinAlgWarning, lu_factor, lu_solve
 from scipy.sparse.linalg import LinearOperator, gmres
 
-from ..forces import Friction
+from ..forces import DoubleGap, Friction, Gap
 from ..forces.analytic.friction import prepare
+from ..forces.analytic.gap_action import GapAction
 from ..timing import measure
 from .receptance import _PortEquation
+
+
+def linearize(force, pairs):
+    """Prepare a new event state from all ports, also used for field replay."""
+    if type(force) in (Gap, DoubleGap):
+        return GapAction(force, pairs)
+    return prepare(force, pairs, None, matrix_free=True)
 
 
 class KrylovContact(_PortEquation):
     """Solve (I + G F′) Δ = R. Only the preconditioner truncates motion to order q."""
 
     def __init__(self, G, g, force, config, order, timing_hook):
+        coupled = (
+            type(force) is Friction
+            and force.a0 is None
+            and tuple(force.DOF) == (0, 1)
+            and g.shape[1] == 2
+        )
         if (
-            type(force) is not Friction
+            not (coupled or type(force) in (Gap, DoubleGap))
+            or callable(getattr(force, "prepare_analytic", None))
             or force.integration != "event"
-            or force.a0 is not None
-            or tuple(force.DOF) != (0, 1)
-            or g.shape[1] != 2
             or config.derivatives != "analytic"
         ):
-            raise ValueError("Newton–GMRES requires analytic event friction on ports (0, 1)")
+            raise ValueError(
+                "Newton–GMRES requires analytic event stops or coupled friction on ports (0, 1)"
+            )
         if (
             isinstance(order, bool)
             or not isinstance(order, Integral)
@@ -45,7 +59,7 @@ class KrylovContact(_PortEquation):
     def reaction(self, x):
         if self.last is None or not np.array_equal(self.last, x):
             with measure(self.timing_hook, "port.force"):
-                self.action = prepare(self.force, x.reshape(-1, 2, 2), None, matrix_free=True)
+                self.action = linearize(self.force, x.reshape(self.nh, 2, self.n))
                 self.last = x.copy()
         return self.action.force.ravel()
 
@@ -74,8 +88,8 @@ class KrylovContact(_PortEquation):
 
         def product(v):
             with measure(self.timing_hook, "port.product"):
-                change = action.product(v.reshape(-1, 2, 2))
-                return v + (self.blocks @ change.reshape(-1, 4, 1)).ravel()
+                change = action.product(v.reshape(self.nh, 2, self.n))
+                return v + (self.blocks @ change.reshape(self.nh, 2 * self.n, 1)).ravel()
 
         matrix = LinearOperator(shape, matvec=product, dtype=float)
 
@@ -107,7 +121,7 @@ class KrylovContact(_PortEquation):
             for j in range(9):
                 alpha = 0.5**j
                 trial = x - alpha * update
-                trial[2:4] = 0.0
+                trial[self.n : 2 * self.n] = 0.0
                 defect = self.residual(trial)
                 if np.linalg.norm(defect) <= (1 - 1e-4 * alpha) * norm:
                     x, r = trial, defect
