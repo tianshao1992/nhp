@@ -119,6 +119,7 @@ CHAPTERS.extend(
         ("normal-shooting", "用时域打靶复核刚度折点", DOCS / "normal_shooting.md"),
         ("period-doubling", "双周期分支与半频谐波", DOCS / "period_doubling.md"),
         ("period-four", "四周期响应和窄稳定区间", DOCS / "period_four.md"),
+        ("contact-replay", "已知位移与短接触漏检", DOCS / "contact_replay.md"),
         ("friction-replay", "中央差分与开闭步冲量补偿", DOCS / "friction_replay.md"),
         ("friction-shooting", "摩擦射击和重复解的识别", DOCS / "friction_shooting.md"),
         ("friction-boundary", "摩擦解支的刚度折点与翻转", DOCS / "friction_boundary.md"),
@@ -273,7 +274,7 @@ def build():
             "figures",
             html.count("<img "),
             "bytes",
-            len(html),
+            len(html.encode("utf8")),
         )
         name = "打开 Notebook" if p.suffix == ".ipynb" else "Markdown 源文"
         out.append(

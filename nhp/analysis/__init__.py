@@ -8,6 +8,7 @@ from .contact_order import (
     ContactStep,
     switch_change,
 )
+from .contact_replay import ContactReplay, replay_contact
 from .contact_stability import contact_growth, contact_modes
 from .peak_search import PeakNotFound, PeakSearch
 from .resonance import PeakTrack
@@ -20,6 +21,7 @@ __all__ = [
     "ContactCycle",
     "ContactProbe",
     "ContactRefinement",
+    "ContactReplay",
     "ContactStep",
     "PeakNotFound",
     "PeakSearch",
@@ -31,6 +33,7 @@ __all__ = [
     "StabilityResult",
     "StabilitySolver",
     "contact_cycle",
+    "replay_contact",
     "switch_change",
     "contact_growth",
     "contact_modes",
