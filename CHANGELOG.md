@@ -34,6 +34,14 @@ python -m docs.build_pages
 
 </details>
 
+## 2026-12-30 · 单边限位下擦边的同频与时域复核
+
+**影响** 新增 B05 局部半角反求、接触窗口检查、分段时域闭合与周期矩阵，另将大矩阵分批对照纳入离线合集。保留通用扫频原结果。模型固定为单位质量、阻尼 0.4、刚度 40、间隙 10 与 1e8 限位。
+
+**复核** 在自带参考表的隔离副本执行相关 51 项通过。`python -m research.stiff_contact.grazing --csv lower-window.csv` 计算 33 个同频截面。在擦边以上 1e−4 rad/s，H31 平均力相差约 1.22%，时域轨道有强放大方向。原扫频末段 39 点同频核对，H21 另 1 点位于拒绝区。
+
+- [c3543bc](https://github.com/tianshao1992/nhp/commit/c3543bcfefaa2f8f5230f08143c38ad1442e2b87) Resolve the lower grazing branch by interval inversion and independent periodic propagation
+
 ## 2026-12-30 · 大规模稀疏残差的 CSR 行批次
 
 **影响** 四条分批路径先在 Python 整数域判断尾界，再用行指针同类型的键二分查找，避免 int32 指针在每批中重复扩宽。分批次序、整行约束、舍入复核与双残差标准保持原样。新增大规模制造载荷的分阶段对照。
