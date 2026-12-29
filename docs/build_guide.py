@@ -25,6 +25,7 @@ CHAPTERS = [
     ("harmonic", "配点与自适应增阶", DOCS / "harmonic.md"),
     ("contact-discovery", "摩擦多解与对照实验", DOCS / "contact_discovery.md"),
     ("contact-survey", "折返追踪与独立复核", DOCS / "contact_survey.md"),
+    ("constant-preload", "恒法载下的局部最优预压", DOCS / "constant_preload.md"),
     ("stop-balance", "同阶平衡与带外反力", DOCS / "stop_balance.md"),
     ("short-arc", "极短擦边脉冲及导数", DOCS / "short_arc.md"),
     ("contact-krylov", "近掠碰与高阶端口求解", DOCS / "contact_krylov.md"),
