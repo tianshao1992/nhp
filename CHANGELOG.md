@@ -34,6 +34,14 @@ python -m docs.build_pages
 
 </details>
 
+## 2026-12-30 · 相邻谐波阶的往返与接触耗能核对
+
+**影响** 为零预压 TD-13 固定刚度试验增加末阶柔度延拓、切线初值开关与逐步 CSV。两侧独立建立初始解，降阶须重解保留系数并核验反力和切换历史。
+
+**复核** 隔离运行 `python -m unittest discover -s tests -p 'test_impeller*.py'` 共 55 项通过。按 `docs/impeller_transfer.md` 的四条命令逐一计算，H96 与 H97 均能返回各自起点，接触耗能差约 12.69%。不能据此判定截断收敛或稳定。已检查代码风格并重建单页指南与离线网页。
+
+- [c7a7d27](https://github.com/tianshao1992/nhp/commit/c7a7d27552fd0eb254c8f5462407222b49e82803) Trace and verify reversible transfers between neighbouring TD-13 harmonic orders
+
 ## 2026-12-30 · 保留最高刚度的拒收记录
 
 **影响** 论文图册对最高试算刚度先配对反力，再分别展示状态、反力回代差与整场残差界。缺项及重复项继续报错，未决行单列，不改变求解器和验收条件。
