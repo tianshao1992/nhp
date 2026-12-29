@@ -122,6 +122,11 @@ class AdaptiveContact:
     A match is evidence of consistency only. Both orders can miss the same event.
     Set probe to the number of extra harmonics to check at each provisional stop.
     The probe needs additional frequency blocks, including beyond orders[-1].
+    Set probe_through to an absolute harmonic that the probe must include.
+    Each provisional stop at H checks max(H + probe, probe_through), if above H.
+    For a known band up to ω_max, ceil(ω_max / omega) covers its upper edge
+    using the actual Fourier fundamental. A 2T basis uses half the drive frequency.
+    绝对上限不代表已求得该阶平衡，也不能保证频带外没有共振。
     With margin_factor > 0, the smaller of two stationary normal margins
     must exceed that factor times their change. This is a grazing diagnostic,
     not an error bound. Set 0 for the original stopping policy.
@@ -146,6 +151,7 @@ class AdaptiveContact:
     max_skips: int = 0
     odd_rtol: float | None = None
     odd_atol: float = 0.0
+    probe_through: int = 0
 
     def __post_init__(self):
         orders = tuple(self.orders)
@@ -164,6 +170,12 @@ class AdaptiveContact:
             raise ValueError("max_skips must be a nonnegative integer")
         if isinstance(self.probe, bool) or not isinstance(self.probe, Integral) or self.probe < 0:
             raise ValueError("probe must be a nonnegative integer")
+        if (
+            isinstance(self.probe_through, bool)
+            or not isinstance(self.probe_through, Integral)
+            or self.probe_through < 0
+        ):
+            raise ValueError("probe_through must be a nonnegative integer")
         if (
             isinstance(self.confirmations, bool)
             or not isinstance(self.confirmations, Integral)
@@ -242,9 +254,12 @@ class AdaptiveContact:
             reason=",".join(failed) or "match",
         )
 
+    def _probe_order(self, order):
+        return max(int(order) + int(self.probe), int(self.probe_through))
+
     def _probe(self, solver, omega, b, law, config, step, d, events, options):
-        """在 H+p 上重投影并用同一个切线修正两次。Never seed the next solve from the probe."""
-        h = step.order + self.probe
+        """在探测阶上重投影并用同一个切线修正两次。Never seed the next solve from the probe."""
+        h = self._probe_order(step.order)
         trial = solver.predict(
             omega,
             b[: h + 1],
@@ -274,7 +289,7 @@ class AdaptiveContact:
             trial.refined,
             switches,
             step,
-            np.pad(d, ((0, self.probe), (0, 0))),
+            np.pad(d, ((0, h - step.order), (0, 0))),
             events,
         )
         return replace(
@@ -327,7 +342,7 @@ class AdaptiveContact:
             raise ValueError("All applied harmonics must fit the first order")
         if self.odd_rtol is not None and b[1::2].any():
             raise ValueError("The 2T check requires even forcing harmonics only")
-        highest = self.orders[-1] + self.probe
+        highest = self._probe_order(self.orders[-1])
         if config.samples <= 2 * highest:
             raise ValueError(
                 "Samples must exceed twice the highest requested order including probe"
@@ -391,11 +406,11 @@ class AdaptiveContact:
             valid = verify is None or verify(out, cycle)
             if not valid:
                 step = replace(step, reason="verification", matches=0)
-            elif self.probe and step.matches >= self.confirmations:
+            elif step.matches >= self.confirmations and self._probe_order(h) > h:
                 try:
                     probe = self._probe(solver, omega, b, law, config, step, d, events, options)
                 except (np.linalg.LinAlgError, ArithmeticError, SolverError) as exc:
-                    probe = ContactProbe(h + self.probe, "failed", None, None, error=str(exc))
+                    probe = ContactProbe(self._probe_order(h), "failed", None, None, error=str(exc))
                 step = replace(step, probe=probe)
                 if probe.reason != "match":
                     step = replace(step, reason="probe", matches=0)

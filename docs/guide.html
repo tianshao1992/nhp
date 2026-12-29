@@ -162,7 +162,7 @@ for p in (points[0], points[-1]):
 <li><strong>折返值怎么求导？</strong> <a href="#lab14">实验 14</a>以一个伴随方程同时计算预载、切向刚度与摩擦系数的对数灵敏度，再用邻点差分和时域解复算。</li>
 <li><strong>稳定性发生变化后，真的存在两周期解吗？</strong> <a href="#lab15">实验 15</a>从三条单周期解出发，在时域和谐波域分别观察周期交替。<a href="#contact-family">计算细节与反例</a>说明如何排除简单重复。</li>
 <li><strong>刚度给定后，为什么有时越升阶越难求？</strong> <a href="#contact-limits">高阶折返</a>展示同一局部弧从两根到零根再到两根的变化。<a href="#lab16">实验 16</a>用奇次幅值追踪很弱的两周期响应。</li>
-<li><strong>两次升阶都通过，还要继续算吗？</strong> <a href="#contact-adaptive">跨阶与时域复核</a>用反例解释错误停阶，比较两种幅值校正器。<a href="#lab17">实验 17</a>把相邻周期叠画后放大半差。</li>
+<li><strong>两次升阶都通过，还要继续算吗？</strong> <a href="#contact-adaptive">跨阶与时域复核</a>用反例解释错误停阶，比较两种幅值校正器。<a href="#contact-survey">按已知模态扩展试探</a>对照 39 组停阶判据。<a href="#lab17">实验 17</a>把相邻周期叠画后放大半差。</li>
 <li><strong>全粘的判断可靠吗？</strong> <a href="#lab18">实验 18</a>找出采样点之间的微滑。<a href="#shroud-patches">叶冠分区与全阶核查</a>把判据用于最多 256 对节点的八叶盘。</li>
 <li><strong>滑块记忆如何求导？</strong> <a href="#jenkins-tangent">双切向解析切线</a>从初始切力的周期闭合条件求雅可比，分开验证摩擦功、预载偏导与滑移判据，并用四步圆周解核查微小切力下的错误收敛。</li>
 <li><strong>怎样只解一次转置系统就得到多个灵敏度？</strong> <a href="#distributed-balance">分布接触与伴随</a>从三个实坐标的局部块构造全局算子，推导移动采样网格带来的秩一项，核对相消后的锁相角与牛顿验收，比较按需计算参数列与复用反力伴随的成本，并用单点算例核对柔度快照和大预载下的真实残差。</li>
@@ -3692,6 +3692,88 @@ for s in run.history:
 </tr>
 </tbody>
 </table>
+<h2>已知模态频率时，试探到哪里？</h2>
+<p>若在 H5 考虑停阶，向前看 16 阶只到 H21。法向模态位于第 23 次谐波、阻尼系数为 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msup><mn>10</mn><mrow><mi>−</mi><mn>4</mn></mrow></msup><annotation encoding="application/x-tex">10^{-4}</annotation></semantics></math> 时，接触反力的高频分量虽弱，动柔度却足以放大开闭相位误差。为此增加可选参数 <code>probe_through</code>，给出试探至少要覆盖的绝对阶次 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>P</mi><annotation encoding="application/x-tex">P</annotation></semantics></math>。原参数 <code>probe</code> 仍给相对宽度 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>p</mi><annotation encoding="application/x-tex">p</annotation></semantics></math>，默认 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>P</mi><mo>=</mo><mn>0</mn></mrow><annotation encoding="application/x-tex">P=0</annotation></semantics></math> 保留旧行为。</p>
+<p><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>H</mi><mo>*</mo></msub><mo>=</mo><mrow><mi mathvariant="normal">max</mi><mo>&#8289;</mo></mrow><mo stretchy="false" form="prefix">(</mo><mi>H</mi><mo>+</mo><mi>p</mi><mo>,</mo><mi>P</mi><mo stretchy="false" form="postfix">)</mo><mo>,</mo><mspace width="2.0em"></mspace><mi>P</mi><mo>=</mo><mrow><mo stretchy="true" form="prefix">⌈</mo><mfrac><msub><mi>ω</mi><mrow><mi mathvariant="normal">m</mi><mi mathvariant="normal">a</mi><mi mathvariant="normal">x</mi></mrow></msub><mi mathvariant="normal">Ω</mi></mfrac><mo stretchy="true" form="postfix">⌉</mo></mrow><mo>,</mo><mspace width="2.0em"></mspace><mi>N</mi><mo>&gt;</mo><mn>2</mn><mrow><mi mathvariant="normal">max</mi><mo>&#8289;</mo></mrow><mo stretchy="false" form="prefix">(</mo><msub><mi>H</mi><mrow><mi mathvariant="normal">b</mi><mi mathvariant="normal">u</mi><mi mathvariant="normal">d</mi><mi mathvariant="normal">g</mi><mi mathvariant="normal">e</mi><mi mathvariant="normal">t</mi></mrow></msub><mo>+</mo><mi>p</mi><mo>,</mo><mi>P</mi><mo stretchy="false" form="postfix">)</mo><mi>.</mi></mrow><annotation encoding="application/x-tex">
+H_*=\max(H+p,P),\qquad
+P=\left\lceil\frac{\omega_\mathrm{max}}{\Omega}\right\rceil,\qquad
+N&gt;2\max(H_\mathrm{budget}+p,P).
+</annotation></semantics></math></p>
+<p><math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi mathvariant="normal">Ω</mi><annotation encoding="application/x-tex">\Omega</annotation></semantics></math> 是 Fourier 基频，与模态上界使用同一频率单位。每次连续匹配足够且 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>H</mi><mo>*</mo></msub><mo>&gt;</mo><mi>H</mi></mrow><annotation encoding="application/x-tex">H_*&gt;H</annotation></semantics></math> 才做试探。试探只负责否决过早停阶。若主求解只给到 H5，H23 试探不通过，就返回尚未确认的 H5。求解预算和采样数不同，不能互相替代。</p>
+<figure>
+<img src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHJvbGU9ImltZyIgdmlld0JveD0iMCAwIDEwNDAgMzc3IiBhcmlhLWxhYmVsbGVkYnk9ImhlYWRpbmcgZGVzYyI+PHRpdGxlIGlkPSJoZWFkaW5nIj7osJDms6Lor5XmjqLopobnm5bojIPlm7Tlr7nkuovku7blj6/kv6HluqbkuI7liIbop6Pph4/nmoTlvbHlk408L3RpdGxlPjxkZXNjIGlkPSJkZXNjIj7lkIzkuIDlj4zoh6rnlLHluqbkvY7pmLvlsLzmkanmk6bmqKHlnovvvIwzOSDnu4Tlt6XlhrXvvIxIMSDliLAgSDQz44CC5bem5L6n5oyJ54us56uL5pe25Z+f5LqL5Lu26aqM5pS26K6h5pWw77yM5Y+z5L6n5oql5ZGK5paw5aKe5YiG6Kej5Lit5L2N5pWw5Y+K5pyA5aSn5YC844CCPC9kZXNjPjxyZWN0IHdpZHRoPSIxMDQwIiBoZWlnaHQ9IjM3NyIgcng9IjE1IiBmaWxsPSIjZjRmN2Y1Ii8+PGcgZmlsbD0iIzE5Mzk0YSIgZm9udC1mYW1pbHk9Ik1pY3Jvc29mdCBZYUhlaSxQaW5nRmFuZyBTQyxOb3RvIFNhbnMgQ0pLIFNDLHNhbnMtc2VyaWYiPjx0ZXh0IHg9IjI4IiB5PSIzOSIgZm9udC1zaXplPSIyNCIgZm9udC13ZWlnaHQ9ImJvbGQiPuimhuebluW3suefpee6v+aAp+aooeaAge+8jOWPr+WHj+WwkeeqhOW4puWFseaMr+a8j+WIpDwvdGV4dD48dGV4dCB4PSIyOCIgeT0iNzAiIGZvbnQtc2l6ZT0iMTUiIGZpbGw9IiMzZDYyNmMiPjM5IOe7hOmFjeWvueivlemqjOOAgMK344CAMiDoh6rnlLHluqbmkanmk6bmjK/lrZDjgIDCt+OAgEgxIOiHsyBINDPjgIDCt+OAgDE5MiDmoLfmnKzjgIDCt+OAgOacgOWkmiA3NiDkuKrlk43lupTlnZc8L3RleHQ+PGcgZm9udC1zaXplPSIxNyIgZm9udC13ZWlnaHQ9ImJvbGQiPjx0ZXh0IHg9IjI4IiB5PSIxMTIiPuivleaOouetlueVpTwvdGV4dD48dGV4dCB4PSIyNjciIHk9IjExMiI+54us56uL5LqL5Lu26aqM5pS2PC90ZXh0Pjx0ZXh0IHg9IjYxNCIgeT0iMTEyIj7mlrDlop7popHnjoflnZfliIbop6PmrKHmlbA8L3RleHQ+PC9nPjx0ZXh0IHg9IjgxOCIgeT0iMTEyIiBmb250LXNpemU9IjE0IiBmaWxsPSIjNDk2MjZkIj7lrp7lv4PkuLrkuK3kvY3vvIznqbrlv4PkuLrmnIDlpKc8L3RleHQ+PGcgZm9udC1zaXplPSIxNiIgZmlsbD0iI2IzNDcxOSI+PHRleHQgeD0iMjgiIHk9IjE1MSI+5Y6f54mI77yM55u45a+5ICsxNjwvdGV4dD48cmVjdCB4PSIyNjciIHk9IjEzOCIgd2lkdGg9IjIxNiIgaGVpZ2h0PSIxNiIgcng9IjMiIGZpbGw9IiNkOGU1ZTMiLz48cmVjdCB4PSIyNjciIHk9IjEzOCIgd2lkdGg9IjE3MS42OSIgaGVpZ2h0PSIxNiIgcng9IjMiIGZpbGw9IiNiMzQ3MTkiLz48dGV4dCB4PSI0OTciIHk9IjE1MSI+MzEgLyAzOTwvdGV4dD48cGF0aCBkPSJNNjE0IDE0NiBINzgyIiBzdHJva2U9IiNiMzQ3MTkiIG9wYWNpdHk9Ii42IiBzdHJva2Utd2lkdGg9IjMiLz48Y2lyY2xlIGN4PSI3MDIiIGN5PSIxNDYiIHI9IjYiIGZpbGw9IiNiMzQ3MTkiLz48Y2lyY2xlIGN4PSI3ODIiIGN5PSIxNDYiIHI9IjYiIHN0cm9rZT0iI2IzNDcxOSIgZmlsbD0iI2ZmZiIgc3Ryb2tlLXdpZHRoPSIyIi8+PHRleHQgeD0iOTMzIiB5PSIxNTEiPjIyIC8gNDI8L3RleHQ+PC9nPjxnIGZvbnQtc2l6ZT0iMTYiIGZpbGw9IiMwMDZmNjUiPjx0ZXh0IHg9IjI4IiB5PSIxOTkiPuWOn+eJiO+8jOebuOWvuSArMzI8L3RleHQ+PHJlY3QgeD0iMjY3IiB5PSIxODYiIHdpZHRoPSIyMTYiIGhlaWdodD0iMTYiIHJ4PSIzIiBmaWxsPSIjZDhlNWUzIi8+PHJlY3QgeD0iMjY3IiB5PSIxODYiIHdpZHRoPSIyMTYuMDAiIGhlaWdodD0iMTYiIHJ4PSIzIiBmaWxsPSIjMDA2ZjY1Ii8+PHRleHQgeD0iNDk3IiB5PSIxOTkiPjM5IC8gMzk8L3RleHQ+PHBhdGggZD0iTTYxNCAxOTQgSDkxMCIgc3Ryb2tlPSIjMDA2ZjY1IiBvcGFjaXR5PSIuNiIgc3Ryb2tlLXdpZHRoPSIzIi8+PGNpcmNsZSBjeD0iODM4IiBjeT0iMTk0IiByPSI2IiBmaWxsPSIjMDA2ZjY1Ii8+PGNpcmNsZSBjeD0iOTEwIiBjeT0iMTk0IiByPSI2IiBzdHJva2U9IiMwMDZmNjUiIGZpbGw9IiNmZmYiIHN0cm9rZS13aWR0aD0iMiIvPjx0ZXh0IHg9IjkzMyIgeT0iMTk5Ij41NiAvIDc0PC90ZXh0PjwvZz48ZyBmb250LXNpemU9IjE2IiBmaWxsPSIjMDA2ZjY1Ij48dGV4dCB4PSIyOCIgeT0iMjQ3Ij7nm7jlr7kgKzLvvIzoh7PlsJHoh7MgSDM3PC90ZXh0PjxyZWN0IHg9IjI2NyIgeT0iMjM0IiB3aWR0aD0iMjE2IiBoZWlnaHQ9IjE2IiByeD0iMyIgZmlsbD0iI2Q4ZTVlMyIvPjxyZWN0IHg9IjI2NyIgeT0iMjM0IiB3aWR0aD0iMjE2LjAwIiBoZWlnaHQ9IjE2IiByeD0iMyIgZmlsbD0iIzAwNmY2NSIvPjx0ZXh0IHg9IjQ5NyIgeT0iMjQ3Ij4zOSAvIDM5PC90ZXh0PjxwYXRoIGQ9Ik02MTQgMjQyIEg3OTAiIHN0cm9rZT0iIzAwNmY2NSIgb3BhY2l0eT0iLjYiIHN0cm9rZS13aWR0aD0iMyIvPjxjaXJjbGUgY3g9Ijc2NiIgY3k9IjI0MiIgcj0iNiIgZmlsbD0iIzAwNmY2NSIvPjxjaXJjbGUgY3g9Ijc5MCIgY3k9IjI0MiIgcj0iNiIgc3Ryb2tlPSIjMDA2ZjY1IiBmaWxsPSIjZmZmIiBzdHJva2Utd2lkdGg9IjIiLz48dGV4dCB4PSI5MzMiIHk9IjI0NyI+MzggLyA0NDwvdGV4dD48L2c+PGcgZm9udC1zaXplPSIxNiIgZmlsbD0iIzAwNmY2NSI+PHRleHQgeD0iMjgiIHk9IjI5NSI+55u45a+5ICsy77yM6KaG55uW5bey55+l5qih5oCBPC90ZXh0PjxyZWN0IHg9IjI2NyIgeT0iMjgyIiB3aWR0aD0iMjE2IiBoZWlnaHQ9IjE2IiByeD0iMyIgZmlsbD0iI2Q4ZTVlMyIvPjxyZWN0IHg9IjI2NyIgeT0iMjgyIiB3aWR0aD0iMjE2LjAwIiBoZWlnaHQ9IjE2IiByeD0iMyIgZmlsbD0iIzAwNmY2NSIvPjx0ZXh0IHg9IjQ5NyIgeT0iMjk1Ij4zOSAvIDM5PC90ZXh0PjxwYXRoIGQ9Ik02MTQgMjkwIEg3OTAiIHN0cm9rZT0iIzAwNmY2NSIgb3BhY2l0eT0iLjYiIHN0cm9rZS13aWR0aD0iMyIvPjxjaXJjbGUgY3g9IjcyNiIgY3k9IjI5MCIgcj0iNiIgZmlsbD0iIzAwNmY2NSIvPjxjaXJjbGUgY3g9Ijc5MCIgY3k9IjI5MCIgcj0iNiIgc3Ryb2tlPSIjMDA2ZjY1IiBmaWxsPSIjZmZmIiBzdHJva2Utd2lkdGg9IjIiLz48dGV4dCB4PSI5MzMiIHk9IjI5NSI+MjggLyA0NDwvdGV4dD48L2c+PHBhdGggZD0iTTI4IDMxNkgxMDEyIiBzdHJva2U9IiNiZmQxY2UiLz48dGV4dCB4PSIyOCIgeT0iMzQxIiBmb250LXNpemU9IjE0Ij7pqozmlLbopoHmsYLpopHln5/ov57nu63noa7orqTjgIHnm7jkvY3lt67kuI3otoXov4cgMC4wMDEgcmFk44CB5ZCE5q615pe26ZW/55u45a+55beu5LiN6LaF6L+HIDIl44CC5YiG6Kej5qyh5pWw5LuF6KGh6YeP6aKR546H5Z2X5p6E6YCg6YeP44CCPC90ZXh0Pjx0ZXh0IHg9IjI4IiB5PSIzNjQiIGZvbnQtc2l6ZT0iMTQiIGZpbGw9IiM0OTYyNmQiPuW3suefpeaooeaAgeaMieWunumZheWChemHjOWPtuWfuumikeaNoueul+OAgue6v+aAp+aooeaAgeS4jeiDveS/neivgeimhuebluWFqOmDqOmdnue6v+aAp+mikeenu++8jOmcgOS/neeVmeS4u+mYtumihOeul+WPiueLrOeri+mqjOivgeOAgjwvdGV4dD48L2c+PC9zdmc+" alt="39 组接触工况的事件验收与分解次数" />
+<figcaption aria-hidden="true">39 组接触工况的事件验收与分解次数</figcaption>
+</figure>
+<table>
+<thead>
+<tr>
+<th>试探策略</th>
+<th style="text-align: right;">事件验收</th>
+<th style="text-align: right;">过早停阶</th>
+<th style="text-align: right;">频率块分解中位数</th>
+<th style="text-align: right;">最大次数</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>p</mi><mo>=</mo><mn>16</mn></mrow><annotation encoding="application/x-tex">p=16</annotation></semantics></math></td>
+<td style="text-align: right;">31/39</td>
+<td style="text-align: right;">8</td>
+<td style="text-align: right;">22</td>
+<td style="text-align: right;">42</td>
+</tr>
+<tr>
+<td><math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>p</mi><mo>=</mo><mn>32</mn></mrow><annotation encoding="application/x-tex">p=32</annotation></semantics></math></td>
+<td style="text-align: right;">39/39</td>
+<td style="text-align: right;">0</td>
+<td style="text-align: right;">56</td>
+<td style="text-align: right;">74</td>
+</tr>
+<tr>
+<td><math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>p</mi><mo>=</mo><mn>2</mn><mo>,</mo><mspace width="0.222em"></mspace><mi>P</mi><mo>=</mo><mn>37</mn></mrow><annotation encoding="application/x-tex">p=2,\ P=37</annotation></semantics></math></td>
+<td style="text-align: right;">39/39</td>
+<td style="text-align: right;">0</td>
+<td style="text-align: right;">38</td>
+<td style="text-align: right;">44</td>
+</tr>
+<tr>
+<td><math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>p</mi><mo>=</mo><mn>2</mn><mo>,</mo><mspace width="0.222em"></mspace><mi>P</mi><mo>=</mo><mo stretchy="false" form="prefix">⌈</mo><mi>ν</mi><mo stretchy="false" form="postfix">⌉</mo></mrow><annotation encoding="application/x-tex">p=2,\ P=\lceil\nu\rceil</annotation></semantics></math></td>
+<td style="text-align: right;">39/39</td>
+<td style="text-align: right;">0</td>
+<td style="text-align: right;">28</td>
+<td style="text-align: right;">44</td>
+</tr>
+</tbody>
+</table>
+<p>每组都从 H1 到最高 H43，按奇数递增，每个截断阶保留其内所有次数。各策略使用独立模型和缓存，192 个相位样本。验收要求求解确认通过、最大切换相位差不超过 0.001 rad、任一段相对时长差不超过 2%。频率块分解数反映线性准备工作量，不能直接换算为加速比。这里有 32 组刻意对准奇次共振，不能把漏判比例外推到其他模型。</p>
+<pre class="python"><code>from math import ceil
+from statistics import median
+
+from nhp import HBConfig
+from nhp.analysis import AdaptiveContact
+from nhp.analysis.contact_order import _timing
+from research.sparse_solvers.contact_resonance import problem, reference
+
+cases = [(w, c) for w in range(7, 38, 2) for c in (1e-4, 3e-5)]
+cases += [(w + 0.3, 1e-4) for w in range(7, 38, 6)] + [(16.9999, 1e-5)]
+stats = [[] for _ in range(4)]
+for w, c in cases:
+    exact = reference(w, c)
+    for group, (p, P) in zip(stats, [(16, 0), (32, 0), (2, 37), (2, ceil(w))]):
+        model, b, law = problem(w, c)
+        policy = AdaptiveContact(tuple(range(1, 44, 2)), probe=p, probe_through=P)
+        run = policy.solve(model, 1.0, b, law, HBConfig(1, 192, &quot;analytic&quot;), reuse_state=True)
+        s = run.history[-1]
+        phase, duration = _timing(exact, tuple(zip(s.modes, s.starts, strict=True)))
+        ok = run.converged and phase &lt;= 0.001 and duration &lt;= 0.02
+        assert run.solution.field_residual &lt;= 1e-8
+        group.append((ok, model.factorizations))
+
+for group in stats:
+    passed, work = zip(*group)
+    print(sum(passed), len(group), median(work), max(work))</code></pre>
+<p>外力放在 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>h</mi><mo>=</mo><mn>2</mn></mrow><annotation encoding="application/x-tex">h=2</annotation></semantics></math> 的重复周期对照给出一个单位陷阱。驱动角频率是 2.5，Fourier 基频是 1.25，法向模态是 57.5 rad/s。按驱动频率取 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>P</mi><mo>=</mo><mn>23</mn></mrow><annotation encoding="application/x-tex">P=23</annotation></semantics></math> 会停在 H10，按驱动相位计误差为 0.0020972 rad。按基频取 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>P</mi><mo>=</mo><mn>46</mn></mrow><annotation encoding="application/x-tex">P=46</annotation></semantics></math> 后升至 H54，误差降至 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>8.38</mn><mo>×</mo><msup><mn>10</mn><mrow><mi>−</mi><mn>8</mn></mrow></msup></mrow><annotation encoding="application/x-tex">8.38\times10^{-8}</annotation></semantics></math> rad。这一控制仍是重复单周期轨道，奇次幅值仅约 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>1.6</mn><mo>×</mo><msup><mn>10</mn><mrow><mi>−</mi><mn>18</mn></mrow></msup></mrow><annotation encoding="application/x-tex">1.6\times10^{-18}</annotation></semantics></math>，启用奇次幅值门槛后拒绝。真正的倍周期解还要核对<a href="#contact-adaptive">相邻两周期之差</a>。</p>
+<p>已知频带来自使用者的模型。线性模态可能遗漏接触引起的频移。大系统不必为这个检查单独求全谱，可依据已有频响、激振范围和可辩护的频移上界选取 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>P</mi><annotation encoding="application/x-tex">P</annotation></semantics></math>。若它们不可信，继续扩带并用独立时域路径复核。<a href="../tests/test_contact_probe_through.py">回归测试</a>还覆盖试探失败、预算、无效输入和采样下界。</p>
 <h2>时间参照本身也会失效</h2>
 <p><math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>ν</mi><mo>=</mo><mn>16.9999</mn></mrow><annotation encoding="application/x-tex">\nu=16.9999</annotation></semantics></math>、<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>c</mi><mo>=</mo><msup><mn>10</mn><mrow><mi>−</mi><mn>5</mn></mrow></msup></mrow><annotation encoding="application/x-tex">c=10^{-5}</annotation></semantics></math> 时，四个机械初值和三个切换相位一起求解，第一次计算停在约 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>1.43</mn><mo>×</mo><msup><mn>10</mn><mrow><mi>−</mi><mn>5</mn></mrow></msup></mrow><annotation encoding="application/x-tex">1.43\times10^{-5}</annotation></semantics></math> 的缺陷上。直接从停滞点重启，本机可以闭合，但有一次 Linux 回归仍未闭合。未闭合的参照不能用于打分。</p>
 <p>给定三个切换相位 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>θ</mi><annotation encoding="application/x-tex">\theta</annotation></semantics></math>，四段矩阵指数的乘积给出机械状态映射 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>u</mi><mi>T</mi></msub><mo>=</mo><mi>A</mi><mo stretchy="false" form="prefix">(</mo><mi>θ</mi><mo stretchy="false" form="postfix">)</mo><msub><mi>u</mi><mn>0</mn></msub><mo>+</mo><mi>b</mi><mo stretchy="false" form="prefix">(</mo><mi>θ</mi><mo stretchy="false" form="postfix">)</mo></mrow><annotation encoding="application/x-tex">u_T=A(\theta)u_0+b(\theta)</annotation></semantics></math>。当 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>I</mi><mo>−</mo><mi>A</mi></mrow><annotation encoding="application/x-tex">I-A</annotation></semantics></math> 可逆时，可以把初态从搜索变量中消掉。</p>

@@ -63,6 +63,62 @@ for s in run.history:
 |---|---:|---:|---:|---:|---:|
 | 通过工况 / 105 | 33 | 48 | 82 | 100 | 105 |
 
+### 已知模态频率时，试探到哪里？
+
+若在 H5 考虑停阶，向前看 16 阶只到 H21。法向模态位于第 23 次谐波、阻尼系数为 $10^{-4}$ 时，接触反力的高频分量虽弱，动柔度却足以放大开闭相位误差。为此增加可选参数 `probe_through`，给出试探至少要覆盖的绝对阶次 $P$。原参数 `probe` 仍给相对宽度 $p$，默认 $P=0$ 保留旧行为。
+
+$$
+H_*=\max(H+p,P),\qquad
+P=\left\lceil\frac{\omega_\mathrm{max}}{\Omega}\right\rceil,\qquad
+N>2\max(H_\mathrm{budget}+p,P).
+$$
+
+$\Omega$ 是 Fourier 基频，与模态上界使用同一频率单位。每次连续匹配足够且 $H_*>H$ 才做试探。试探只负责否决过早停阶。若主求解只给到 H5，H23 试探不通过，就返回尚未确认的 H5。求解预算和采样数不同，不能互相替代。
+
+![39 组接触工况的事件验收与分解次数](figures/contact_modal_probe.svg)
+
+| 试探策略 | 事件验收 | 过早停阶 | 频率块分解中位数 | 最大次数 |
+|---|---:|---:|---:|---:|
+| $p=16$ | 31/39 | 8 | 22 | 42 |
+| $p=32$ | 39/39 | 0 | 56 | 74 |
+| $p=2,\ P=37$ | 39/39 | 0 | 38 | 44 |
+| $p=2,\ P=\lceil\nu\rceil$ | 39/39 | 0 | 28 | 44 |
+
+每组都从 H1 到最高 H43，按奇数递增，每个截断阶保留其内所有次数。各策略使用独立模型和缓存，192 个相位样本。验收要求求解确认通过、最大切换相位差不超过 0.001 rad、任一段相对时长差不超过 2%。频率块分解数反映线性准备工作量，不能直接换算为加速比。这里有 32 组刻意对准奇次共振，不能把漏判比例外推到其他模型。
+
+```python
+from math import ceil
+from statistics import median
+
+from nhp import HBConfig
+from nhp.analysis import AdaptiveContact
+from nhp.analysis.contact_order import _timing
+from research.sparse_solvers.contact_resonance import problem, reference
+
+cases = [(w, c) for w in range(7, 38, 2) for c in (1e-4, 3e-5)]
+cases += [(w + 0.3, 1e-4) for w in range(7, 38, 6)] + [(16.9999, 1e-5)]
+stats = [[] for _ in range(4)]
+for w, c in cases:
+    exact = reference(w, c)
+    for group, (p, P) in zip(stats, [(16, 0), (32, 0), (2, 37), (2, ceil(w))]):
+        model, b, law = problem(w, c)
+        policy = AdaptiveContact(tuple(range(1, 44, 2)), probe=p, probe_through=P)
+        run = policy.solve(model, 1.0, b, law, HBConfig(1, 192, "analytic"), reuse_state=True)
+        s = run.history[-1]
+        phase, duration = _timing(exact, tuple(zip(s.modes, s.starts, strict=True)))
+        ok = run.converged and phase <= 0.001 and duration <= 0.02
+        assert run.solution.field_residual <= 1e-8
+        group.append((ok, model.factorizations))
+
+for group in stats:
+    passed, work = zip(*group)
+    print(sum(passed), len(group), median(work), max(work))
+```
+
+外力放在 $h=2$ 的重复周期对照给出一个单位陷阱。驱动角频率是 2.5，Fourier 基频是 1.25，法向模态是 57.5 rad/s。按驱动频率取 $P=23$ 会停在 H10，按驱动相位计误差为 0.0020972 rad。按基频取 $P=46$ 后升至 H54，误差降至 $8.38\times10^{-8}$ rad。这一控制仍是重复单周期轨道，奇次幅值仅约 $1.6\times10^{-18}$，启用奇次幅值门槛后拒绝。真正的倍周期解还要核对[相邻两周期之差](contact_adaptive.md)。
+
+已知频带来自使用者的模型。线性模态可能遗漏接触引起的频移。大系统不必为这个检查单独求全谱，可依据已有频响、激振范围和可辩护的频移上界选取 $P$。若它们不可信，继续扩带并用独立时域路径复核。[回归测试](../tests/test_contact_probe_through.py)还覆盖试探失败、预算、无效输入和采样下界。
+
 ### 时间参照本身也会失效
 
 $\nu=16.9999$、$c=10^{-5}$ 时，四个机械初值和三个切换相位一起求解，第一次计算停在约 $1.43\times10^{-5}$ 的缺陷上。直接从停滞点重启，本机可以闭合，但有一次 Linux 回归仍未闭合。未闭合的参照不能用于打分。
