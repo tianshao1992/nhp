@@ -9,7 +9,13 @@ from .balance import HarmonicBalance, HBConfig
 from .collocation import TimeCollocation
 from .linear import DynamicStiffness, is_finite, same_state, solve_linear
 from .model import Model
-from .receptance import PortPrediction, predict_receptance, refine_reaction, solve_receptance
+from .receptance import (
+    PortPrediction,
+    newton_seed,
+    predict_receptance,
+    refine_reaction,
+    solve_receptance,
+)
 
 __all__ = [
     "Model",
@@ -21,6 +27,7 @@ __all__ = [
     "AdaptiveResult",
     "OrderCheck",
     "PortPrediction",
+    "newton_seed",
     "predict_receptance",
     "refine_reaction",
     "solve_linear",

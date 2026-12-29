@@ -53,6 +53,7 @@ CHAPTERS.extend(
         ("snapshots", "整环选频和逐叶物理寻峰", DOCS / "snapshots.md"),
         ("impeller-joint", "13 扇区叶轮与摩擦支座", DOCS / "impeller_joint.md"),
         ("rig-measurements", "旋转台架逐叶峰值和失谐输入检查", DOCS / "rig_measurements.md"),
+        ("impeller-stiffness", "大刚度预测与截断力谱", DOCS / "impeller_stiffness.md"),
         ("shroud-loops", "叶冠开离、闭合解支和极窄折返", DOCS / "shroud_loops.md"),
         (
             "shroud-window",

@@ -100,6 +100,22 @@ class PortPredictionTests(unittest.TestCase):
         self.assertAlmostEqual(pred.frozen_error, 1 / 3 - 1 / 81)
         assert_allclose(pred.frozen[:, 0], [1 / 3, 0])
 
+    def test_parameter_prediction_is_one_step_and_rejects_a_singular_tangent(self):
+        from nhp.harmonic import newton_seed
+
+        cfg = HBConfig(1, 16, "analytic")
+        # At d = 1 with R = d + d³ − 1, one Newton update is 3/4.
+        g = np.array([[1.0], [0.0]])
+        G = np.array([[[1.0]], [[0.0]]])
+        result = newton_seed(G, g, Cubic([0], 1), cfg, g)
+        assert_allclose(result[:, 0], [0.75, 0], atol=1e-14)
+        G[0, 0, 0] = -1 / 3
+        with self.assertRaises(ArithmeticError):
+            newton_seed(G, g, Cubic([0], 1), cfg, g)
+        for bad in [g[:1], g * 1j, g * np.nan]:
+            with self.assertRaises(ValueError):
+                newton_seed(G, g, Cubic([0], 1), cfg, bad)
+
     def test_invalid_states_and_blocked_response(self):
         cfg = HBConfig(2, 32, "analytic")
         g = np.array([[0.0], [1], [0.2j]])

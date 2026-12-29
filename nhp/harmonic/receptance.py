@@ -163,6 +163,28 @@ def solve_receptance(
     return eq.phasor(x), eq.phasor(eq.reaction(x))
 
 
+def newton_seed(G, g, force, config, initial):
+    """One dense Newton prediction at new parameters. Always correct and verify later.
+
+    d₁ = d₀ − (I + G F′(d₀))⁻¹ (d₀ + G F(d₀) − g).
+    初值可以不满足平衡。切线奇异时由调用方回退，不放宽求解容差。
+    """
+    G, g = _inputs(G, g, force, config)
+    d = np.asarray(initial, complex)
+    if d.shape != g.shape or not np.isfinite(d).all() or d[0].imag.any():
+        raise ValueError("Expected finite initial coefficients matching g with real DC")
+    eq = _PortEquation(G, g, force, config, True, None)
+    x = _pairs(d)
+    try:
+        trial = x - eq.factor(x)(eq.residual(x))
+    except (np.linalg.LinAlgError, LinAlgWarning) as exc:
+        raise ArithmeticError("Singular predictor tangent") from exc
+    trial[eq.n : 2 * eq.n] = 0.0
+    if not np.isfinite(trial).all():
+        raise ArithmeticError("Non-finite predictor")
+    return eq.phasor(trial)
+
+
 def refine_reaction(
     G, g, force, config, reaction, *, force_tol, motion_tol, max_nfev=8, timing_hook=None
 ):
