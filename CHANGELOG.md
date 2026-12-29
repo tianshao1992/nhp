@@ -34,6 +34,14 @@ python -m docs.build_pages
 
 </details>
 
+## 2026-12-30 · 用反力与切线方向复核刚度回转和独立接触解支
+
+**影响** 新增 TD-13 两方向接触端口的弧长研究工具、带闭式参照的 H1 局部加密示例和 H97 零预压独立截面。单调路径和默认求解器保持原状。
+
+**复核** 已运行 `python -m research.mistuning.check_impeller_arc --output turn-study` 等价的新目录复算。对有网格的八个相关模块共 48 项回归，H97 两遍重建得到相同的四个截面。见[回转](docs/impeller_arc.md)与[独立路径](docs/impeller_h97.md)。这些端口解不能证明跨阶收敛、全场平衡或稳定性。
+
+- [799949b](https://github.com/tianshao1992/nhp/commit/799949b6c35505d1302a23f75c4eb7d3e818f074) Track turning contact branches with reaction checks and reproduce four TD-13 H97 sections
+
 ## 2026-12-30 · 固定界面多阶惯性修正与物理坐标核验
 
 **影响** [固定界面降阶](docs/fem.md)增加 `correction_order` 和 `max_basis_bytes`。沿用未指定阶数时的 `enrich` 行为。增阶复用一次分解，去掉相关方向，限制输出基的保守内存上界。临时块和分解内存另计。
