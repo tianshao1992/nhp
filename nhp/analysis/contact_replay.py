@@ -5,10 +5,12 @@ This diagnostic does not call the event detector or solve for a new periodic orb
 
 from dataclasses import dataclass
 from math import tau
+from numbers import Real
 
 import numpy as np
 
 from ..forces import Friction
+from .contact_order import _timing
 
 
 @dataclass(frozen=True)
@@ -21,6 +23,8 @@ class ContactReplay:
     samples: int
     visits: int
     levels: int
+    phase_span: float | None = None
+    relative_span: float | None = None
 
 
 _NAMES = ("open", "elastic", "positive", "negative")
@@ -101,8 +105,33 @@ def _near_turns(increments):
     return turn | np.roll(turn, 1)
 
 
+def _resolution(phase, mode, indices):
+    """Measure local grid spans at *observed* switches, including the seam."""
+    step = phase - np.roll(phase, 1)
+    step[0] += tau
+    previous = indices - 1
+    # A change from slip to stick uses the sign of the yield increment.
+    # The extremum can lie on either of the two consecutive chords.
+    reversal = (mode[previous] >= 2) & (mode[indices] == 1)
+    spans = step[indices] + reversal * step[previous]
+    times = phase[indices]
+    duration = np.roll(times, -1) - times
+    duration[-1] += tau
+    ratio = (spans + np.roll(spans, -1)) / duration
+    return float(spans.max()), float(ratio.max())
+
+
 def replay_contact(
-    law, displacement, *, samples=4096, levels=18, offset=0.0, turn_levels=0, max_samples=262144
+    law,
+    displacement,
+    *,
+    samples=4096,
+    levels=18,
+    offset=0.0,
+    turn_levels=0,
+    max_samples=262144,
+    resolution=None,
+    extra_levels=8,
 ):
     """Replay the time history of a two-axis, periodically opening contact.
 
@@ -111,6 +140,13 @@ def replay_contact(
     transition and its two neighbor panels. Optionally refine near extrema
     of the trial normal force and elastic yield margins for the first
     turn_levels rounds. Use levels=0 for the uniform baseline.
+
+    Optional resolution=(phase_step_rad, interval_fraction) keeps the given
+    depth as a floor and allows up to extra_levels further bisections of
+    all switches and their neighbors. Require observed switches,
+    local grid spans and consecutive history changes within both limits.
+    Raise ArithmeticError if the budget cannot establish that resolution.
+    The spans measure mesh spacing, not a bound on inherited slider error.
 
     A small energy error or identical counts cannot certify completeness.
     Entire short excursions can fall between samples. Compare offsets,
@@ -136,10 +172,22 @@ def replay_contact(
         any(type(x) is not int for x in (samples, levels, turn_levels, max_samples))
         or samples < 2 * len(q) - 1
         or samples > max_samples
+        or type(extra_levels) is not int
+        or extra_levels < 0
         or not 0 <= turn_levels <= levels
         or not 0 <= offset < 1
     ):
         raise ValueError("Check sampling budget, phase offset and refinement levels")
+    if resolution is not None and (
+        not isinstance(resolution, tuple)
+        or len(resolution) != 2
+        or any(
+            isinstance(v, bool) or not isinstance(v, Real) or not 0 < v < float("inf")
+            for v in resolution
+        )
+        or resolution[1] >= 1
+    ):
+        raise ValueError("Expected resolution=(positive phase step, fraction between 0 and 1)")
     q = q.astype(complex, copy=False)
     # Project the two elastic margins in coefficient space. If one margin
     # is identically constant, avoid creating slip by separately rounding
@@ -153,8 +201,10 @@ def replay_contact(
     z = q * np.exp(1j * phase[0] * np.arange(len(q)))[:, None]
     z[0] *= 2.0
     values = np.fft.irfft(z, n=samples, axis=0) * (samples / 2)
+    last = ()
     visits = 0
-    for level in range(levels + 1):
+    ceiling = levels if resolution is None else levels + extra_levels
+    for level in range(ceiling + 1):
         visits += len(phase)
         with np.errstate(over="raise", invalid="raise"):
             change = _increments(q, phase, values)
@@ -166,12 +216,35 @@ def replay_contact(
         if level < turn_levels:
             for inc in change[:, 1:].T:
                 selected |= _near_turns(inc)
-        if level == levels or not selected.any():
+        finished = level == ceiling or not selected.any()
+        if finished or (resolution is not None and level >= levels - 1):
             indices = np.flatnonzero(edges)
             events = tuple((_NAMES[mode[i]], float(phase[i])) for i in indices)
-            if not events:
-                events = (("open", 0.0),)
-            return ContactReplay(events, float(work), float(peak), len(phase), visits, level)
+            span, fraction = _resolution(phase, mode, indices) if events else (None, None)
+            if resolution is None:
+                ready = True
+            elif events and last and level >= levels:
+                limit, relative = resolution
+                phase_change, duration_change = _timing(last, events)
+                ready = (
+                    max(span, phase_change) <= limit and max(fraction, duration_change) <= relative
+                )
+            else:
+                ready = False
+            if ready:
+                return ContactReplay(
+                    events or (("open", 0.0),),
+                    float(work),
+                    float(peak),
+                    len(phase),
+                    visits,
+                    level,
+                    span,
+                    fraction,
+                )
+            if finished:
+                raise ArithmeticError("Observed switches did not meet requested grid resolution")
+            last = events
         if len(phase) + selected.sum() > max_samples:
             raise ArithmeticError("Contact replay sample budget exceeded")
         left = np.roll(phase, 1)

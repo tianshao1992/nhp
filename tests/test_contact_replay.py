@@ -1,13 +1,13 @@
 """Independent return mapping for an intermittently open, two-component Jenkins joint."""
 
 import unittest
-from math import asin, cos, pi, tau
+from math import acos, asin, atan, cos, hypot, pi, tan, tau
 
 import numpy as np
 
 from nhp.analysis import replay_contact
 from nhp.analysis.contact_order import _timing
-from nhp.analysis.contact_replay import _increments
+from nhp.analysis.contact_replay import _increments, _resolution
 from nhp.forces import Friction
 
 
@@ -118,3 +118,75 @@ class ReplayTests(unittest.TestCase):
         r = replay_contact(joint(0.25), q, samples=45, levels=18, offset=0.5)
         self.assertEqual(len(r.events), 12)
         self.assertLess(abs(r.loss - 3 * 0.15), 1e-10)
+
+
+class ResolutionTests(unittest.TestCase):
+    @staticmethod
+    def short_slip(shift):
+        # The upper yield margin is -cos(s) - tan(w) sin(s) in the
+        # compressed half cycle. Its minimum ends forward slip at s=w.
+        w = 63.2 * tau / (128 * 2**22)
+        b = 0.5 + tan(w)
+        reverse = atan(b + 0.5) + acos(hypot(1, b - 0.5) / hypot(1, b + 0.5))
+        q = np.array([[0.0, 0.0], [1 - 1j * b, -1j]]) * np.exp(-1j * shift)
+        return q, (
+            ("positive", shift),
+            ("elastic", shift + w),
+            ("negative", shift + reverse),
+            ("open", shift + pi),
+        )
+
+    def test_four_apparently_stationary_histories_can_all_fail(self):
+        q, truth = self.short_slip(0.16)
+        prev = None
+        for depth in range(19, 23):
+            r = replay_contact(joint(0.5), q, samples=128, levels=depth, offset=0.5, turn_levels=6)
+            phase, duration = _timing(truth, r.events)
+            self.assertLess(phase, 1e-6)
+            self.assertAlmostEqual(duration, 0.0125, places=7)
+            self.assertGreater(r.relative_span, 0.001)
+            if prev:
+                self.assertLess(_timing(prev, r.events)[1], 1e-7)
+            prev = r.events
+
+    def test_refine_until_short_interval_resolved_without_event_reference(self):
+        for shift in (0.16, 4.96):
+            q, truth = self.short_slip(shift)
+            r = replay_contact(
+                joint(0.5), q, samples=128, levels=22, turn_levels=6, resolution=(1e-6, 0.001)
+            )
+            self.assertGreater(r.levels, 22)
+            self.assertLess(r.levels, 30)
+            self.assertLessEqual(r.phase_span, 1e-6)
+            self.assertLessEqual(r.relative_span, 0.001)
+            phase, duration = _timing(truth, r.events)
+            self.assertLess(phase, 1e-6)
+            self.assertLess(duration, 0.001)
+
+    def test_resolution_keeps_base_depth_and_rejects_insufficient_budget(self):
+        settings = dict(samples=128, levels=22, turn_levels=6, resolution=(1e-6, 0.001))
+        simple = replay_contact(joint(0.25), harmonic(0.16), **settings)
+        self.assertEqual(simple.levels, settings["levels"])
+        q, _ = self.short_slip(0.16)
+        with self.assertRaisesRegex(ArithmeticError, "resolution"):
+            replay_contact(joint(0.5), q, extra_levels=2, **settings)
+        with self.assertRaisesRegex(ArithmeticError, "resolution"):
+            replay_contact(joint(0.5, preload=-3.0), q, **settings)
+
+    def test_nonuniform_reversal_uses_both_chords_across_seam(self):
+        phase = np.array([0.1, 0.6, 2.0, 4.0, tau - 0.1])
+        mode = np.array([1, 1, 0, 2, 2])
+        span, relative = _resolution(phase, mode, np.array([0, 2, 3]))
+        # The chord before reversion to stick is much larger than the
+        # chord carrying the new mode. Include its full width at phase zero.
+        self.assertAlmostEqual(span, tau - 4.0 + 0.1)
+        self.assertAlmostEqual(relative, (span + 1.4) / 1.9)
+
+    def test_bad_resolution(self):
+        q = harmonic(0.16)
+        for pair in ((0, 0.1), (-1, 0.1), (1, 1), (0.1,), (np.nan, 0.5), (True, 0.1), (1, "a")):
+            with self.assertRaisesRegex(ValueError, "resolution"):
+                replay_contact(joint(0.3), q, resolution=pair)
+        for extra in (False, -1, 0.1):
+            with self.assertRaisesRegex(ValueError, "budget"):
+                replay_contact(joint(0.3), q, extra_levels=extra)
