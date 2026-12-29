@@ -34,6 +34,15 @@ python -m docs.build_pages
 
 </details>
 
+## 2026-12-29 · 叶轮端口与平台阻尼器试验
+
+**影响** PARDISO 支持普通转置。互易叶轮用一次分解处理正负行波，加入轴向惯量和假想同转摩擦支座。新增两套出版方输入的核对，区分平均减振和单叶增幅。详见[叶轮](docs/impeller_joint.md)与[逐叶实测](docs/rig_measurements.md)。
+
+**复核** 运行 `python -m unittest tests.test_pardiso tests.test_impeller_mass tests.test_impeller_joint tests.test_rig_measurements` 等专项。7 个 H23 工况重建物理场和切换事件，比较两类切线及周期功。读图保留 3 档半径和 4 组留出，18 叶数据逐列核对均值后拒绝直接导入。两套试件均未用于标定叶轮支座。
+
+- [f3768ee](https://github.com/tianshao1992/nhp/commit/f3768ee0cfd9e00692398c4e8790e17ebf70b4c1) Audit ARIAS blade-level damper peaks and modal inputs against published measurements
+- [df001cb](https://github.com/tianshao1992/nhp/commit/df001cb788adeca0f141e4593cbc0a5283154e63) Reuse reciprocal wave factorizations and verify impeller inertia and friction in physical coordinates
+
 ## 2026-12-29 · 整环选频和竞争峰复核
 
 **影响** 增加 `nhp.fem.snapshots` 和 Rotor 67 整环加权选频、材料换位后的整环重平衡与逐叶物理频率导数。弱载荷在 QR 压缩前独立投影。近邻驻点核对两个尺度的斜率，发现网格值更大时再作物理验证。
