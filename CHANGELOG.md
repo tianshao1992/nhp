@@ -34,6 +34,14 @@ python -m docs.build_pages
 
 </details>
 
+## 2026-12-29 · 极硬接触的相邻阶次对照
+
+**影响** [TD‑13 刚度延拓](docs/impeller_stiffness.md)新增 H96、H97 的独立路径。1.5 N 时轴向基波差约 0.10%，耗能差约 16%。尚未确认同支收敛。
+
+**复核** 按文末示例用 98 个线性场分别执行两个阶次的 `path`，只在末点执行 `polish` 和 `verify`。六个已完成末点通过整环复核。零预压 H97 两种方法都只完成 23/25 个目标。重建离线手册，求解器未改。
+
+- [f4feabe](https://github.com/tianshao1992/nhp/commit/f4feabe78292751359e39163b0f12ee00af79c91) Compare neighboring harmonic orders and retain failed zero-preload paths
+
 ## 2026-12-29 · 保持法向试算力的刚度预测
 
 **影响** 新增 `nhp.harmonic.newton_seed` 和 [TD‑13 刚度延拓](docs/impeller_stiffness.md)。旧解缩放法向谐波后在新刚度下一步预测，失败重试并按对数步长二分。给出完整事件、反力带外份额和末点物理场核验。
