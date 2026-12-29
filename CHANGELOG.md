@@ -34,6 +34,30 @@ python -m docs.build_pages
 
 </details>
 
+## 2026-12-30 · 限位反力、同阶平衡与时域回放
+
+**影响** 新增 [单侧与双侧限位的分段积分和时域检查](docs/stop_balance.md)，对比位移、力坐标校正、带外有效值与一个周期的返回误差。保留自由响应起步失败及逐阶补零成功两条路径。该算例使用 CPU。
+
+**复核** `python -m demo.stop_balance` 复算 12 组，单侧限位带外反力有效值之比从 H1 的 75.46% 降至 H63 的 0.62%。`python -m unittest tests.test_stop_balance tests.test_refine_reaction tests.test_gap_krylov` 16 项通过。该对照不证明解支唯一或稳定。
+
+- [a3a28b7](https://github.com/tianshao1992/nhp/commit/a3a28b7ab6b43cd16422aaddd4eea9a49b657e88) Cross-check stop reactions against piecewise integration and time-domain return errors
+
+## 2026-12-30 · 恒法载摩擦的单向滑动
+
+**影响** [高能碰摩](papers/2019_high_energy_rubbing/README.md)在全滑速度充分界与严格残差同时满足时结束校正，再按原方程复核。单进程复算可用 `--workers 1`。
+
+**复核** `python -m unittest tests.test_paper_rubbing` 四项通过。余弦激励 cos20 在 14 rad/s 的独立全滑解与数值解相符。混合粘滑、临界速度或未达标的非有限试探不得按该条件接受。
+
+- [25980b7](https://github.com/tianshao1992/nhp/commit/25980b7cbc0399e6a7515a6d14e0c6f1853c88fc) Accept certified full sliding before nonfinite trials in the high-energy rubbing sweep
+
+## 2026-12-30 · 高阶限位的极短接触弧
+
+**影响** [短弧投影](docs/short_arc.md)对满足单峰和弧宽限制的轨迹在极值附近积分，保留移动端点的导数。一般多窗口、采样和 Warp 路径不变。
+
+**复核** `python -m demo.gap_short_arc` 复算 56 例的反力、接触时长比、切线与曲率。高阶反力最大相对误差约 2.16×10⁻¹⁵ 以内。`python -m unittest tests.test_gap_short_arc` 覆盖符号、非零末阶、补零和周期切口。数值极限核查不能推断实测接触状态。
+
+- [0e63a06](https://github.com/tianshao1992/nhp/commit/0e63a06c2bfe0b930e4f8d27db8f1cc152a30fb1) Resolve short grazing pulses and their derivatives in multiharmonic stops
+
 ## 2026-12-30 · 叶盘扫频、接触校正与稀疏求解合并
 
 **影响** 保留 [整环快照](docs/snapshots.md)、[极硬接触力缺陷](docs/reaction_refinement.md) 与 [事件限位迭代](docs/contact_krylov.md) 两侧的实现和测试。实对称刚度输入先装配重复项，复数频响保留非对称项。PARDISO 每次求解单独选择普通、转置或共轭转置算子，默认普通求解。更新故障重试的测试替身，使它同时核对默认算子。
