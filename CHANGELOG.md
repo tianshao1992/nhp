@@ -34,6 +34,14 @@ python -m docs.build_pages
 
 </details>
 
+## 2026-12-29 · 极硬接触回代的力缺陷
+
+**影响** `nhp.harmonic.refine_reaction` 在已知端口解附近校正独立的反力。`nhp.analysis.switch_change` 核对切换事件。位移求解默认行为不变。
+
+**复核** `python -m unittest tests.test_refine_reaction tests.test_receptance` 覆盖闭合大刚度、非对称柔度、复数响应和小振幅接触切换。闭合段的回代力差从 1.137e-5 降至 1e-9 N 以下。仅验证指定阶次的局部平衡，仍需跨阶核对峰力和耗能。
+
+- [6224dca](https://github.com/tianshao1992/nhp/commit/6224dcab396412f71fcbaac8b01e45a39b12ed4b) Refine stiff contact reactions in force coordinates and recheck motion and event timing
+
 ## 2026-12-29 · 94 叶汽轮机的整数行波与瞬态放大
 
 **影响** 新增 `research.mistuning.lp350` 和 `docs/lp350.md`。从开放论文 XML 读取表 1–3，区分原始角度、周期闭合、斜率假设和单族失谐包络。
