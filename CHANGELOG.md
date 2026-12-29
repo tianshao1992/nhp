@@ -34,6 +34,14 @@ python -m docs.build_pages
 
 </details>
 
+## 2026-12-30 · 叶盘扫频、接触校正与稀疏求解合并
+
+**影响** 保留 [整环快照](docs/snapshots.md)、[极硬接触力缺陷](docs/reaction_refinement.md) 与 [事件限位迭代](docs/contact_krylov.md) 两侧的实现和测试。实对称刚度输入先装配重复项，复数频响保留非对称项。PARDISO 每次求解单独选择普通、转置或共轭转置算子，默认普通求解。更新故障重试的测试替身，使它同时核对默认算子。
+
+**复核** 合并后运行 19 个模块的 180 项专项检查，包含 oneMKL 实际分解、失效状态、力坐标校正、叶轮刚度和端口恢复。最小复测可用 `python -m unittest tests.test_pardiso tests.test_pardiso_inputs tests.test_receptance tests.test_refine_reaction tests.test_gap_krylov`。运行库相关用例需指定 `MKL_RT`。整库和实际算例的证据单独统计。
+
+- [5266a76](https://github.com/tianshao1992/nhp/commit/5266a767cd2dcd7b0d7b006269756eae2c766d87) Integrate stiff-contact and rotor studies with Warp, sparse solvers and event contact
+
 ## 2026-12-29 · 极硬接触的相邻阶次对照
 
 **影响** [TD‑13 刚度延拓](docs/impeller_stiffness.md)新增 H96、H97 的独立路径。1.5 N 时轴向基波差约 0.10%，耗能差约 16%。尚未确认同支收敛。
