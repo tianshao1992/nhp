@@ -34,6 +34,14 @@ python -m docs.build_pages
 
 </details>
 
+## 2026-12-30 · 按提交重建论文技术页并核对两版计算
+
+**影响** 新增 `papers.atlas_run`、`papers.atlas_experiments` 及 `papers.atlas`。按固定源码和输入生成技术说明、定量图表和未通过的原始记录，区分进程成功、收敛与验证状态。
+
+**复核** 已在 25980b7 的 47 个主入口与 34 个扩展回执副本上离线重建图册，保留擦碰旧故障。6 个相关测试模块 35 项通过。详见[按文献复算与跨版本对照](docs/paper_atlas.md)。
+
+- [48bd364](https://github.com/tianshao1992/nhp/commit/48bd364909c6e729e3687bdf177e72eb37d5cd6a) Build reproducible paper demos and compare matched FEM and research cases by revision
+
 ## 2026-12-30 · 从位移导数定位擦碰相位，避免高阶闭合通道漏极值
 
 **影响** 在 2018 稳定性边界与 2022 试验对照中共用 `papers.response.turning_phases`。位移过零的分割点只用于开闭判别。求最小位移与擦碰初值时，改求导数的换号相位。
