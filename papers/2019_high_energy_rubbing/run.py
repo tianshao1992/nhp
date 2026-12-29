@@ -1,5 +1,6 @@
 """Petrov GT2019-90628, Figs. 6–11. Run as a module from the checkout."""
 
+import argparse
 from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
@@ -11,6 +12,17 @@ from nhp.forces import drifting_slider
 from nhp.forces.analytic.fourier import basis
 
 RESULTS = Path(__file__).with_name("results")
+
+
+class _FullSliding(Exception):
+    """Stop MINPACK before roundoff-only steps on a certified full-slip root."""
+
+
+def _one_way(relative, drift):
+    """Sufficient bound for constant-sign sliding, excluding grazing."""
+    h = np.arange(1, relative.size // 2)
+    bound = h @ np.hypot(relative[2::2], relative[3::2])
+    return abs(drift) > bound + 32 * np.finfo(float).eps * max(bound, abs(drift))
 
 
 def sweep(speed, motion=0, H=10, odd=False, step=0.05, cosine=False, excitation=100, damping=0.4):
@@ -25,15 +37,28 @@ def sweep(speed, motion=0, H=10, odd=False, step=0.05, cosine=False, excitation=
     for w in np.linspace(20, 2, round(18 / step) + 1):
         A = system.get_A(w)[0].numpy()
 
-        def equilibrium(x):
+        def equilibrium(x, stop=False):
             q[keep] = x
             relative = q.copy()
             relative[2] += motion
             force, tangent = drifting_slider(relative, speed / w, 100.0, 240.0)
-            return (A @ q + force - load)[keep], (A + tangent)[np.ix_(keep, keep)]
+            residual = (A @ q + force - load)[keep]
+            if (
+                stop
+                and speed
+                and np.linalg.norm(residual, np.inf) < 1e-11
+                and _one_way(relative, speed / w)
+            ):
+                raise _FullSliding
+            return residual, (A + tangent)[np.ix_(keep, keep)]
 
-        solved = root(equilibrium, q[keep], jac=True, tol=1e-10)
-        residual = np.linalg.norm(equilibrium(solved.x)[0], np.inf)
+        # At a constant sliding force, MINPACK may take nonfinite steps
+        # after reaching roundoff. Re-evaluate the finite trial independently.
+        try:
+            point = root(equilibrium, q[keep], args=(True,), jac=True, tol=1e-10).x
+        except _FullSliding:
+            point = q[keep]
+        residual = np.linalg.norm(equilibrium(point)[0], np.inf)
         if not residual < 1e-6:
             raise RuntimeError((speed, motion, H, odd, w, residual))
         x = wave @ q - q[0]
@@ -154,12 +179,18 @@ def report():
     plt.close(fig)
 
 
-def main():
+def main(workers=3):
     RESULTS.mkdir(exist_ok=True)
-    with ProcessPoolExecutor(max_workers=3) as pool:
-        list(pool.map(calculate, CASES))
+    if workers == 1:
+        for name in CASES:
+            calculate(name)
+    else:
+        with ProcessPoolExecutor(max_workers=workers) as pool:
+            list(pool.map(calculate, CASES))
     report()
 
 
 if __name__ == "__main__":
-    main()
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--workers", type=int, default=3, help="Use 1 for a serial sweep")
+    main(parser.parse_args().workers)

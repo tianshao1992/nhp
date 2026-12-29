@@ -78,3 +78,39 @@ $$
 [模型与单位](../../docs/disk_contact.md) · [本篇有限元脚本](fem.py) · [逐图对照表](comparison.csv)
 
 按[文献索引](../README.md)准备网格后，在仓库根目录运行 `python -m papers.2019_high_energy_rubbing.fem`。本机图表位于 `results/fem/`，测试见 [test_petrov_material.py](../../tests/test_petrov_material.py)。
+
+## 余弦激振的全滑校验
+
+在 $v=20$、$B=2$、$p=100$、$c=0.4$ 的同相余弦激振下，从 20 rad/s 递减扫到 14 rad/s 时，原校正器曾在第 2 次求值达到 $\|R\|_\infty=1.42\times10^{-14}$，第 8 次却又试探非有限值，导致整组图未生成。单进程和多进程均观察到这一现象。此处可以独立判断全滑。若 $a_h,b_h$ 是包含表面振幅后的相对位移系数，则
+
+$$
+|v/\omega|>\sum_{h=1}^H h\sqrt{a_h^2+b_h^2}
+$$
+
+保证相对速度不换向。右端为各谐波速度幅值之和，保守地高估可能的抵消。程序给此界留出 32 倍机器精度的相对裕量。初值或任一有限试探同时满足此界且保留方程的残差小于 $10^{-11}$ 即提前结束校正，重新计算力并按原标准 $\|R\|_\infty<10^{-6}$ 验收。擦边、零漂移与未达标试探都沿用原校正流程。该充分条件只适用于当前恒法载模型。
+
+此处 $T=240$，所以 $\bar x=-240/40=-6$，一阶复响应 $X=100/(40-\omega^2+0.4i\omega)$，高次项为零。14 rad/s 时 $|v/\omega|-|2+X|=0.068578$，$|X|=0.640612903$。这个独立解析解用于验证，不参与初始化。
+
+| 同一算例的对照 | 实测结果 |
+| --- | --- |
+| 原校正，SciPy 1.17.1、NumPy 2.4.6 | 47 条完整曲线，cos20 中断 |
+| 全滑早停，同一环境，串行 | 48 条各 361 点，最大残差 $8.91\times10^{-10}$ 以下 |
+| 47 条共同曲线的差别 | 动态振幅最大绝对差 $2.19\times10^{-13}$，Fourier 系数最大绝对差 $2.23\times10^{-13}$ 以下 |
+| cos20，H=10，步长 0.05 与 0.025 rad/s | 361 个共同频率的动态振幅最大差 $7.24\times10^{-12}$ |
+| cos20，步长 0.05，H=7 与 10、H=10 与 15 | 动态振幅最大差分别为 0.01029、0.0008252，网格峰都在 4.25 rad/s |
+
+减半步长后，共同点变化远小于增加谐波后的差别。该对照检验了这条降频路径，未排除共存解支，也未验证相位与阻尼的诊断假设。全滑界只在残差已经很小时检查，按谐波阶数线性增加少量计算。完整复算运行 `python -m papers.2019_high_energy_rubbing.run --workers 1`，可去掉参数恢复默认的三个工作进程。回归用例见 [test_paper_rubbing.py](../../tests/test_paper_rubbing.py)。另可直接运行以下代码检验离散误差。
+
+```python
+from importlib import import_module
+import numpy as np
+
+r = import_module("papers.2019_high_energy_rubbing.run")
+case = r.CASES["cos20"]
+base = r.sweep(**case)
+for option in (dict(step=0.025), dict(H=7), dict(H=15)):
+    fine = r.sweep(**case, **option)
+    common = fine[::2] if "step" in option else fine
+    np.testing.assert_allclose(common[:, 0], base[:, 0], rtol=0, atol=1e-12)
+    print(option, np.max(abs(common[:, 1] - base[:, 1])), fine[:, 3].max())
+```
