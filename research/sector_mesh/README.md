@@ -48,11 +48,11 @@ B_h=D(P_H-e^{-\mathrm i h\phi}RP_L),\quad
 d_h=B_hV_hz_h,\qquad F_{r,h}=(B_hV_h)^*f_h .
 $$
 
-[shroud_map](run.py) 在物理节点上实现 $B_h$。相位传 **$h\phi$**，直流相位固定为 0。力按共轭转置回传以满足虚功。采用相反行波符号时，载荷、接触和周期边界必须同步。单节径对称性失效时改用整环或保留耦合节径。已核验刚接下的零跳量、相位和复虚功。
+[shroud_map](../../nhp/models/ndcsi4.py) 在物理节点上实现 $B_h$。相位传 **$h\phi$**，直流相位固定为 0。力按共轭转置回传以满足虚功。采用相反行波符号时，载荷、接触和周期边界必须同步。单节径对称性失效时改用整环或保留耦合节径。已核验刚接下的零跳量、相位和复虚功。
 
 ~~~python
 from research.sector_mesh.mesh import simple
-from research.sector_mesh.run import PITCH, connections, trace, shroud_map
+from nhp.models.ndcsi4 import PITCH, connections, trace, shroud_map
 import numpy as np
 
 x, cells, groups = simple()
