@@ -1,6 +1,6 @@
 # 零预压 H97 的第二条路径，怎样从线性场重新找到四个目标？
 
-[独立脚本](../research/mistuning/impeller_h97.py) · [重启与失败测试](../tests/test_impeller_h97.py) · [弧长与反力截面](impeller_arc.md) · [原单调路径](impeller_stiffness.md)
+[独立脚本](../research/mistuning/impeller_h97.py) · [重启与失败测试](../tests/test_impeller_h97.py) · [弧长与反力截面](impeller_arc.md) · [原单调路径](impeller_stiffness.md) · [相邻阶往返](impeller_transfer.md)
 
 在 TD-13 支座的 $2963$ Hz、零预压算例中，25 点单调求解到达 23 点，49 点网格到达 45 点。两个网格的最后已接受刚度相同。下面只用预计算的 98 个线性场，从低刚度重新开始，不读取任何非线性端点或既有解支。
 
