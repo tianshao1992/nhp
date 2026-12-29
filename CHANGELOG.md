@@ -34,6 +34,14 @@ python -m docs.build_pages
 
 </details>
 
+## 2026-12-29 · 保持法向试算力的刚度预测
+
+**影响** 新增 `nhp.harmonic.newton_seed` 和 [TD‑13 刚度延拓](docs/impeller_stiffness.md)。旧解缩放法向谐波后在新刚度下一步预测，失败重试并按对数步长二分。给出完整事件、反力带外份额和末点物理场核验。
+
+**复核** `python -m unittest discover -s tests -v` 在 Linux 单线程 CPU 运行 1229 项，1203 通过，26 项因 CUDA 或可选数据与软件跳过。H23、31、47 对照 25 个目标点和四轮计时。H95 预测路径的三个预压通过整环验算，普通 4 N 延拓未走完。截断双解与峰力仍须独立增阶核对。
+
+- [e131d16](https://github.com/tianshao1992/nhp/commit/e131d16330e5a69fda993b0631c0fcb3d8d46f56) Predict stiff contact paths by preserving trial load and distinguish converged motion from force bandwidth
+
 ## 2026-12-29 · 叶轮端口与平台阻尼器试验
 
 **影响** PARDISO 支持普通转置。互易叶轮用一次分解处理正负行波，加入轴向惯量和假想同转摩擦支座。新增两套出版方输入的核对，区分平均减振和单叶增幅。详见[叶轮](docs/impeller_joint.md)与[逐叶实测](docs/rig_measurements.md)。
