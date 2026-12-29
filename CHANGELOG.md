@@ -34,6 +34,14 @@ python -m docs.build_pages
 
 </details>
 
+## 2026-12-30 · 多载荷块 PCG 从已知位移开始
+
+**影响** `block_pcg(solver, B, x0=X0)` 接收有限实数主机块并保留原输入。逐列用原方程的真残差和对角缩放残差验收。初始粗校正作用于缺陷，修正量加回后独立检查，必要时重启。零载荷返回零解。
+
+**复核** 四段教学示例和 46 项本机 CPU、CUDA、PyAMG 专项通过。另用混合列比较 96 组，独立按原载荷复算。80 组达标，16 组一步预算未通过且全部正确拒绝。残差条件不提供软模态位移误差上界。
+
+- [3d9902c](https://github.com/tianshao1992/nhp/commit/3d9902cef60e7d4572821d523c42bc7eef6c18fc) Support warm block PCG starts with per-load acceptance on the original system
+
 ## 2026-12-30 · 四周期响应中的相切与接触消失
 
 **影响** 在 B05 四周期截面中用第二次接触的半角或自由极大值的间隙控制路径，连续回放核实最小周期，在相同频率重解单、双周期。相切截面保留空白稳定性判定。
