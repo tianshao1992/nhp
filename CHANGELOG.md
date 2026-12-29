@@ -34,6 +34,14 @@ python -m docs.build_pages
 
 </details>
 
+## 2026-12-30 · 接触停阶前覆盖已知模态频带
+
+**影响** `AdaptiveContact` 增加可选的 `probe_through`。在 H 阶准备停阶时，试探到 `max(H + probe, probe_through)`，默认沿用相对宽度。以 Fourier 基频换算阶次，试探只能否决停阶，不能替代平衡解。
+
+**复核** `python -m unittest discover -s tests -p '*contact*.py'` 共 224 项通过。`docs/contact_survey.md` 中的 39 组分段时域核对全部复算。固定向前 16 阶仅 31 组通过，试探至少到已知模态并向前两阶后 39 组通过。低阻尼共振特意加密，比例不代表其他模型。已重建离线指南并检查代码风格。
+
+- [366cd3c](https://github.com/tianshao1992/nhp/commit/366cd3c3e673c7e06106fbd96e5c78b6b6473f7a) Cover known modal bands before accepting a contact truncation
+
 ## 2026-12-30 · 按提交重建论文技术页并核对两版计算
 
 **影响** 新增 `papers.atlas_run`、`papers.atlas_experiments` 及 `papers.atlas`。按固定源码和输入生成技术说明、定量图表和未通过的原始记录，区分进程成功、收敛与验证状态。
