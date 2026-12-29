@@ -34,6 +34,14 @@ python -m docs.build_pages
 
 </details>
 
+## 2026-12-30 · TD-13 相邻阶柔度折返与三条 H97 历程
+
+**影响** 用增广运动和反力方程跟踪新一阶柔度的局部极大值，并加入从 H98 独立降阶后原路返回的对照入口。辅助柔度与结构载荷分开记录。
+
+**复核** 隔离副本 61 项叶轮回归通过。H2 的独立积分与切线核对，H98 辅助曲线的两种步长均回到 26 事件的 H97 截面。由 H98 降阶所得 H97 为 24 事件，返回后反力差小于 1e−8 N。三种接触历程的耗能相差最高约 34%，不推断跨阶收敛或稳定性。
+
+- [352efe4](https://github.com/tianshao1992/nhp/commit/352efe4827b98e7f6499d79ede7aa01501d50a6d) Follow the last-harmonic compliance fold with coupled motion and reaction corrections
+
 ## 2026-12-30 · 扇区叶冠复相位示例的导入路径
 
 **影响** 扇区示例从 `nhp.models.ndcsi4` 直接导入节距、连接、迹矩阵与叶冠映射，并指向实际实现。修复从运行脚本导入未导出的 PITCH 时中断，计算式与符号约定未改动。
