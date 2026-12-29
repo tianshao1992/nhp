@@ -34,6 +34,14 @@ python -m docs.build_pages
 
 </details>
 
+## 2026-12-30 · 从位移导数定位擦碰相位，避免高阶闭合通道漏极值
+
+**影响** 在 2018 稳定性边界与 2022 试验对照中共用 `papers.response.turning_phases`。位移过零的分割点只用于开闭判别。求最小位移与擦碰初值时，改求导数的换号相位。
+
+**复核** 9 个相关模块在含固定 H8 网格的隔离副本中 47 项通过。H15 全负位移反例的最小试探力由正值修正至 −0.016 N。见[条件、适用范围与命令](docs/turning_phases.md)。
+
+- [76c31cd](https://github.com/tianshao1992/nhp/commit/76c31cdee8124b72168c4d8dff034a68764ae64b) Locate displacement extrema independently of high-order contact zero crossings
+
 ## 2026-12-30 · 用反力与切线方向复核刚度回转和独立接触解支
 
 **影响** 新增 TD-13 两方向接触端口的弧长研究工具、带闭式参照的 H1 局部加密示例和 H97 零预压独立截面。单调路径和默认求解器保持原状。
