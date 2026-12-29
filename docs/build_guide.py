@@ -48,6 +48,7 @@ CHAPTERS.extend(
         ("rotor-batch", "十万叶序筛选与主控叶片", DOCS / "rotor_batch.md"),
         ("impeller-response", "航空燃机叶轮的模态与频响", DOCS / "impeller_response.md"),
         ("diamond", "五叶台架的变速过共振", DOCS / "diamond.md"),
+        ("lp350", "94 叶汽轮机的行波闭合与短时增长", DOCS / "lp350.md"),
         ("shroud-loops", "叶冠开离、闭合解支和极窄折返", DOCS / "shroud_loops.md"),
         (
             "shroud-window",
