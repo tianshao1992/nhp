@@ -34,6 +34,14 @@ python -m docs.build_pages
 
 </details>
 
+## 2026-12-30 · 工业稀疏矩阵的完整收敛成本
+
+**影响** 把 Utemp20m 的固定工作量与双残差达标分开比较。新增三组进程计时和收敛教学图，区分行指针分批、求解和进程开销，说明单载荷计时与多载荷复用的区别。
+
+**复核** 复核同一制造载荷的六份长程诊断和每条递推轨迹。固定 16 步均未通过，步数上限 1,500 时六次均在第 507 步通过。启用 PyAMG 和本机 CUDA 后 `python -m unittest tests.test_residual_batches tests.test_pcg` 16 项通过。
+
+- [9f6bddd](https://github.com/tianshao1992/nhp/commit/9f6bddd1cf7eeb1338360a143d28fc0725defa7f) Contrast fixed work with converged residual checks on the 20M row case
+
 ## 2026-12-30 · 下擦边附近的单周期与双周期对照
 
 **影响** B05 允许连续两次接触的时长不同，按指定不对称度反求频率，用增广矩阵指数连续回放。增加同频单周期参照、开闭符号、最小周期与耗散行列式检查，示例依赖显式包含 mpmath。
