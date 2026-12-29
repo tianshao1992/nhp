@@ -34,6 +34,14 @@ python -m docs.build_pages
 
 </details>
 
+## 2026-12-29 · 94 叶汽轮机的整数行波与瞬态放大
+
+**影响** 新增 `research.mistuning.lp350` 和 `docs/lp350.md`。从开放论文 XML 读取表 1–3，区分原始角度、周期闭合、斜率假设和单族失谐包络。
+
+**复核** 分别运行 `python -m unittest tests.test_lp350` 与 `python -m research.mistuning.lp350 research/mistuning/results/lp350.xml --gain`。94 叶的 45° 无法整环闭合，同一 2% 假设偏差用两种插值所得增长率异号。909 项阻尼平移对照最大相对差低于 2.76e-14。未获得实机矩阵或实测失谐。
+
+- [2666336](https://github.com/tianshao1992/nhp/commit/2666336d92d0bc5e8284d635e117436b5ec97169) Test phase closure and transient amplification on a 94-blade steam turbine
+
 ## 2026-12-29 · 升降速穿越共振与叶尖定时
 
 **影响** 增加五叶盘台架应变包络、恒频与变速单极点模型、跨每转基准的探头配对。按扫速分组比较频率，绝对位移仍缺标定。
