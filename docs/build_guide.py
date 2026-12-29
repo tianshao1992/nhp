@@ -117,6 +117,7 @@ CHAPTERS.extend(
         ("mixed-reaction", "超大刚度的位移与反力校正", DOCS / "mixed_reaction.md"),
         ("fe-plan", "叶盘有限元扩展计划", DOCS / "fem_plan.md"),
         ("map", "架构与扩展", DOCS / "architecture.md"),
+        ("paper-atlas", "从源码复算论文并核验版本差异", DOCS / "paper_atlas.md"),
         ("papers", "Petrov 系列导读", DOCS / "petrov.md"),
         ("research", "研究问题与验收", RESEARCH / "README.md"),
         ("stiff", "大刚度与启动路径", RESEARCH / "stiff_contact/README.md"),
