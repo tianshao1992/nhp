@@ -11866,6 +11866,96 @@ python -m research.mistuning.rig_measurements</code></pre>
 <p>H79 到 H95 轴向幅值只变约 0.31%，法向峰力却降低约 15%。H95 整环相对压力残差 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>8.21</mn><mo>×</mo><msup><mn>10</mn><mrow><mi>−</mi><mn>10</mn></mrow></msup></mrow><annotation encoding="application/x-tex">8.21\times10^{-10}</annotation></semantics></math>，功差相对值 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>8.11</mn><mo>×</mo><msup><mn>10</mn><mrow><mi>−</mi><mn>12</mn></mrow></msup></mrow><annotation encoding="application/x-tex">8.11\times10^{-12}</annotation></semantics></math>，最大反力差 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>1.10</mn><mo>×</mo><msup><mn>10</mn><mrow><mi>−</mi><mn>9</mn></mrow></msup></mrow><annotation encoding="application/x-tex">1.10\times10^{-9}</annotation></semantics></math> N。<strong>这里只确认截断方程平衡。峰力和耗能未达到跨阶收敛。</strong></p>
 <p>零预压下两条路径都到达 H95 末点，得到不同的截断解。两条解每周期开合各六次，计入粘着和滑移后，周期事件数分别为 24 和 26。以激励为相位基准，峰力均约 38.96 N，同相位的瞬时力最大差却约 4.98 N。把刚度分别扰动 ±0.1% 和 ±1% 再返回，各自位移复系数变化均小于 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>4</mn><mo>×</mo><msup><mn>10</mn><mrow><mi>−</mi><mn>10</mn></mrow></msup></mrow><annotation encoding="application/x-tex">4\times10^{-10}</annotation></semantics></math> μm。均匀时域回放由 8192 加密至 2,097,152 点，保留力系数的 RMS 差从约 0.0021 N 降到 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>1.6</mn><mo>×</mo><msup><mn>10</mn><mrow><mi>−</mi><mn>6</mn></mrow></msup></mrow><annotation encoding="application/x-tex">1.6\times10^{-6}</annotation></semantics></math> N 以内。两条轨道均有约 30% 的带外力。去掉最后一阶直接重解 H94，两次均失败。</p>
 <p>1.5 N 时也有两组 H95 结果。轴向幅值 0.61225 和 0.61198 μm 很接近，摩擦耗能却分别为 0.04262 和 0.05384 μJ。两组通过全场回代，仍不能断言它们能在时域稳定存在。判断不同阶次的分支归属，应结合完整位移、反力和每个事件，不能只比较频响峰值。</p>
+<h2>再多保留一阶，结论会变吗？</h2>
+<p>固定 2963 Hz 和最高刚度，H96、H97 各自从最低刚度走完路径后才校正末点的反力。两个阶次独立延拓，不假定属于同一支。下表为 <code>predict</code>，每周期事件包括开合、粘着与滑移方向的切换，跨越零相位的同一段只计一次。</p>
+<table>
+<colgroup>
+<col style="width: 12%" />
+<col style="width: 12%" />
+<col style="width: 12%" />
+<col style="width: 12%" />
+<col style="width: 12%" />
+<col style="width: 12%" />
+<col style="width: 12%" />
+<col style="width: 12%" />
+</colgroup>
+<thead>
+<tr>
+<th style="text-align: right;">预压 N</th>
+<th style="text-align: right;">H</th>
+<th style="text-align: right;">完成目标</th>
+<th style="text-align: right;">轴向基波 μm</th>
+<th style="text-align: right;">法向峰力 N</th>
+<th style="text-align: right;">周期耗能 μJ</th>
+<th style="text-align: right;">事件数</th>
+<th style="text-align: right;">带外力 RMS 占比</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: right;">4</td>
+<td style="text-align: right;">96</td>
+<td style="text-align: right;">25/25</td>
+<td style="text-align: right;">0.42456</td>
+<td style="text-align: right;">29.70</td>
+<td style="text-align: right;">0.04001</td>
+<td style="text-align: right;">40</td>
+<td style="text-align: right;">27.07%</td>
+</tr>
+<tr>
+<td style="text-align: right;">4</td>
+<td style="text-align: right;">97</td>
+<td style="text-align: right;">25/25</td>
+<td style="text-align: right;">0.42560</td>
+<td style="text-align: right;">29.51</td>
+<td style="text-align: right;">0.04003</td>
+<td style="text-align: right;">32</td>
+<td style="text-align: right;">26.40%</td>
+</tr>
+<tr>
+<td style="text-align: right;">1.5</td>
+<td style="text-align: right;">96</td>
+<td style="text-align: right;">25/25</td>
+<td style="text-align: right;">0.61216</td>
+<td style="text-align: right;">35.84</td>
+<td style="text-align: right;">0.04533</td>
+<td style="text-align: right;">23</td>
+<td style="text-align: right;">30.39%</td>
+</tr>
+<tr>
+<td style="text-align: right;">1.5</td>
+<td style="text-align: right;">97</td>
+<td style="text-align: right;">25/25</td>
+<td style="text-align: right;">0.61156</td>
+<td style="text-align: right;">35.57</td>
+<td style="text-align: right;">0.05263</td>
+<td style="text-align: right;">18</td>
+<td style="text-align: right;">29.01%</td>
+</tr>
+<tr>
+<td style="text-align: right;">0</td>
+<td style="text-align: right;">96</td>
+<td style="text-align: right;">25/25</td>
+<td style="text-align: right;">0.72361</td>
+<td style="text-align: right;">38.56</td>
+<td style="text-align: right;">0.07766</td>
+<td style="text-align: right;">30</td>
+<td style="text-align: right;">30.20%</td>
+</tr>
+<tr>
+<td style="text-align: right;">0</td>
+<td style="text-align: right;">97</td>
+<td style="text-align: right;">23/25</td>
+<td style="text-align: right;">—</td>
+<td style="text-align: right;">—</td>
+<td style="text-align: right;">—</td>
+<td style="text-align: right;">—</td>
+<td style="text-align: right;">—</td>
+</tr>
+</tbody>
+</table>
+<p>1.5 N 时两解的轴向基波仅差约 0.10%，按 H96 作分母，耗能却相差约 16%。4 N 时连耗能都接近，事件数仍相差 8。<strong>接近的标量不能确认相同的接触历程。</strong> 这些差异可能同时含有截断影响和解支选择的影响。</p>
+<p>零预压再用 <code>adaptive</code> 对照，H96 也得到 30 个事件和相近的峰力、耗能，H97 同样只到 23 个目标点。两种算法都没有得到 H97 末点，无法据此推断解消失。上述六个已完成末点分别通过整环重建，相对压力载荷残差均低于 8.24×10⁻¹⁰，反力系数差均低于 1.72×10⁻⁹ N。</p>
 <h2>5　如何复算</h2>
 <p>先按<a href="../research/mistuning/impeller.md">输入说明</a>准备修正网格和压力。一次建立 H95 的直流及 95 个正频率场，共约 4.7 GB，可复用到较低阶。若仅作教学试算，可改用新目录并先算 H23。<code>--samples</code> 只改变独立时域回放。命令行对任一未完成的目标返回非零状态。</p>
 <pre class="bash"><code>python -m unittest tests.test_port_prediction tests.test_impeller_stiffness tests.test_impeller_joint tests.test_refine_reaction
@@ -11897,6 +11987,7 @@ for p in (0., 1.5, 4.):
         cycle = run.contact_cycle(law, q)
         print(abs(y[1, 0])*1e6, cycle.normal_peak, cycle.loss, run.force_tail(cycle, r))</code></pre>
 <p>上面的代码只重放端口。要独立恢复整环，调用 <code>part, rows = joint.structure("pardiso")</code>，再将 <code>(joint.field(folder, 2963., h, full=True) for h in range(len(q)))</code> 作为最后一个参数传入 <code>joint.verify(part, rows, ports, law, (q, r, y), fields)</code>。生成器只能使用一次。</p>
+<p>复算相邻阶次时，用新目录 <code>fields97</code> 和 <code>--order 97</code> 准备线性场。示例中将读取范围改为 <code>range(98)</code>，在同一组端口上，把 <code>run.path</code> 的阶次分别设为 96、97。仅零预压另跑 <code>adaptive</code>。统计周期事件可用 <code>from nhp.analysis.contact_cycle import _inspect</code> 和 <code>len(_inspect(law, q, matrix_free=True)[1])</code>，这是当前版本的内部诊断接口。</p>
 </section>
 <section id="shroud-loops"><a class="file" href="../docs/shroud_loops.md">Markdown 源文 ↗</a><h1>失谐叶盘上怎样找到细小的闭合解支？</h1>
 <p><strong>一条频响曲线穿过某个频率多少次，取决于观察哪条解支，以及是否分辨出其中的窄折返。</strong> 在八叶盘的 3228 Hz 处，一条贯通支给出 7 个解，再追踪四条闭合路径后共得到 27 个不同的周期解。局部一次校正的残差再小，也不能说明已找全。</p>
