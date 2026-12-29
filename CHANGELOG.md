@@ -34,6 +34,14 @@ python -m docs.build_pages
 
 </details>
 
+## 2026-12-30 · 大规模稀疏残差的 CSR 行批次
+
+**影响** 四条分批路径先在 Python 整数域判断尾界，再用行指针同类型的键二分查找，避免 int32 指针在每批中重复扩宽。分批次序、整行约束、舍入复核与双残差标准保持原样。新增大规模制造载荷的分阶段对照。
+
+**复核** 运行 `python -m unittest tests.test_residual_batches`。本轮六模块 85 通过，禁用显卡的 5 项另计。Utemp20m 交替三组单线程对照，16 步轨迹和非计时字段一致，建立中位 260.02 降到 8.08 秒，迭代未见提速，两版均未达到目标容差。
+
+- [831e2eb](https://github.com/tianshao1992/nhp/commit/831e2eb3151573e9a03f98655928ec082751c23f) Avoid widening the full CSR pointer array on every residual batch
+
 ## 2026-12-30 · 相邻谐波阶的往返与接触耗能核对
 
 **影响** 为零预压 TD-13 固定刚度试验增加末阶柔度延拓、切线初值开关与逐步 CSV。两侧独立建立初始解，降阶须重解保留系数并核验反力和切换历史。
