@@ -34,6 +34,14 @@ python -m docs.build_pages
 
 </details>
 
+## 2026-12-30 · 合并后的复数回代与短接触交叉验收
+
+**影响** 增加复动态刚度重分解后的转置方向复位、重复 CSR 输入不变性和接触初值预测、Krylov 求解、反力精修的交叉回归。另按原始扫频输入将 B05 下擦边示例的起始频率更正为 8π rad/s。
+
+**复核** 启用 MKL_RT 后相关 34 项通过，未配置时两项新测试中仅 PARDISO 跳过。扩展对照各 84 条，非零频率下错误方向的最小相对残差为 0.00722，间隙事件的最大相位差小于 3e−11 rad。
+
+- [5a703b3](https://github.com/tianshao1992/nhp/commit/5a703b38e9175b12c62c40ca945d5189a43e2dc6) Cover merged solver paths with complex CSR and event-pulse controls
+
 ## 2026-12-30 · TD-13 相邻阶柔度折返与三条 H97 历程
 
 **影响** 用增广运动和反力方程跟踪新一阶柔度的局部极大值，并加入从 H98 独立降阶后原路返回的对照入口。辅助柔度与结构载荷分开记录。
