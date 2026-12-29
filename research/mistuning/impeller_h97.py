@@ -168,14 +168,35 @@ def explore(ports):
     raise ArithmeticError("Original path failed before its 23rd target")
 
 
+def verify_sections(directory, ports, points, solver):
+    """Reassemble the prestressed sector once, then recover 98 fields per section."""
+    targets = 5 * np.logspace(0, 6, 49)[45:]
+    if len(points) != len(targets) or any(
+        p.ky != k or len(p.solution[0]) != 98 for p, k in zip(points, targets)
+    ):
+        raise ValueError("Expected the four exact H97 target sections")
+    part, rows = joint.structure(solver)
+    arc = StiffnessArc(ports, 97, 0.0, scale=0.018)
+    print("section k combined_rel balance_rel force_N input_uJ damping_uJ contact_uJ pressure_rel")
+    for point in points:
+        fields = (joint.field(directory, 2963.0, h, full=True) for h in range(98))
+        metrics = joint.verify(part, rows, ports, arc._law(point.ky), point.solution, fields)
+        print("verified", point.ky, *metrics, flush=True)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("directory", type=Path, help="TD-13 linear fields through H97")
+    parser.add_argument("--verify", action="store_true", help="Recover all four complete FE fields")
+    parser.add_argument("--solver", choices=("scipy", "pardiso"), default="scipy")
     args = parser.parse_args()
     fields = (joint.field(args.directory, 2963.0, h) for h in range(98))
     mass = np.zeros(13)
     mass[0] = 1e-3
-    explore(joint.Ports.from_fields(fields, 2963.0, mass))
+    ports = joint.Ports.from_fields(fields, 2963.0, mass)
+    points = explore(ports)
+    if args.verify:
+        verify_sections(args.directory, ports, points, args.solver)
 
 
 if __name__ == "__main__":
