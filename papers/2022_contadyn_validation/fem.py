@@ -10,9 +10,8 @@ import numpy as np
 from scipy.optimize import brentq
 
 from nhp.forces.analytic.fourier import basis
-from nhp.forces.events import find_crossings
 from papers.disk import problem
-from papers.response import amplitude, contact, solve
+from papers.response import amplitude, contact, solve, turning_phases
 
 PAPER = "2022_contadyn_validation"
 HZ = 2800.0
@@ -21,8 +20,8 @@ KN = 0.22  # N/µm
 
 
 def minimum(normal):
-    """在 Fourier 极值相位取最小值 / Include every stationary phase, even near grazing."""
-    phases, _, _ = find_crossings(normal)
+    """在 Fourier 极值相位取最小值 / Evaluate turning points even without a sign change in the gap."""
+    phases = turning_phases(normal)
     return np.min(basis(phases, len(normal)) @ normal.ravel())
 
 

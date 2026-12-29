@@ -7,6 +7,34 @@ from scipy.optimize import brentq
 
 from nhp import ArcLengthSolver, NewtonSolver, SolverError
 from nhp.forces.analytic.friction import prepare, state_durations
+from nhp.forces.events import find_crossings
+
+
+def turning_phases(q):
+    """Find displacement extrema, even on a fully closed high-order channel.
+
+    The gap event detector may return only crossing brackets. Its fixed cuts
+    are not a list of stationary phases. Instead bracket sign changes of g'.
+    """
+    q = np.asarray(q)
+    if (
+        q.ndim != 2
+        or q.shape[1] != 2
+        or not len(q)
+        or q.dtype.kind not in "fiu"
+        or not np.isfinite(q).all()
+    ):
+        raise ValueError("Expected finite cosine-sine pairs, including DC")
+    h = np.arange(len(q), dtype=float)
+    slope = np.column_stack((h * q[:, 1], -h * q[:, 0]))
+    if not np.any(slope):
+        return np.array([0.0])
+    phases, moving, _ = find_crossings(slope, slip_rate=True)
+    # Represent the periodic cut once. A nonconstant orbit must turn.
+    turns = phases[:-1][moving[:-1]]
+    if len(turns) < 2:
+        raise ArithmeticError("unresolved stationary phases")
+    return turns
 
 
 def solve(hb, hz, seed=None):

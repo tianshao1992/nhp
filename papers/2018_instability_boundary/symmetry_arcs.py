@@ -16,6 +16,7 @@ from nhp.forces.analytic.fourier import basis
 from nhp.forces.analytic.gap import prepare
 from nhp.forces.events import find_crossings
 from papers.disk import ALPHA, BETA
+from papers.response import turning_phases
 
 from .bloch import KN, PAPER, normal_modes
 from .full_symmetry import (
@@ -76,9 +77,8 @@ def contact_state(x):
             speed = min(speed, min(abs(basis(cuts, len(x), order=1) @ q.ravel())))
         elif np.all(closed):
             persistent += 1
-        extrema = phase[~moving]
-        if len(extrema):
-            clearance = min(clearance, min(abs(basis(extrema, len(x)) @ q.ravel())))
+        extrema = turning_phases(q)
+        clearance = min(clearance, min(abs(basis(extrema, len(x)) @ q.ravel())))
     if not (1e-6 < speed < np.inf and clearance > 1e-8):
         raise ArithmeticError("unresolved or tangential contact switch")
     return dict(speed_um_rad=speed, closed_joints=persistent)
@@ -200,7 +200,7 @@ def graze(model, x):
     for j in (0, 2):
         q = np.stack((x[:, j].real, -x[:, j].imag), axis=1)
         q[0, 0] += P / KN
-        cuts = find_crossings(q)[0]
+        cuts = turning_phases(q)
         values = basis(cuts, len(x)) @ q.ravel()
         i = np.argmin(values)
         minima.append((values[i], cuts[i], j))

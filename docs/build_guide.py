@@ -64,6 +64,7 @@ CHAPTERS.extend(
         ("impeller-stiffness", "大刚度预测与截断力谱", DOCS / "impeller_stiffness.md"),
         ("impeller-arc", "力坐标与刚度折返", DOCS / "impeller_arc.md"),
         ("impeller-h97", "零预压下的另一条刚度路径", DOCS / "impeller_h97.md"),
+        ("turning-phases", "高阶位移极值与擦碰临界点", DOCS / "turning_phases.md"),
         ("shroud-loops", "叶冠开离、闭合解支和极窄折返", DOCS / "shroud_loops.md"),
         (
             "shroud-window",
