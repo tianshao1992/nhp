@@ -7,6 +7,7 @@ from functools import cached_property
 import numpy as np
 
 from ..events import closed_spans, find_crossings
+from ..gap_arc import short_arc
 from ..gap_first import cap_factors, geometry
 from .fourier import basis, interval_matrix, normal_moment, sampled_basis, weights
 
@@ -35,6 +36,14 @@ class _EventChannel:
         self._stiffness = stiffness
         if nh == 2:
             self._first_harmonic(pairs, gap)
+            return
+        arc = short_arc(pairs, gap, np.sign(stiffness))
+        if arc is not None:
+            self._moments = arc.matrix()
+            self._projected_penetration = arc.profile
+            self._endpoint_basis = arc.crossings
+            self._weighted_endpoints = arc.boundary
+            self.force = stiffness * arc.profile
             return
         phases, moving, closed = find_crossings(
             np.sign(stiffness) * self._penetration.reshape(nh, 2)

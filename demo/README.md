@@ -13,6 +13,8 @@ python -m demo.basics.run 05 --derivatives analytic --no-show
 
 教程与基础算例的网页分别在 `demo/results/tutorials/index.html` 和 `demo/results/basics/index.html`。省略 `demo.basics` 后的编号会运行全部 14 本。最后一条命令用同一个 [05 · 单侧间隙 Notebook](basics/05_gap_1d.ipynb) 导出数据和图。可用 `python -m demo.basics.run 05 --help` 查看参数。
 
+[极短接触弧](../docs/short_arc.md) · [70 位精度复算](gap_short_arc.py)
+
 ## 按问题选择
 
 - [基础算例目录](basics/README.md)列出每本的方程类型、谐波阶数和核验值。01–04 讲立方力，05–08 讲间隙，09–12 讲摩擦，13–14 讲转子碰摩与叶片环。

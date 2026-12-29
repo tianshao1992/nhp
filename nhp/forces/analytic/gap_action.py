@@ -4,12 +4,16 @@ import numpy as np
 
 from ..events import closed_spans, find_crossings
 from ..gap import DoubleGap
+from ..gap_arc import short_arc
 from .fourier import IntervalAction, normal_moment
 from .gap import _DoubleEventChannel, _event_parameter, _EventChannel
 
 
 def _one_side(pairs, gap, sign):
     """Project signed penetration and sum interval spectra for the tangent."""
+    arc = short_arc(pairs, gap, sign)
+    if arc is not None:
+        return arc.profile, arc
     nh = len(pairs)
     c = pairs.flatten()
     c[0] -= gap

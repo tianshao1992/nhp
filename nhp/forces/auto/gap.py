@@ -6,6 +6,7 @@ import numpy as np
 import torch
 
 from ..events import closed_spans, find_crossings
+from ..gap_arc import NODES, QUADRATURE, local_terms, short_arc
 from ..gap_first import cap_factors, geometry, intervals
 
 
@@ -30,6 +31,10 @@ def contact_intervals(pairs, *, gap=0.0):
         dc, _, a, b = pairs.detach().cpu().flatten().tolist()
         gap = torch.as_tensor(gap, dtype=pairs.dtype, device=pairs.device)
         return pairs.new_tensor(intervals(dc, a, b, gap.detach().item())).reshape(-1, 2)
+    gap = torch.as_tensor(gap, dtype=pairs.dtype, device=pairs.device).detach().item()
+    arc = short_arc(pairs.detach().cpu().numpy(), gap, 1)
+    if arc is not None:
+        return pairs.new_tensor(arc.intervals()).reshape(-1, 2)
     phases, _, closed = find_crossings(penetration.detach().cpu().numpy())
     left, right = closed_spans(closed)
     return pairs.new_tensor(np.column_stack((phases[left], phases[right])))
@@ -48,7 +53,12 @@ def project_gap(pairs, stiffness, *, gap=0.0):
     if len(pairs) == 2:
         gap = torch.as_tensor(gap, dtype=pairs.dtype, device=pairs.device)
         return _first_harmonic(original, pairs, stiffness, gap)
-    signed_pairs = pairs.detach().cpu().numpy() * stiffness.detach().sign().item()
+    sign = stiffness.detach().sign().item()
+    gap = torch.as_tensor(gap, dtype=pairs.dtype, device=pairs.device).detach().item()
+    arc = short_arc(original.detach().cpu().numpy(), gap, sign)
+    if arc is not None:
+        return stiffness * _short_projection(pairs, arc)
+    signed_pairs = pairs.detach().cpu().numpy() * sign
     phases, moving, closed = find_crossings(signed_pairs)
     if not np.any(closed):
         return (pairs * stiffness) * 0.0
@@ -73,6 +83,41 @@ def project_gap(pairs, stiffness, *, gap=0.0):
         phase = phase - torch.where(regular, value, 0.0) / denominator
 
     return project_over_intervals(pairs, phase[:-1][closed], phase[1:][closed], scale=stiffness)
+
+
+def _short_projection(pairs, arc):
+    """Keep the moving endpoints in the Torch graph, including their curvature."""
+    if not len(arc.ends):
+        return pairs if arc.complement else pairs * 0.0
+    new = pairs.new_tensor
+    c, s = new(arc.frame.real), new(arc.frame.imag)
+    orders = new(arc.order)
+    # The detached maximum supplies an accurate forward value. Perturb every
+    # coefficient, including the mean minus the differentiable gap.
+    da, db = (pairs - pairs.detach()).unbind(dim=1)
+    dc, ds = c * da + s * db, c * db - s * da
+    a, b = new(arc.a) + dc, new(arc.b)
+
+    def evaluate(t):
+        angle = t[:, None] * orders
+        even, odd = local_terms(angle, torch.sin, torch.where)
+        sine = angle.sin()
+        value = arc.value + dc.sum() + even @ a + odd @ b + sine @ ds
+        return value, even, sine
+
+    ends = new(arc.ends)
+    for _ in range(2):
+        value, even, sine = evaluate(ends)
+        slope = even @ (orders * b) - sine @ (orders * a) + (even + 1) @ (orders * ds)
+        ends = ends - value / slope
+    half = (ends[1] - ends[0]) / 2
+    points = ends.mean() + half * new(NODES)
+    value, even, sine = evaluate(points)
+    cosine = even + 1
+    basis = torch.stack((cosine * c - sine * s, cosine * s + sine * c), dim=2)
+    cap = half * ((new(QUADRATURE) * value) @ basis.flatten(1)) * new(arc.weights)
+    cap = cap.reshape_as(pairs)
+    return pairs - cap if arc.complement else cap
 
 
 def _first_harmonic(original, pairs, stiffness, gap):
