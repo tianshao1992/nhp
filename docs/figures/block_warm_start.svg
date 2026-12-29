@@ -1,0 +1,69 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="594" viewBox="0 0 1280 594" role="img" aria-labelledby="title desc">
+<title id="title">块 PCG 的原方程残差与热启动步数</title>
+<desc id="desc">左图给出三阶对照。单独解修正方程会报告相对残差 5.59 乘 10 的负九次方，恢复的原方程残差却为 0.50。原方程验收通过时为 4.14 乘 10 的负十六次方。右图为一千零二十四阶固定边界离散薄膜六种初猜的迭代步数。</desc>
+<style>text{font-family:"Microsoft YaHei","Noto Sans CJK SC",sans-serif;fill:#16384b;font-size:20px}.title{font-weight:bold;font-size:26px}.note{font-size:17px;fill:#466173}.num{font-weight:600;font-size:19px;font-variant-numeric:tabular-nums}.grid{stroke:#d5e2e8;stroke-width:1.4}.accent{fill:#006d68}.warning{fill:#a94520}</style>
+<rect width="1280" height="594" fill="#fff"/>
+<rect x="8" y="8" width="618" height="578" rx="16" fill="#f6f9fb" stroke="#d2e1e7"/>
+<rect x="644" y="8" width="628" height="578" rx="16" fill="#f6f9fb" stroke="#d2e1e7"/>
+<text class="title" x="34" y="53">修正方程与原方程的分母不同</text>
+<text class="note" x="34" y="88">三阶系统，初值首项 2²⁷，相对残差按对数标度显示</text>
+<text class="title" x="670" y="53">同一薄膜，六种初值</text>
+<text class="note" x="670" y="88">1,024 个内部节点，四列载荷，双残差容差 10⁻⁸</text>
+<rect x="52" y="137" width="270" height="315" rx="3" fill="#dff1ee"/>
+<text class="note accent" x="322" y="124" text-anchor="middle">验收线 10⁻⁸</text>
+<line x1="52" y1="137" x2="52" y2="452" class="grid"/>
+<text class="note" x="52" y="480" text-anchor="middle">10⁻¹⁶</text>
+<line x1="187" y1="137" x2="187" y2="452" class="grid"/>
+<text class="note" x="187" y="480" text-anchor="middle">10⁻¹²</text>
+<line x1="322" y1="137" x2="322" y2="452" stroke="#00776b" stroke-width="2.5" stroke-dasharray="7 5"/>
+<text class="note" x="322" y="480" text-anchor="middle">10⁻⁸</text>
+<line x1="457" y1="137" x2="457" y2="452" class="grid"/>
+<text class="note" x="457" y="480" text-anchor="middle">10⁻⁴</text>
+<line x1="592" y1="137" x2="592" y2="452" class="grid"/>
+<text class="note" x="592" y="480" text-anchor="middle">1</text>
+<text x="68" y="170">单解修正方程，按初始缺陷归一化</text>
+<line x1="52" y1="200" x2="592" y2="200" stroke="#adbec8" stroke-width="2"/>
+<circle cx="313.470" cy="200" r="9" fill="#597497" stroke="white" stroke-width="2"/>
+<text class="num" x="331.47" y="223" text-anchor="start" style="fill:#597497">5.59 × 10⁻⁹</text>
+<text x="68" y="279">加回初值，按原载荷复核</text>
+<line x1="52" y1="309" x2="592" y2="309" stroke="#adbec8" stroke-width="2"/>
+<circle cx="581.840" cy="309" r="9" fill="#bd5027" stroke="white" stroke-width="2"/>
+<text class="num" x="563.84" y="332" text-anchor="end" style="fill:#bd5027">0.50</text>
+<text x="68" y="388">传入初值，三步后按原载荷复核</text>
+<line x1="52" y1="418" x2="592" y2="418" stroke="#adbec8" stroke-width="2"/>
+<circle cx="72.815" cy="418" r="9" fill="#00756e" stroke="white" stroke-width="2"/>
+<text class="num" x="90.815" y="441" text-anchor="start" style="fill:#00756e">4.14 × 10⁻¹⁶</text>
+<text x="34" y="527" class="note">前两行来自同一次求解。改变分母，结论随之改变。</text>
+<text x="34" y="558" class="note">第三行在原方程上继续修正，直至每一列都达标。</text>
+<line class="grid" x1="814" y1="132" x2="814" y2="452"/>
+<text class="note" x="814" y="480" text-anchor="middle">0</text>
+<line class="grid" x1="911" y1="132" x2="911" y2="452"/>
+<text class="note" x="911" y="480" text-anchor="middle">30</text>
+<line class="grid" x1="1008" y1="132" x2="1008" y2="452"/>
+<text class="note" x="1008" y="480" text-anchor="middle">60</text>
+<line class="grid" x1="1105" y1="132" x2="1105" y2="452"/>
+<text class="note" x="1105" y="480" text-anchor="middle">90</text>
+<line class="grid" x1="1202" y1="132" x2="1202" y2="452"/>
+<text class="note" x="1202" y="480" text-anchor="middle">120</text>
+<text class="note" x="1237" y="480">步</text>
+<text x="793" y="158" text-anchor="end">精确解</text>
+<circle cx="814" cy="151" r="4" fill="#00756e"/>
+<text class="num" x="824" y="158" style="fill:#00756e">0</text>
+<text x="793" y="213" text-anchor="end">单一模态差</text>
+<rect x="814" y="194" width="3.233" height="24" rx="2" fill="#00756e"/>
+<text class="num" x="827.233" y="213" style="fill:#00756e">1</text>
+<text x="793" y="268" text-anchor="end">小扰动</text>
+<rect x="814" y="249" width="174.600" height="24" rx="2" fill="#00756e"/>
+<text class="num" x="998.6" y="268" style="fill:#00756e">54</text>
+<text x="793" y="323" text-anchor="end">省略初值</text>
+<rect x="814" y="304" width="245.733" height="24" rx="2" fill="#597497"/>
+<text class="num" x="1069.733" y="323" style="fill:#597497">76</text>
+<text x="793" y="378" text-anchor="end">显式零初值</text>
+<rect x="814" y="359" width="245.733" height="24" rx="2" fill="#597497"/>
+<text class="num" x="1069.733" y="378" style="fill:#597497">76</text>
+<text x="793" y="433" text-anchor="end">大扰动</text>
+<rect x="814" y="414" width="375.067" height="24" rx="2" fill="#bd5027"/>
+<text class="num" x="1199.067" y="433" style="fill:#bd5027">116</text>
+<text class="note" x="670" y="527">两种零初值的解与步数相同。大扰动额外重启一次。</text>
+<text class="note" x="670" y="558">零步仍要复核初值。步数不能直接换算成用时。</text>
+</svg>

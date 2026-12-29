@@ -46,6 +46,7 @@ CHAPTERS.extend(
         ("examples", "导出与批量对照", DOCS / "examples.md"),
         ("fe", "有限元矩阵接入", DOCS / "fem.md"),
         ("csr-batches", "大矩阵的行指针分批查找", DOCS / "csr_batches.md"),
+        ("block-warm-start", "块 PCG 的非零初值与双残差", DOCS / "block_warm_start.md"),
         ("merged-paths", "复动态刚度与接触脉冲交叉验收", DOCS / "merged_paths.md"),
         ("warp-contact", "Warp 摩擦与非线性迭代", DOCS / "warp_contact.md"),
         ("warp-distributed", "Warp 双切向叶冠与伴随", DOCS / "warp_distributed.md"),

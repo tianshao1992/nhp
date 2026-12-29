@@ -47,11 +47,28 @@ def _directions(solver, p):
     return p @ c, q @ c
 
 
-def block_pcg(solver: PCG, b, *, rtol=1e-8, maxiter=1500):
+def _initial_block(x0, shape, empty):
+    """Keep the supplied host iterate in physical units, including for weak loads."""
+    if x0 is None:
+        return None
+    x = np.asarray(x0)
+    if x.shape != shape or x.dtype.kind not in "iuf":
+        raise ValueError("Expected a finite real initial block with the same shape as b")
+    x = np.array(x, dtype=float, copy=True)
+    if not np.isfinite(x).all():
+        raise ValueError("Expected a finite real initial block with the same shape as b")
+    x[:, empty] = 0.0  # Zero RHS has a known exact solution for SPD A.
+    return x if x.any() else None
+
+
+def block_pcg(solver: PCG, b, *, x0=None, rtol=1e-8, maxiter=1500):
     """Solve AX=B for a narrow host block, reusing a CPU or CUDA PCG instance.
 
     Each step mixes all loads. Both returned residuals are per-column ratios
     on the original host matrix. 零载荷返回零解，每列都达标才报告收敛。
+    Optional x0 is a finite real host block shaped like b. Both final tests
+    use the original load norms, never those of b - A @ x0. A zero initial
+    block follows the original cold path. Inputs are not modified.
     """
     b = np.asarray(b)
     if b.ndim != 2 or b.shape[0] != solver.host.shape[0] or not b.size:
@@ -88,14 +105,22 @@ def block_pcg(solver: PCG, b, *, rtol=1e-8, maxiter=1500):
         nb, ns = _column_norms(rhs), _column_norms(weight * rhs)
         nb[empty] = ns[empty] = 1.0
     xp = solver.xp
-    target, scaled_target = xp.asarray(rtol * nb), xp.asarray(rtol * ns)
     t = solver.t
-    u = xp.zeros(b.shape) if t is None else t @ (t.T @ xp.asarray(rhs))
+    start = _initial_block(x0, b.shape, empty)
+    if start is None:
+        u = xp.zeros(b.shape) if t is None else t @ (t.T @ xp.asarray(rhs))
+    elif t is not None:
+        # Preserve motion outside the coarse space. 粗空间只校正初始缺陷。
+        defect = _checked_residual(
+            solver.host, start, b, solver.scale, rtol * nb * amp, rtol * ns * amp, solver._roundoff
+        )
+        start += _host(t @ (t.T @ xp.asarray(defect / amp))) * amp
+        del defect
     del rhs
     steps = restarts = 0
     unchanged = False
     while True:
-        x = _host(u) * amp
+        x = _host(u) * amp if start is None else start
         true = _checked_residual(
             solver.host, x, b, solver.scale, rtol * nb * amp, rtol * ns * amp, solver._roundoff
         )
@@ -109,12 +134,27 @@ def block_pcg(solver: PCG, b, *, rtol=1e-8, maxiter=1500):
             return BlockPCGResult(x, steps, raw, scaled, restarts, not active.any())
 
         restarts += int(steps > 0)
+        target, scaled_target = rtol * nb, rtol * ns
         if restarts:
+            target = np.minimum(rtol, 0.1 * raw) * nb
+            scaled_target = np.minimum(rtol, 0.1 * scaled) * ns
+        true *= active
+        if start is not None:
+            # 初猜很差时，归一化缺陷的平方仍可能溢出。Scale the correction
+            # and both thresholds together, keeping amp * gain representable.
+            ratio = np.maximum(1.0, np.maximum(raw, scaled))
+            room = bounds.maxexp - np.frexp(amp)[1]
+            gain = np.ldexp(np.ones_like(ratio), np.minimum(np.frexp(ratio)[1] - 1, room))
+            true /= gain
+            # Recheck the sum before chasing digits lost in a large correction.
+            # 只提前回代，最终接受仍用原始载荷和用户容差。
+            target = np.maximum(target, 8 * bounds.eps * raw * nb) / gain
+            scaled_target = np.maximum(scaled_target, 8 * bounds.eps * scaled * ns) / gain
+            u = xp.zeros(b.shape)
+        elif restarts:
             # Accumulate the block correction before adding it to the previous iterate.
             base, u = u, xp.zeros_like(u)
-            target = xp.asarray(np.minimum(rtol, 0.1 * raw) * nb)
-            scaled_target = xp.asarray(np.minimum(rtol, 0.1 * scaled) * ns)
-        true *= active
+        target, scaled_target = xp.asarray(target), xp.asarray(scaled_target)
         r = xp.asarray(true)
         p = solver._precondition(r)
         while steps < maxiter:
@@ -133,7 +173,12 @@ def block_pcg(solver: PCG, b, *, rtol=1e-8, maxiter=1500):
             r *= moving
             z = solver._precondition(r)
             p = z - p @ (q.T @ z)
-        if restarts:
+        if start is not None:
+            # 回到原方程逐列验收。Adding a large correction can lose small digits.
+            start = x + _host(u) * (amp * gain)
+            unchanged = np.array_equal(start, x)
+            del u
+        elif restarts:
             u += base
             unchanged = bool(xp.array_equal(u, base))
             del base
