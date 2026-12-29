@@ -17,6 +17,17 @@ def _column_norms(v):
     return np.array([norm(col, check_finite=False) for col in v.T])
 
 
+def _batch_stop(ptr, start, limit=65536):
+    """Exclusive end row for a CSR batch, including at least one complete row."""
+    # An untyped Python int can make NumPy widen the whole int32 pointer
+    # array for each search. Add in Python and check the end before casting.
+    target = int(ptr[start]) + limit
+    if target >= int(ptr[-1]):
+        return len(ptr) - 1
+    stop = int(ptr.searchsorted(ptr.dtype.type(target), side="right")) - 1
+    return max(start + 1, stop)
+
+
 def _column(a, x, b):
     out = np.empty_like(b)
     ptr = a.indptr
@@ -24,7 +35,7 @@ def _column(a, x, b):
     while start < len(b):
         # End on a complete row. A single wide row may exceed the batch size.
         first = int(ptr[start])
-        stop = max(start + 1, int(np.searchsorted(ptr, first + 65536, side="right")) - 1)
+        stop = _batch_stop(ptr, start)
         entries = slice(first, ptr[stop])
         u, v = a.data[entries], x[a.indices[entries]]
         p, low = _product(u, v)
@@ -51,11 +62,7 @@ def _sum_actions(b, *terms):
     start = 0
     with np.errstate(over="raise", invalid="raise"):
         while start < len(b):
-            stop = min(
-                int(np.searchsorted(a.indptr, int(a.indptr[start]) + 65536, side="right")) - 1
-                for _, a, _ in terms
-            )
-            stop = max(start + 1, stop)
+            stop = min(_batch_stop(a.indptr, start) for _, a, _ in terms)
             parts = []
             for alpha, a, x in terms:
                 if not alpha:
@@ -148,11 +155,8 @@ def _pencil_batches(k, m, shift, x, b, *, segmented):
     limit = 65536 if segmented else 8192
     while start < len(b):
         # One exceptionally wide row can exceed the batch target.
-        stop = min(
-            int(np.searchsorted(p, int(p[start]) + limit, side="right")) - 1
-            for p in (k.indptr, m.indptr)
-        )
-        rows = slice(start, max(start + 1, stop))
+        stop = min(_batch_stop(p, start, limit) for p in (k.indptr, m.indptr))
+        rows = slice(start, stop)
         kp, kr, ki = _complex_terms(k, x, rows)
         mp, mr, mi = _complex_terms(m, x, rows, shift)
         if segmented:
@@ -231,7 +235,7 @@ def _roundoff_limits(a, scale):
     with np.errstate(over="ignore", under="ignore"):
         while start < len(scale):
             first = int(ptr[start])
-            stop = max(start + 1, int(np.searchsorted(ptr, first + 65536, side="right")) - 1)
+            stop = _batch_stop(ptr, start)
             entries = slice(first, ptr[stop])
             weights = np.abs(a.data[entries]) * scale[a.indices[entries]]
             sums = np.add.reduceat(weights, ptr[start:stop] - first)
