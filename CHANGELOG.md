@@ -34,6 +34,14 @@ python -m docs.build_pages
 
 </details>
 
+## 2026-12-30 · 固定界面多阶惯性修正与物理坐标核验
+
+**影响** [固定界面降阶](docs/fem.md)增加 `correction_order` 和 `max_basis_bytes`。沿用未指定阶数时的 `enrich` 行为。增阶复用一次分解，去掉相关方向，限制输出基的保守内存上界。临时块和分解内存另计。
+
+**复核** `python -m research.cuda_fem.correction_order` 在四个频率比较七种阶数，高频仍可有明显场残差。`python -m unittest tests.test_correction_order tests.test_fem_reduction tests.test_pardiso` 在启用 cuDSS 与 oneMKL 的环境中通过 42 项，含秩亏后的设备回代与独立物理坐标检查。
+
+- [6d7f2cd](https://github.com/tianshao1992/nhp/commit/6d7f2cdf49547079f0f8ad38b15c34a48620590a) Add rank-aware dynamic correction orders with one sparse factorization and verified GPU transfers
+
 ## 2026-12-30 · 恒法载的最优预压与独立时域复核
 
 **影响** [两段解析传播](docs/constant_preload.md)将周期波形峰与基频幅值的最优预压分开核验。假设半波反对称，连续下降的半周期内只由粘着转入滑动。
