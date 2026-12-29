@@ -34,6 +34,14 @@ python -m docs.build_pages
 
 </details>
 
+## 2026-12-30 · 极短接触的跨次重算与旧解复核
+
+**影响** 新增 `StiffnessArc.replay`，核对原端口状态与求解设置，再在重建的线性场上局部校正反力。`joint.verify` 可直接对照旧端口位移与新全场接触历程。默认求解与原阈值保持不变。
+
+**复核** 叶轮专项 68 项和文档关联 12 项通过。16 组 H1 扰动含 3 组输入越界拒收。三条 H97 零预压根在重建后仍通过各自的全场与事件核验。同一截断下的多根不证明稳定性或解集完备。
+
+- [9ffec9b](https://github.com/tianshao1992/nhp/commit/9ffec9b72edf589205857bc74e914f3a86d92b95) Revalidate contact equilibria across independently rebuilt port fields
+
 ## 2026-12-30 · TD-13 四个 H97 截面的全场验证
 
 **影响** 为零预压刚度回转路径增加可选的 `--verify`。每个目标从直流到第 97 阶恢复整环位移，复核组合载荷、压力、功平衡、接触切换与重投影反力。默认入口仍只求端口。
