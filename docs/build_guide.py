@@ -42,6 +42,7 @@ CHAPTERS.extend(
         ("check", "大刚度复核表", DOCS / "gap_1d_solver.md"),
         ("lower-grazing", "下擦边的同频解与时域参照", DOCS / "lower_grazing.md"),
         ("grazing-double", "单周期与双周期的同频对照", DOCS / "grazing_double.md"),
+        ("grazing-four", "四周期中的接触消失", DOCS / "grazing_four.md"),
         ("examples", "导出与批量对照", DOCS / "examples.md"),
         ("fe", "有限元矩阵接入", DOCS / "fem.md"),
         ("csr-batches", "大矩阵的行指针分批查找", DOCS / "csr_batches.md"),
