@@ -34,6 +34,14 @@ python -m docs.build_pages
 
 </details>
 
+## 2026-12-30 · 保留最高刚度的拒收记录
+
+**影响** 论文图册对最高试算刚度先配对反力，再分别展示状态、反力回代差与整场残差界。缺项及重复项继续报错，未决行单列，不改变求解器和验收条件。
+
+**复核** 运行 `python -m unittest discover -s tests -p 'test_paper_atlas*.py'`，22 项通过。使用两个固定版本的 2003 年摩擦界面表复核，一版直接回放反力超限，另一版两者均通过。见 `docs/paper_atlas.md`。已重建单页指南和离线网页。
+
+- [53f72c7](https://github.com/tianshao1992/nhp/commit/53f72c7945654d51216860230da1866e7225651b) Pair peak stiffness records before filtering rejected reactions
+
 ## 2026-12-30 · 接触停阶前覆盖已知模态频带
 
 **影响** `AdaptiveContact` 增加可选的 `probe_through`。在 H 阶准备停阶时，试探到 `max(H + probe, probe_through)`，默认沿用相对宽度。以 Fourier 基频换算阶次，试探只能否决停阶，不能替代平衡解。
