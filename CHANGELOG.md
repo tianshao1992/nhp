@@ -34,6 +34,14 @@ python -m docs.build_pages
 
 </details>
 
+## 2026-12-30 · 用两族的频率裕量检查简并
+
+**影响** [20 叶盘](research/mistuning/blisk20.md)的 `check_family` 在排序前检查各节径两根的频率、残差和分离裕量。仅由舍入造成的正间距可能被拒收。残差半宽是筛查尺度，不能当作特征值误差界。
+
+**复核** `python -m unittest tests.test_blisk20 tests.test_wave_mistuning tests.test_research_fem` 通过 24 项。固定单数值线程与公开输入运行 `python -m research.mistuning.blisk20 <folder> --stationary --rotating --solver pardiso`，静止和 10,000 rpm 的排名复核均通过。合成环体零扰动和非零扰动共 20 组对照中，四组舍入误判被拒收，其余通过。
+
+- [ee2cde0](https://github.com/tianshao1992/nhp/commit/ee2cde0415bf28d608a196c5646c4be541dfe72b) Reject unresolved modal doublets before ranking the first blisk family
+
 ## 2026-12-30 · 将补偿 CSR 运算保留在 Warp 设备缓冲区中
 
 **影响** `CompensatedCSR.apply_device(x, low, out, tail)` 在调用方管理的二维连续实双精度数组上执行。检查设备、类型、形状与输出重叠。CUDA 使用当前流，调用方管理缓冲存活、有限性与同步。原主机返回接口保留。
