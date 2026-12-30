@@ -34,6 +34,14 @@ python -m docs.build_pages
 
 </details>
 
+## 2026-12-30 · 稀疏平衡中的状态更新与乘积补偿
+
+**影响** `compensated_add` 保留双分量向量或列块，`accurate_residual` 可用 `low=` 独立复核实 CSR。可选的 `CompensatedCSR` 在 Warp CPU 或 CUDA 上对实矩阵和实、复状态分别计算，保留两部分主机输出。现有求解器默认路径不变。
+
+**复核** 已运行 `test_warp_compensated.py`、相关 Warp 与残差测试、教程示例和 `python -m research.sparse_solvers.compensated --size 1048576` 的 CPU 与 CUDA 对照。正定反例分别隔离乘积和更新误差。热环的零残差只适用于所构造的二进制输入。尾项仍会舍入，未做计时结论。
+
+- [904c3bd](https://github.com/tianshao1992/nhp/commit/904c3bddd093225d571264c323749537521f803e) Keep sub-ulp updates through Warp CSR products and check against split host sums
+
 ## 2026-12-30 · 短滑移的时长和真实面板宽度
 
 **影响** `replay_contact` 增加可选分辨率检查。保留原层数，必要时追加切换及邻段二分，计入滑移转粘着时前一面板和相邻两层的历史变化。未采到事件或层数不足则拒收。返回的网格宽度不保证发现所有事件。
