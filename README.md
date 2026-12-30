@@ -2,6 +2,8 @@
 
 # nhp · 非线性振动的谐波平衡求解器
 
+**[进入 NHP 研习室](docs/academy/index.html)**　下载仓库后用浏览器打开 `docs/academy/index.html`，通过 131 节讲义、25 个可调实验和 293 项算例入口学习求解器。无需启动服务器。[使用方法及复核](docs/academy/README.md)
+
 **Nonlinear Harmonic Balance in PyTorch**　[English](README.en.md) · [更新日志](CHANGELOG.md) · [四本入门教程](demo/tutorials/README.md) · [14 本基础算例](demo/basics/README.md) · [叶冠摩擦与 CPU/GPU 实测](research/benchmarks/README.md) · [工业算例下载与测试](research/benchmarks/industrial/README.md) · [算例解析](docs/showcase.md) · [图解入门](docs/README.md) · [数值实验](docs/methods/README.md) · [论文逐图对照](papers/README.md) · [探索中的算例](research/README.md)
 
 **大型系统求解**　[RTX 3090 与 A40 单卡复测](research/benchmarks/gpu_validation/README.md)从三维弹性多重网格、分区 Schur 迭代和摩擦接触扫参出发，给出固定版本的复算命令、千万自由度测试和内存预算。

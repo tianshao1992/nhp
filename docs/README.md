@@ -1,5 +1,7 @@
 # 从两块质量到一条非线性频响
 
+[交互研习室](academy/index.html) · [学习路线与研究作业](academy/index.html#about) · [代码地图](academy/index.html#map) · [逐例教学](academy/index.html#cases) · [复算与版本](academy/README.md)
+
 [主页](../README.md) · [更新日志](../CHANGELOG.md) · [算例导航](../demo/README.md) · [有限元计时](../research/benchmarks/README.md) · [三个进阶算例](showcase.md) · [宽域寻峰与双分离](contact_wide.md) · [立方弹簧的孤立环](cubic_isola.md) · [可运行脚本](../demo/workflow.py) · [数值实验](methods/README.md) · [离线图文版](guide.html)
 
 [最优预压的偏差从哪里来](constant_preload.md) · [独立分段传播与时域复核](../papers/2006_direct_resonance/optimal_preload.py)
