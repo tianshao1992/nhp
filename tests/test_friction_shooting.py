@@ -125,3 +125,56 @@ class EventShootingTests(unittest.TestCase):
             model.solve(SEED, PHASE, 1024, eps=1e-19)
         with self.assertRaisesRegex(ValueError, "resolvable"):
             events.solve(SEED, PHASE, eps=1e-19)
+
+
+class LocalContactTests(unittest.TestCase):
+    # Rounded three-arc guess, not a converged solution.
+    phase = 4.07
+    seed = np.array([-0.42, -0.44, -0.45, -0.39, 0.34, 0.58])
+
+    def test_stiff_contact_uses_elapsed_phase_and_checks_work(self):
+        controls, eps = case.accuracy(True)
+        model = case.Replay(1e8)
+        with self.assertRaisesRegex(ArithmeticError, "friction radius"):
+            case.Events(model, **controls).solve(self.seed, self.phase, eps=eps)
+        obj = case.Events(model, local_contact=True, **controls)
+        x, row = obj.solve(self.seed, self.phase, eps=eps)
+        self.assertEqual(row["arcs"], 3)
+        self.assertLess(row["closure_um"], 1e-8)
+        self.assertLess(row["balance_uJ"], 1e-10)
+        self.assertAlmostEqual(row["work_uJ"], 1.09079341e-8, delta=1e-13)
+        self.assertAlmostEqual(row["slip_work_uJ"], row["work_uJ"], delta=1e-13)
+        self.assertAlmostEqual(row["normal_um"], 0.03173315, delta=1e-6)
+        self.assertAlmostEqual(row["radius"], 2.5309253, delta=2e-4)
+        # Independent short-time integration, not subtraction of full phases.
+        self.assertAlmostEqual(row["slip_rad"], 1.20052105e-13, delta=2e-18)
+        durations = []
+        y, times = obj.cycle(x, self.phase, durations=durations)
+        self.assertEqual(len(durations), 3)
+        self.assertEqual(min(durations), row["slip_rad"])
+        self.assertAlmostEqual(y[10], self.phase + 2 * np.pi, places=10)
+        for duration, (a, b, c, tail) in zip(durations, times, strict=True):
+            self.assertTrue(self.phase < a < b < c < y[10])
+            self.assertTrue(0 < tail < duration)
+            self.assertLess(abs(duration - (c - b)), 3 * np.spacing(c))
+
+    def test_local_coordinates_keep_the_resolution_limit(self):
+        controls, eps = case.accuracy(True)
+        event = case.Events(case.Replay(2e8), local_contact=True, **controls)
+        with self.assertRaisesRegex(ArithmeticError, "too short"):
+            event.solve(self.seed, self.phase, eps=eps)
+        with self.assertRaises(ValueError):
+            case.Events(case.Replay(1e8), local_contact="false")
+
+    def test_local_replay_matches_resolved_physical_states(self):
+        model = case.Replay(1e6)
+        a = case.Events(model, rtol=1e-12)
+        b = case.Events(model, rtol=1e-12, local_contact=True)
+        old, new = [], []
+        y, t = a.cycle(self.seed, self.phase, closures=old)
+        z, s = b.cycle(self.seed, self.phase, closures=new)
+        self.assertEqual(len(t), 3)
+        np.testing.assert_allclose(y[:6], z[:6], atol=1e-9, rtol=0)
+        np.testing.assert_allclose(old, new, atol=1e-9, rtol=0)
+        np.testing.assert_allclose(t, s, atol=1e-9, rtol=0)
+        self.assertAlmostEqual(y[11], z[11], delta=1e-12)

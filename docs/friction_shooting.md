@@ -89,6 +89,61 @@ H3、H7 的直接校正均重复了 H5 找到的四段闭合解。三条轨道�
 
 在 $10^4$ 处，[固定谐波模型](shroud_stiffness.md)的 H15、H255 耗能分别约为三段闭合时域解的 4.39 倍、1.0056 倍。耗能接近只提供一项证据。要确认支路仍需检验整个轨道。粗细两套延拓在约 $4.64\times10^7$ N/μm 都因入滑半径无法可靠分辨而停止。代码以位移量级浮点间距的 4096 倍检查入滑压入量，并检查接近量与切力反推值的一致性。这是本实现的保护阈值。固定 H7 的[混合反力校正](mixed_reaction.md)即使能通过 $10^{13}$，仍不能说明真实时域滑移已得到分辨。
 
+### 以闭合位移和滑移起点为原点
+
+这是上述三自由度专例的显式选项。默认路径保留原坐标和拒收判据。高刚度下，闭合前后的位移都约为零点几微米，入滑时的压入量却可能小到 $10^{-13}$ μm。把微小的增量加到总位移上再相减，会使粘着段的判别和短滑移时长都受舍入影响。
+
+令 $x_c$ 是闭合事件的实际位移，$B$ 为法向行，$E$ 为含切向刚度的两行。先检查闭合误差 $|h_c|\le5\times10^{-14}$ μm。粘着阶段使用
+
+$$
+u=x-x_c,\quad h_c=\delta+Bx_c,\quad
+h=h_c+Bu,\quad T=Eu,\quad h_*=\frac{\|T\|}{\mu k_n}.
+$$
+
+保留事件定位留下的 $h_c$。动力学、外力功和第二斑块检查都使用 $x_c+u$。在入滑点用弹性切力确定 $h_*$。位移尺度取 $s=\max(|h_c|,\|u\|_\infty,\sum_i|B_i u_i|)$，要求 $h_*$ 至少有该尺度下 4096 个浮点间距，并满足 $|h-h_*|\le10^{-10} h_*+5\times10^{-14}$ μm。该尺度检查针对实际参与相加的量。它不能替代积分收敛检查。
+
+滑移时把相位变量改为从入滑起算的 $\Delta\theta$，在外力和傅里叶积分中仍使用 $\theta_s+\Delta\theta$。返回的事件坐标仍为绝对相位。`slip_rad` 取独立累计的滑移时长加上线性尾段，最短段仍须达到终止相位尺度下的 64 个浮点间距。需要逐段时长时可以向 `cycle` 传入空列表 `durations`。一次事件回放仍只分三类弧段，没有新增全周期均匀细网格。
+
+#### 只改变坐标和时间的表示
+
+固定下面两位小数初值和截面。每一行内保留相同的容差、尾段和扰动。表内耗能单位为 μJ，时长单位为 rad。
+
+| 法向刚度 N/μm | 精度 | 原坐标 | 闭合增量与局部时钟 |
+|---|---|---|---|
+| $10^6$ | 加密 | 耗能 1.092390×10⁻⁶ | 耗能 1.092390×10⁻⁶ |
+| $10^7$ | 加密 | 最短滑移 3.79252×10⁻¹² | 最短滑移 3.79371×10⁻¹² |
+| $10^8$ | 常规 | 入滑半径拒收 | 能量检查拒收 |
+| $10^8$ | 加密 | 入滑半径拒收 | 最短滑移 1.20052105×10⁻¹³，耗能 1.09079341×10⁻⁸ |
+| $2\times10^8$ | 加密 | 入滑半径拒收 | 时长检查拒收 |
+
+~~~python
+from importlib import import_module
+import numpy as np
+
+fs = import_module("papers.2003_friction_interface.friction_shooting")
+seed = np.array([-.42, -.44, -.45, -.39, .34, .58])
+options, eps = fs.accuracy(True)
+for local in (False, True):
+    model = fs.Events(fs.Replay(1e8), local_contact=local, **options)
+    try:
+        state, row = model.solve(seed, 4.07, eps=eps)
+    except ArithmeticError as exc:
+        print(local, exc)
+        continue
+    times = []
+    model.cycle(state, 4.07, durations=times)
+    print(local, row["work_uJ"], row["radius"], min(times))
+~~~
+
+独立检查对粘着段做高精度线性状态转移，对滑移段用固定步长四阶 Runge–Kutta 加密。$10^8$ 这一根最短段约为 $1.20052105\times10^{-13}$ rad，耗能约为 $1.09079341\times10^{-8}$ μJ。周期映射谱半径约为 2.531，大于 1。算出闭合轨道并不表示它会吸引周围的初值。这个结果只涉及指定的三次闭合轨道。其他初猜可能落在四次闭合轨道上。
+
+下面从 H15 初猜校正到 $k_n=192$ 的三次闭合状态，再沿刚度继续。69 个延拓点到达 $10^8$。另一个从 $10^4$ 直接起算的 H15 初猜没有闭合，仍保留在失败列。两条路径应分开读。输出文件在精度后缀之后增加 `_local`，与默认路径分开。可用[回归测试](../tests/test_friction_shooting.py)复核通过和拒收。
+
+~~~shell
+python -m papers.2003_friction_interface.friction_shooting --refine --local-contact --until 1e8 --step 0.2
+python -m unittest tests.test_friction_shooting
+~~~
+
 ## 5　复算
 
 ~~~bash

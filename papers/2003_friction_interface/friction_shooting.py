@@ -13,7 +13,7 @@ from .friction_replay import Replay, perturbations, save, seeds
 class Events:
     """Special regime: patch 2 stays open, each closure sticks then slides until lift-off."""
 
-    def __init__(self, model, *, panels=48, rtol=1e-10, tail=1e-6):
+    def __init__(self, model, *, panels=48, rtol=1e-10, tail=1e-6, local_contact=False):
         if not 0 < model.mu < np.inf or not 0 < model.kn < np.inf:
             raise ValueError("Positive friction and normal stiffness required")
         if (
@@ -23,6 +23,9 @@ class Events:
             or not 0 < tail < 0.01
         ):
             raise ValueError("Invalid phase panels, tolerance or slip cutoff")
+        if type(local_contact) is not bool:
+            raise ValueError("Expected a boolean local_contact flag")
+        self.local_contact = local_contact
         self.m = model
         self.B, self.E = model.B[0], model.kt * model.B[1:3]
         self.r = model.mu * model.kn
@@ -48,8 +51,12 @@ class Events:
         out[11] = 0  # Irreversible friction work accumulates only on sliding arcs.
         return out
 
-    def cycle(self, initial, phase, *, closures=None):
-        """Return [x,v,friction work,net external work,cosine,sine,θ,slip work] and arc times."""
+    def cycle(self, initial, phase, *, closures=None, durations=None):
+        """Return [x,v,friction work,net work,cosine,sine,θ,slip work] and absolute arc times.
+
+        If supplied, durations collects each sliding interval including its linear tail.
+        The local_contact variant measures this interval from a zero clock.
+        """
         m = self.m
         if (
             np.shape(initial) != (6,)
@@ -69,7 +76,7 @@ class Events:
         steps = []
         zero = np.zeros(2)
 
-        def integrate(rhs, y, span, event=None, direction=None):
+        def integrate(rhs, y, span, event=None, direction=None, origin=None):
             def turning(_, u):
                 return self.B @ u[3:6]
 
@@ -88,18 +95,22 @@ class Events:
                 rtol=self.rtol,
                 atol=0.005 * self.rtol,
             )
+            # Only the sticking displacement may be relative to the closure.
+            x = sol.y[:3] if origin is None else sol.y[:3] + origin[:3, None]
             if (
                 not sol.success
                 or not np.isfinite(sol.y).all()
-                or np.max(m.B[3] @ sol.y[:3] + m.delta[1]) >= -1e-8
+                or np.max(m.B[3] @ x + m.delta[1]) >= -1e-8
             ):
                 raise ArithmeticError("Unresolved arc or second contact")
             # A step can hide two crossings. Inspect extrema before accepting the arc.
             for u in sol.y_events[1]:
-                if m.B[3] @ u[:3] + m.delta[1] >= -1e-8:
+                pos = u[:3] if origin is None else origin[:3] + u[:3]
+                if m.B[3] @ pos + m.delta[1] >= -1e-8:
                     raise ArithmeticError("Second contact near closure")
             for u in sol.y_events[0]:
-                if (1 if direction == 1 else -1) * self.gap(u) >= -1e-10:
+                gap = self.gap(u) if origin is None else self.gap(origin) + self.B @ u[:3]
+                if (1 if direction == 1 else -1) * gap >= -1e-10:
                     raise ArithmeticError("Unresolved normal extremum")
             return sol.y[:, -1], sol.status == 1
 
@@ -123,26 +134,50 @@ class Events:
             if c <= 0:
                 raise ArithmeticError("Immediate slip on recontact")
 
-            def stick(_, y):
-                return self.flow(y, y[10], self.E @ (y[:3] - base[:3]), m.kn * self.gap(y))
+            local = self.local_contact
+            gap0 = self.gap(base)
+            if local:
+                if abs(gap0) > 5e-14:
+                    raise ArithmeticError("Unresolved closure gap")
+                y[:3] = 0.0
 
-            def yield_surface(s, y):
+            def gap(z):
+                # Carry the actual event residual. Do not project the closure.
+                return gap0 + self.B @ z[:3] if local else self.gap(z)
+
+            def traction(z):
+                return self.E @ (z[:3] if local else z[:3] - base[:3])
+
+            def stick(_, z):
+                physical = z
+                if local:
+                    physical = z.copy()
+                    physical[:3] += base[:3]
+                return self.flow(physical, z[10], traction(z), m.kn * gap(z))
+
+            def yield_surface(s, z):
                 if s == 0:
                     return c
-                return (self.r * self.gap(y) - np.linalg.norm(self.E @ (y[:3] - base[:3]))) / s
+                return (self.r * gap(z) - np.linalg.norm(traction(z))) / s
 
-            y, hit = integrate(stick, y, end - y[10], yield_surface, -1)
+            y, hit = integrate(stick, y, end - y[10], yield_surface, -1, base if local else None)
             if not hit:
                 raise ArithmeticError("Missing slip entry")
             start = y[10]
-            u = self.E @ (y[:3] - base[:3])
-            # R = μ kn h. Use the elastic force at yield to avoid cancellation in h.
+            u = traction(y)
+            # R = μ kn h. Check resolution on the terms used to form the gap.
             initial_gap = np.linalg.norm(u) / self.r
+            scale = max(abs(m.delta[0]), np.max(abs(y[:3])))
+            if local:
+                scale = max(abs(gap0), np.max(abs(y[:3])), np.sum(abs(self.B * y[:3])))
             if (
-                initial_gap < 4096 * np.spacing(max(abs(m.delta[0]), np.max(abs(y[:3]))))
-                or abs(self.gap(y) - initial_gap) > 1e-10 * initial_gap + 5e-14
+                initial_gap < 4096 * np.spacing(scale)
+                or abs(gap(y) - initial_gap) > 1e-10 * initial_gap + 5e-14
             ):
                 raise ArithmeticError("Indeterminate friction radius")
+            if local:
+                y[:3] += base[:3]
+                y[10] = 0.0
 
             # σ = log(h_entry / h) eliminates 1/h from the angle equation.
             def slide(s, z):
@@ -155,7 +190,8 @@ class Events:
                 plastic_rate = rate @ u - self.r * speed
                 if plastic_rate <= 0:
                     raise ArithmeticError("Unload during slip")
-                dy = h * self.flow(z, z[10], self.r * h * u, m.kn * h)
+                theta = start + z[10] if local else z[10]
+                dy = h * self.flow(z, theta, self.r * h * u, m.kn * h)
                 # 独立耗散积分 / R (u·q' - R'/kt) dθ, no elastic contribution.
                 dy[11] = m.area[0] * self.r * h**2 * plastic_rate / m.kt
                 return -np.r_[dy, (u[0] * rate[1] - u[1] * rate[0]) / self.r] / speed
@@ -166,12 +202,19 @@ class Events:
             if abs(self.gap(y) - h) > max(1e-12, self.rtol):
                 raise ArithmeticError("Inconsistent gap on the unloading arc")
             dt = -h / (self.B @ y[3:6])
+            if local:
+                elapsed = y[10] + dt
+                y[10] += start
             y = y + dt * free(0, y)
-            if y[10] - start < 64 * np.spacing(max(1.0, abs(y[10]))):
+            if not local:
+                elapsed = y[10] - start
+            if elapsed < 64 * np.spacing(max(1.0, abs(y[10]))):
                 raise ArithmeticError("Slip too short to resolve")
             if y[10] >= end:
                 raise ArithmeticError("Slip across period cut")
             steps.append((base[10], start, y[10], dt))
+            if durations is not None:
+                durations.append(elapsed)
         raise ArithmeticError("Too many switches")
 
     def solve(self, seed, phase, eps=1e-6):
@@ -187,7 +230,12 @@ class Events:
 
     def measure(self, x, phase, eps=1e-6):
         """Check a closed orbit without repeating a fixed-stiffness solve at a fold."""
-        y, times = self.cycle(x, phase)
+        if self.local_contact:
+            durations = []
+            y, times = self.cycle(x, phase, durations=durations)
+        else:
+            y, times = self.cycle(x, phase)
+            durations = [b - a for _, a, b, _ in times]
         defect = max(abs(y[:6] - x))
         if not defect < 1e-8:
             raise ArithmeticError(f"Unresolved shooting defect {defect}")
@@ -221,7 +269,7 @@ class Events:
             balance_uJ=abs(error),
             radius=max(abs(roots)),
             arcs=len(times),
-            slip_rad=min(b - a for _, a, b, _ in times),
+            slip_rad=min(durations),
             tail_rad=max(t[-1] for t in times),
         )
 
@@ -239,11 +287,12 @@ def closure_distance(a, b):
     return min(np.max(abs(a - np.roll(b, j, axis=0))) for j in range(len(a)))
 
 
-def study(*, refine=False, until=1e6, step=0.2, harmonics=15, extra=()):
+def study(*, refine=False, until=1e6, step=0.2, harmonics=15, extra=(), local_contact=False):
     """Correct HB seeds independently, then continue the primary k=192 orbit in log k."""
     if not 1e4 <= until <= 1e12 or not 0.01 <= step <= 0.4:
         raise ValueError("Expected a stiffness endpoint in [1e4,1e12] and a log step in [0.01,0.4]")
     controls, eps = accuracy(refine)
+    controls["local_contact"] = local_contact
 
     def solve(trial, state, phase):
         with np.errstate(over="raise", invalid="raise"):
@@ -318,6 +367,9 @@ def study(*, refine=False, until=1e6, step=0.2, harmonics=15, extra=()):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--refine", action="store_true")
+    parser.add_argument(
+        "--local-contact", action="store_true", help="Use closure increments and elapsed slip phase"
+    )
     parser.add_argument("--until", type=float, default=1e6)
     parser.add_argument("--step", type=float, default=0.2)
     parser.add_argument("--harmonics", type=int, default=15)
@@ -326,6 +378,8 @@ def main():
     )
     args = parser.parse_args()
     name = f"friction_shooting_h{args.harmonics}" + ("_fine" if args.refine else "")
+    if args.local_contact:
+        name += "_local"
     if args.extra:
         name += "_multi"
     rows = []

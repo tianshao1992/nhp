@@ -27081,6 +27081,85 @@ W_t=D=W_{\mathrm{in}}-W_{\mathrm{visc}}-\Delta E .
 </tbody>
 </table>
 <p>在 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msup><mn>10</mn><mn>4</mn></msup><annotation encoding="application/x-tex">10^4</annotation></semantics></math> 处，<a href="#shroud-stiffness">固定谐波模型</a>的 H15、H255 耗能分别约为三段闭合时域解的 4.39 倍、1.0056 倍。耗能接近只提供一项证据。要确认支路仍需检验整个轨道。粗细两套延拓在约 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>4.64</mn><mo>×</mo><msup><mn>10</mn><mn>7</mn></msup></mrow><annotation encoding="application/x-tex">4.64\times10^7</annotation></semantics></math> N/μm 都因入滑半径无法可靠分辨而停止。代码以位移量级浮点间距的 4096 倍检查入滑压入量，并检查接近量与切力反推值的一致性。这是本实现的保护阈值。固定 H7 的<a href="#mixed-reaction">混合反力校正</a>即使能通过 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msup><mn>10</mn><mn>13</mn></msup><annotation encoding="application/x-tex">10^{13}</annotation></semantics></math>，仍不能说明真实时域滑移已得到分辨。</p>
+<h2>以闭合位移和滑移起点为原点</h2>
+<p>这是上述三自由度专例的显式选项。默认路径保留原坐标和拒收判据。高刚度下，闭合前后的位移都约为零点几微米，入滑时的压入量却可能小到 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msup><mn>10</mn><mrow><mi>−</mi><mn>13</mn></mrow></msup><annotation encoding="application/x-tex">10^{-13}</annotation></semantics></math> μm。把微小的增量加到总位移上再相减，会使粘着段的判别和短滑移时长都受舍入影响。</p>
+<p>令 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>x</mi><mi>c</mi></msub><annotation encoding="application/x-tex">x_c</annotation></semantics></math> 是闭合事件的实际位移，<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>B</mi><annotation encoding="application/x-tex">B</annotation></semantics></math> 为法向行，<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>E</mi><annotation encoding="application/x-tex">E</annotation></semantics></math> 为含切向刚度的两行。先检查闭合误差 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="false" form="prefix">|</mo><msub><mi>h</mi><mi>c</mi></msub><mo stretchy="false" form="prefix">|</mo><mo>≤</mo><mn>5</mn><mo>×</mo><msup><mn>10</mn><mrow><mi>−</mi><mn>14</mn></mrow></msup></mrow><annotation encoding="application/x-tex">|h_c|\le5\times10^{-14}</annotation></semantics></math> μm。粘着阶段使用</p>
+<p><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>u</mi><mo>=</mo><mi>x</mi><mo>−</mo><msub><mi>x</mi><mi>c</mi></msub><mo>,</mo><mspace width="1.0em"></mspace><msub><mi>h</mi><mi>c</mi></msub><mo>=</mo><mi>δ</mi><mo>+</mo><mi>B</mi><msub><mi>x</mi><mi>c</mi></msub><mo>,</mo><mspace width="1.0em"></mspace><mi>h</mi><mo>=</mo><msub><mi>h</mi><mi>c</mi></msub><mo>+</mo><mi>B</mi><mi>u</mi><mo>,</mo><mspace width="1.0em"></mspace><mi>T</mi><mo>=</mo><mi>E</mi><mi>u</mi><mo>,</mo><mspace width="1.0em"></mspace><msub><mi>h</mi><mo>*</mo></msub><mo>=</mo><mfrac><mrow><mo stretchy="false" form="postfix">∥</mo><mi>T</mi><mo stretchy="false" form="postfix">∥</mo></mrow><mrow><mi>μ</mi><msub><mi>k</mi><mi>n</mi></msub></mrow></mfrac><mi>.</mi></mrow><annotation encoding="application/x-tex">
+u=x-x_c,\quad h_c=\delta+Bx_c,\quad
+h=h_c+Bu,\quad T=Eu,\quad h_*=\frac{\|T\|}{\mu k_n}.
+</annotation></semantics></math></p>
+<p>保留事件定位留下的 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>h</mi><mi>c</mi></msub><annotation encoding="application/x-tex">h_c</annotation></semantics></math>。动力学、外力功和第二斑块检查都使用 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>x</mi><mi>c</mi></msub><mo>+</mo><mi>u</mi></mrow><annotation encoding="application/x-tex">x_c+u</annotation></semantics></math>。在入滑点用弹性切力确定 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>h</mi><mo>*</mo></msub><annotation encoding="application/x-tex">h_*</annotation></semantics></math>。位移尺度取 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>s</mi><mo>=</mo><mrow><mi mathvariant="normal">max</mi><mo>&#8289;</mo></mrow><mo stretchy="false" form="prefix">(</mo><mo stretchy="false" form="prefix">|</mo><msub><mi>h</mi><mi>c</mi></msub><mo stretchy="false" form="prefix">|</mo><mo>,</mo><mo stretchy="false" form="postfix">∥</mo><mi>u</mi><msub><mo stretchy="false" form="postfix">∥</mo><mi>∞</mi></msub><mo>,</mo><msub><mo>∑</mo><mi>i</mi></msub><mo stretchy="false" form="prefix">|</mo><msub><mi>B</mi><mi>i</mi></msub><msub><mi>u</mi><mi>i</mi></msub><mo stretchy="false" form="prefix">|</mo><mo stretchy="false" form="postfix">)</mo></mrow><annotation encoding="application/x-tex">s=\max(|h_c|,\|u\|_\infty,\sum_i|B_i u_i|)</annotation></semantics></math>，要求 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>h</mi><mo>*</mo></msub><annotation encoding="application/x-tex">h_*</annotation></semantics></math> 至少有该尺度下 4096 个浮点间距，并满足 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="false" form="prefix">|</mo><mi>h</mi><mo>−</mo><msub><mi>h</mi><mo>*</mo></msub><mo stretchy="false" form="prefix">|</mo><mo>≤</mo><msup><mn>10</mn><mrow><mi>−</mi><mn>10</mn></mrow></msup><msub><mi>h</mi><mo>*</mo></msub><mo>+</mo><mn>5</mn><mo>×</mo><msup><mn>10</mn><mrow><mi>−</mi><mn>14</mn></mrow></msup></mrow><annotation encoding="application/x-tex">|h-h_*|\le10^{-10} h_*+5\times10^{-14}</annotation></semantics></math> μm。该尺度检查针对实际参与相加的量。它不能替代积分收敛检查。</p>
+<p>滑移时把相位变量改为从入滑起算的 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi mathvariant="normal">Δ</mi><mi>θ</mi></mrow><annotation encoding="application/x-tex">\Delta\theta</annotation></semantics></math>，在外力和傅里叶积分中仍使用 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>θ</mi><mi>s</mi></msub><mo>+</mo><mi mathvariant="normal">Δ</mi><mi>θ</mi></mrow><annotation encoding="application/x-tex">\theta_s+\Delta\theta</annotation></semantics></math>。返回的事件坐标仍为绝对相位。<code>slip_rad</code> 取独立累计的滑移时长加上线性尾段，最短段仍须达到终止相位尺度下的 64 个浮点间距。需要逐段时长时可以向 <code>cycle</code> 传入空列表 <code>durations</code>。一次事件回放仍只分三类弧段，没有新增全周期均匀细网格。</p>
+<h4>只改变坐标和时间的表示</h4>
+<p>固定下面两位小数初值和截面。每一行内保留相同的容差、尾段和扰动。表内耗能单位为 μJ，时长单位为 rad。</p>
+<table>
+<colgroup>
+<col style="width: 25%" />
+<col style="width: 25%" />
+<col style="width: 25%" />
+<col style="width: 25%" />
+</colgroup>
+<thead>
+<tr>
+<th>法向刚度 N/μm</th>
+<th>精度</th>
+<th>原坐标</th>
+<th>闭合增量与局部时钟</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msup><mn>10</mn><mn>6</mn></msup><annotation encoding="application/x-tex">10^6</annotation></semantics></math></td>
+<td>加密</td>
+<td>耗能 1.092390×10⁻⁶</td>
+<td>耗能 1.092390×10⁻⁶</td>
+</tr>
+<tr>
+<td><math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msup><mn>10</mn><mn>7</mn></msup><annotation encoding="application/x-tex">10^7</annotation></semantics></math></td>
+<td>加密</td>
+<td>最短滑移 3.79252×10⁻¹²</td>
+<td>最短滑移 3.79371×10⁻¹²</td>
+</tr>
+<tr>
+<td><math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msup><mn>10</mn><mn>8</mn></msup><annotation encoding="application/x-tex">10^8</annotation></semantics></math></td>
+<td>常规</td>
+<td>入滑半径拒收</td>
+<td>能量检查拒收</td>
+</tr>
+<tr>
+<td><math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msup><mn>10</mn><mn>8</mn></msup><annotation encoding="application/x-tex">10^8</annotation></semantics></math></td>
+<td>加密</td>
+<td>入滑半径拒收</td>
+<td>最短滑移 1.20052105×10⁻¹³，耗能 1.09079341×10⁻⁸</td>
+</tr>
+<tr>
+<td><math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>2</mn><mo>×</mo><msup><mn>10</mn><mn>8</mn></msup></mrow><annotation encoding="application/x-tex">2\times10^8</annotation></semantics></math></td>
+<td>加密</td>
+<td>入滑半径拒收</td>
+<td>时长检查拒收</td>
+</tr>
+</tbody>
+</table>
+<pre class="python"><code>from importlib import import_module
+import numpy as np
+
+fs = import_module(&quot;papers.2003_friction_interface.friction_shooting&quot;)
+seed = np.array([-.42, -.44, -.45, -.39, .34, .58])
+options, eps = fs.accuracy(True)
+for local in (False, True):
+    model = fs.Events(fs.Replay(1e8), local_contact=local, **options)
+    try:
+        state, row = model.solve(seed, 4.07, eps=eps)
+    except ArithmeticError as exc:
+        print(local, exc)
+        continue
+    times = []
+    model.cycle(state, 4.07, durations=times)
+    print(local, row[&quot;work_uJ&quot;], row[&quot;radius&quot;], min(times))</code></pre>
+<p>独立检查对粘着段做高精度线性状态转移，对滑移段用固定步长四阶 Runge–Kutta 加密。<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msup><mn>10</mn><mn>8</mn></msup><annotation encoding="application/x-tex">10^8</annotation></semantics></math> 这一根最短段约为 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>1.20052105</mn><mo>×</mo><msup><mn>10</mn><mrow><mi>−</mi><mn>13</mn></mrow></msup></mrow><annotation encoding="application/x-tex">1.20052105\times10^{-13}</annotation></semantics></math> rad，耗能约为 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>1.09079341</mn><mo>×</mo><msup><mn>10</mn><mrow><mi>−</mi><mn>8</mn></mrow></msup></mrow><annotation encoding="application/x-tex">1.09079341\times10^{-8}</annotation></semantics></math> μJ。周期映射谱半径约为 2.531，大于 1。算出闭合轨道并不表示它会吸引周围的初值。这个结果只涉及指定的三次闭合轨道。其他初猜可能落在四次闭合轨道上。</p>
+<p>下面从 H15 初猜校正到 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>k</mi><mi>n</mi></msub><mo>=</mo><mn>192</mn></mrow><annotation encoding="application/x-tex">k_n=192</annotation></semantics></math> 的三次闭合状态，再沿刚度继续。69 个延拓点到达 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msup><mn>10</mn><mn>8</mn></msup><annotation encoding="application/x-tex">10^8</annotation></semantics></math>。另一个从 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msup><mn>10</mn><mn>4</mn></msup><annotation encoding="application/x-tex">10^4</annotation></semantics></math> 直接起算的 H15 初猜没有闭合，仍保留在失败列。两条路径应分开读。输出文件在精度后缀之后增加 <code>_local</code>，与默认路径分开。可用<a href="../tests/test_friction_shooting.py">回归测试</a>复核通过和拒收。</p>
+<pre class="shell"><code>python -m papers.2003_friction_interface.friction_shooting --refine --local-contact --until 1e8 --step 0.2
+python -m unittest tests.test_friction_shooting</code></pre>
 <h2>5　复算</h2>
 <pre class="bash"><code>python -m unittest tests.test_friction_shooting tests.test_friction_replay -v
 python -m papers.2003_friction_interface.friction_shooting
