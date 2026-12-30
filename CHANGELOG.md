@@ -34,6 +34,14 @@ python -m docs.build_pages
 
 </details>
 
+## 2026-12-30 · 本地 PDF 对照页先整批渲染再写入
+
+**影响** `papers.source_pages` 先去重并检查从 1 起的文件页码，全部渲染成功后才写入选定图片。缺少最后一页时保留上次结果，给出失败页号。临时内存随该组压缩图总量增加，磁盘写入错误仍可能留下部分更新。
+
+**复核** `python -m unittest tests.test_source_pages tests.test_paper_atlas tests.test_paper_atlas_studies` 共 26 项通过。以自制数字标靶执行 30 组实际页码表，84 张 JPEG 的正反码均正确。缺第 18 页的试验从更新 3 张变成 0 张。未使用或验证原文 PDF。
+
+- [801de96](https://github.com/tianshao1992/nhp/commit/801de96130b4c4d6dfe854568ee459c2e08529eb) Finish rendering all requested reference pages before updating local paper images
+
 ## 2026-12-30 · 变载下块 PCG 响应复用与整块回退
 
 **影响** `block_pcg(..., reuse=(B0, X0))` 用归一化旧载荷拟合当前列。仅在所有预测列按当前原式与缩放残差都达标时返回，否则保留冷启动的完整搜索空间和步数预算。原 `x0` 可用于剩余误差易于迭代的工况。
