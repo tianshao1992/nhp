@@ -519,6 +519,8 @@ r = accurate_residual(Kff.tocsr(), out.x, b)
 
 若上一工况已有位移块，可用 `block_pcg(solver, B, x0=previous, rtol=1e-8)`。初值、载荷的自由度顺序和列顺序须一致。验收按当前载荷逐列归一化。详见[非零初值的收益、重启与错误归一化反例](block_warm_start.md)。
 
+若修改量小于原位移的舍入间距，可保留两部分状态，分别跟踪乘积和更新误差。见[两种舍入误差如何改变稀疏平衡](compensated_csr.md)，包括正定反例、百万节点热环与可选的 Warp 复核。
+
 ~~~python
 from nhp.fem import PCG, block_pcg
 

@@ -16,7 +16,7 @@ from .ports import PortUpdate, port_receptance
 from .preload import NormalState, normal_contact
 from .reduction import craig_bampton
 from .refinement import refine_h8
-from .residual import accurate_residual
+from .residual import accurate_residual, compensated_add
 from .schur import SchurPCG, SchurResult, layer_partition
 from .separable import box_solve
 from .shifted import ShiftedKrylov, ShiftedResult
@@ -41,6 +41,7 @@ __all__ = [
     "assemble_t4",
     "block_pcg",
     "box_solve",
+    "compensated_add",
     "compliance_bounds",
     "craig_bampton",
     "cudss_sequence",

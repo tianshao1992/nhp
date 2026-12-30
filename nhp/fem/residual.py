@@ -28,7 +28,7 @@ def _batch_stop(ptr, start, limit=65536):
     return max(start + 1, stop)
 
 
-def _column(a, x, b):
+def _column(a, x, b, correction=None):
     out = np.empty_like(b)
     ptr = a.indptr
     start = 0
@@ -39,10 +39,14 @@ def _column(a, x, b):
         entries = slice(first, ptr[stop])
         u, v = a.data[entries], x[a.indices[entries]]
         p, low = _product(u, v)
+        extra = () if correction is None else _product(u, correction[a.indices[entries]])
         for i in range(start, stop):
             row = slice(ptr[i] - first, ptr[i + 1] - first)
             # Include b before rounding the sum. 先将 Ax 舍入再减 b 会丢掉小残差。
-            out[i] = -fsum(chain((-b[i],), p[row], low[row]))
+            terms = chain((-b[i],), p[row], low[row])
+            if extra:
+                terms = chain(terms, extra[0][row], extra[1][row])
+            out[i] = -fsum(terms)
         start = stop
     return out
 
@@ -189,10 +193,47 @@ def _pencil_residual(k, m, shift, x, b, *, target=None):
         return _pencil_batches(k, m, shift, x, b, segmented=False)[0]
 
 
-def accurate_residual(a, x, b):
+def _two_sum(a, b):
+    s = a + b
+    t = s - a
+    return s, (a - (s - t)) + (b - t)
+
+
+def compensated_add(high, low, increment, increment_low=None):
+    """Add an update without immediately discarding its small part.
+
+    Pass both returned arrays into the next update or equilibrium check.
+    Input components are finite float64 or complex128 vectors or column
+    blocks, with matching shapes. The low components should be roundoff
+    terms relative to their respective high components.
+    """
+    high, low, step = map(np.asarray, (high, low, increment))
+    parts = (high, low, step)
+    if increment_low is not None:
+        increment_low = np.asarray(increment_low)
+        parts += (increment_low,)
+    if (
+        high.ndim not in (1, 2)
+        or not high.size
+        or high.dtype not in (np.float64, np.complex128)
+        or any(
+            v.shape != high.shape or v.dtype != high.dtype or not np.isfinite(v).all()
+            for v in parts
+        )
+    ):
+        raise ValueError("Expected matching finite float64 or complex128 columns")
+    with np.errstate(over="raise", invalid="raise"):
+        lead, error = _two_sum(high, step)
+        tail = low if increment_low is None else low + increment_low
+        return _two_sum(lead, tail + error)
+
+
+def accurate_residual(a, x, b, *, low=None):
     """Evaluate a real CSR residual b − A x with split products and accurate sums.
 
     For independent checks and defect correction, not inner Krylov products.
+    When supplied, low is accumulated as b - A x - A low, avoiding a rounded
+    sum of the two displacement components before the sparse action.
     双精度输入，适用于正常指数范围。不能恢复组装时已丢失的刚度项。
     """
     x, b = np.asarray(x), np.asarray(b)
@@ -212,11 +253,20 @@ def accurate_residual(a, x, b):
     x, b = x.astype(float, copy=False), b.astype(float, copy=False)
     if not np.isfinite(x).all() or not np.isfinite(b).all():
         raise ValueError("Expected finite displacement and load")
+    if low is not None:
+        low = np.asarray(low)
+        if low.shape != x.shape or low.dtype != np.float64 or not np.isfinite(low).all():
+            raise ValueError("Expected matching finite float64 low parts")
     with np.errstate(invalid="raise", over="raise"):
         if x.ndim == 1:
-            r = _column(a, x, b)
+            r = _column(a, x, b, low)
         else:
-            r = np.column_stack([_column(a, u, f) for u, f in zip(x.T, b.T, strict=True)])
+            r = np.column_stack(
+                [
+                    _column(a, x[:, i], b[:, i], None if low is None else low[:, i])
+                    for i in range(x.shape[1])
+                ]
+            )
     if not np.isfinite(r).all():
         raise ArithmeticError("Non-finite compensated residual")
     return r
