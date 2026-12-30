@@ -34,6 +34,14 @@ python -m docs.build_pages
 
 </details>
 
+## 2026-12-30 · 将补偿 CSR 运算保留在 Warp 设备缓冲区中
+
+**影响** `CompensatedCSR.apply_device(x, low, out, tail)` 在调用方管理的二维连续实双精度数组上执行。检查设备、类型、形状与输出重叠。CUDA 使用当前流，调用方管理缓冲存活、有限性与同步。原主机返回接口保留。
+
+**复核** 本机 Warp CPU 与 CUDA 可用时运行 `python -m unittest discover -s tests -p "test_warp*.py"`，55 项通过，含输出所有权、部分重叠、非默认流和空矩阵。热环 3 种尺寸、3 种传输边界、两设备共 234 次制造载荷核对。计时范围见教程，未用常驻内核时间外推求解加速。
+
+- [1c89ff3](https://github.com/tianshao1992/nhp/commit/1c89ff340fc30e78b225e2c197b47f2cf6b43cdd) Apply compensated CSR actions to checked caller-owned Warp buffers
+
 ## 2026-12-30 · 零预压支座的首次负滑移截面
 
 **影响** `SlipWindow` 在指定重入与极小相位窗口内核查试粘力裕量。`slip_section` 将重入时刻导数纳入反力校正，并检查端口和回代运动。限于单支座、零预压，目标在容差带内时拒收。
