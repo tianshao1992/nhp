@@ -80,6 +80,7 @@ class DoubleGap(_GapLaw):
                     # At rest each separate ReLU chooses zero slope, but
                     # the two coincident stops together give f = k x.
                     return coeff
+
                 # Subtract the same profile with fixed g. This retains gap
                 # derivatives while making the linear limit exact in value.
                 def stops(value):

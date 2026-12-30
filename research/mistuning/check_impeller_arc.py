@@ -169,9 +169,7 @@ def study():
                 )
             )
         brackets = [
-            (p, q)
-            for p, q in zip(points, points[1:])
-            if (p.ky - section) * (q.ky - section) < 0
+            (p, q) for p, q in zip(points, points[1:]) if (p.ky - section) * (q.ky - section) < 0
         ]
         hits = []
         rejected = 0
