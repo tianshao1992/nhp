@@ -34,6 +34,14 @@ python -m docs.build_pages
 
 </details>
 
+## 2026-12-30 · 短滑移在不同开离截面上的分辨率一致性
+
+**影响** [局部时钟](docs/friction_shooting.md)按一个周期能出现的最粗绝对相位间距设置时长下限。只在 `local_contact=True` 时使用，默认路径保持原判据。
+
+**复核** 三个摩擦模块 19 项测试通过。对同一开离弧两侧的近似初值，1e8 两处通过，1.04e8 两处均被时长下限拒收。加密延拓到 1e8，`--step 0.2` 对应的 74 行记录与调整前相同，包括一个未闭合的直接初猜。
+
+- [2c59903](https://github.com/tianshao1992/nhp/commit/2c59903773a141125d5da08a750843673c5125fc) Use one conservative elapsed-slip floor across all open cuts
+
 ## 2026-12-30 · 解析极短滑移的闭合增量和局部计时
 
 **影响** [双切向三自由度射击](docs/friction_shooting.md)增加显式 `local_contact=True` 和 `--local-contact`。粘着用闭合后的增量，滑移从零积累计时，保留原有开闭约束、能量和时长检查。默认路径不变。
