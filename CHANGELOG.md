@@ -34,6 +34,14 @@ python -m docs.build_pages
 
 </details>
 
+## 2026-12-30 · 研习室随算法同步更新
+
+**影响** [开发规范](AGENTS.md)要求新增或实质改进算法和计算技巧时，同批更新[交互课程](docs/academy/index.html)。讲义须关联实现、算例和测试，给出可复算对照、适用边界和自测，并在交付前核对网页。
+
+**复核** 已核对规范中的课程链接和脚本路径。`node docs/academy/check.cjs` 通过，覆盖 131 节讲义、125 个实现模块、293 个算例入口和 25 个实验。本次只调整维护要求，未改变求解器或课程内容，未重跑数值回归。
+
+- [9b54c16](https://github.com/tianshao1992/nhp/commit/9b54c16462df5fbc1a695030b067bdc947a1365b) Require NHP Academy lessons and checks alongside numerical changes
+
 ## 2026-12-30 · 合并主线与交互数值课程
 
 **影响** 主线已包含合并点 5266a76 及后续求解改进。修整两处 Python 排版，未改变抽象语法树。[研习室](docs/academy/index.html)按六条路线组织 131 节讲义、25 个实验、6 项研究作业与 293 个算例入口。下载仓库后可离线操作。[课程说明](docs/academy/README.md)给出符号索引、首页频响和检查方法。输入数据和运行记录需单独保存。
