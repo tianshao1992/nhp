@@ -27089,8 +27089,42 @@ u=x-x_c,\quad h_c=\delta+Bx_c,\quad
 h=h_c+Bu,\quad T=Eu,\quad h_*=\frac{\|T\|}{\mu k_n}.
 </annotation></semantics></math></p>
 <p>保留事件定位留下的 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>h</mi><mi>c</mi></msub><annotation encoding="application/x-tex">h_c</annotation></semantics></math>。动力学、外力功和第二斑块检查都使用 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>x</mi><mi>c</mi></msub><mo>+</mo><mi>u</mi></mrow><annotation encoding="application/x-tex">x_c+u</annotation></semantics></math>。在入滑点用弹性切力确定 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>h</mi><mo>*</mo></msub><annotation encoding="application/x-tex">h_*</annotation></semantics></math>。位移尺度取 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>s</mi><mo>=</mo><mrow><mi mathvariant="normal">max</mi><mo>&#8289;</mo></mrow><mo stretchy="false" form="prefix">(</mo><mo stretchy="false" form="prefix">|</mo><msub><mi>h</mi><mi>c</mi></msub><mo stretchy="false" form="prefix">|</mo><mo>,</mo><mo stretchy="false" form="postfix">∥</mo><mi>u</mi><msub><mo stretchy="false" form="postfix">∥</mo><mi>∞</mi></msub><mo>,</mo><msub><mo>∑</mo><mi>i</mi></msub><mo stretchy="false" form="prefix">|</mo><msub><mi>B</mi><mi>i</mi></msub><msub><mi>u</mi><mi>i</mi></msub><mo stretchy="false" form="prefix">|</mo><mo stretchy="false" form="postfix">)</mo></mrow><annotation encoding="application/x-tex">s=\max(|h_c|,\|u\|_\infty,\sum_i|B_i u_i|)</annotation></semantics></math>，要求 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>h</mi><mo>*</mo></msub><annotation encoding="application/x-tex">h_*</annotation></semantics></math> 至少有该尺度下 4096 个浮点间距，并满足 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="false" form="prefix">|</mo><mi>h</mi><mo>−</mo><msub><mi>h</mi><mo>*</mo></msub><mo stretchy="false" form="prefix">|</mo><mo>≤</mo><msup><mn>10</mn><mrow><mi>−</mi><mn>10</mn></mrow></msup><msub><mi>h</mi><mo>*</mo></msub><mo>+</mo><mn>5</mn><mo>×</mo><msup><mn>10</mn><mrow><mi>−</mi><mn>14</mn></mrow></msup></mrow><annotation encoding="application/x-tex">|h-h_*|\le10^{-10} h_*+5\times10^{-14}</annotation></semantics></math> μm。该尺度检查针对实际参与相加的量。它不能替代积分收敛检查。</p>
-<p>滑移时把相位变量改为从入滑起算的 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi mathvariant="normal">Δ</mi><mi>θ</mi></mrow><annotation encoding="application/x-tex">\Delta\theta</annotation></semantics></math>，在外力和傅里叶积分中仍使用 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>θ</mi><mi>s</mi></msub><mo>+</mo><mi mathvariant="normal">Δ</mi><mi>θ</mi></mrow><annotation encoding="application/x-tex">\theta_s+\Delta\theta</annotation></semantics></math>。返回的事件坐标仍为绝对相位。<code>slip_rad</code> 取独立累计的滑移时长加上线性尾段，最短段仍须达到终止相位尺度下的 64 个浮点间距。需要逐段时长时可以向 <code>cycle</code> 传入空列表 <code>durations</code>。一次事件回放仍只分三类弧段，没有新增全周期均匀细网格。</p>
-<h4>只改变坐标和时间的表示</h4>
+<p>滑移时把相位变量改为从入滑起算的 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi mathvariant="normal">Δ</mi><mi>θ</mi></mrow><annotation encoding="application/x-tex">\Delta\theta</annotation></semantics></math>，在外力和傅里叶积分中仍使用 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>θ</mi><mi>s</mi></msub><mo>+</mo><mi mathvariant="normal">Δ</mi><mi>θ</mi></mrow><annotation encoding="application/x-tex">\theta_s+\Delta\theta</annotation></semantics></math>。返回的事件坐标仍为绝对相位。<code>slip_rad</code> 取独立累计的滑移时长加上线性尾段，最短段须达到统一的 64 个浮点间距。需要逐段时长时可以向 <code>cycle</code> 传入空列表 <code>durations</code>。一次事件回放仍只分三类弧段，没有新增全周期均匀细网格。</p>
+<h4>换截面不能改变时长门槛</h4>
+<p>开离截面相位先折入 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="false" form="prefix">[</mo><mn>0</mn><mo>,</mo><mn>2</mn><mi>π</mi><mo stretchy="false" form="postfix">)</mo></mrow><annotation encoding="application/x-tex">[0,2\pi)</annotation></semantics></math>。一周期内，所有被接受的绝对事件相位都在 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="false" form="prefix">[</mo><mn>0</mn><mo>,</mo><mn>4</mn><mi>π</mi><mo stretchy="false" form="postfix">)</mo></mrow><annotation encoding="application/x-tex">[0,4\pi)</annotation></semantics></math>。同一事件可写成约 6.269 或 12.552 rad。若用结束相位的浮点间距，后者的时长门槛是前者的两倍。局部计时始终采用整个区间内最粗的间距，门槛为 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>64</mn><mspace width="0.167em"></mspace><mrow><mi mathvariant="normal">s</mi><mi mathvariant="normal">p</mi><mi mathvariant="normal">a</mi><mi mathvariant="normal">c</mi><mi mathvariant="normal">i</mi><mi mathvariant="normal">n</mi><mi mathvariant="normal">g</mi></mrow><mo stretchy="false" form="prefix">(</mo><mn>4</mn><mi>π</mi><mo stretchy="false" form="postfix">)</mo><mo>≈</mo><mn>1.13687</mn><mo>×</mo><msup><mn>10</mn><mrow><mi>−</mi><mn>13</mn></mrow></msup></mrow><annotation encoding="application/x-tex">64\,\mathrm{spacing}(4\pi)\approx1.13687\times10^{-13}</annotation></semantics></math> rad。原坐标模式维持原有判据。</p>
+<p>在两次闭合之间的开离段传播同一个周期解，将起点设在 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>2</mn><mi>π</mi><mo>−</mo><mn>0.002</mn></mrow><annotation encoding="application/x-tex">2\pi-0.002</annotation></semantics></math> 和 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mn>0.002</mn><annotation encoding="application/x-tex">0.002</annotation></semantics></math> rad。对照仅改变时长门槛，其他检查不变。</p>
+<table>
+<colgroup>
+<col style="width: 25%" />
+<col style="width: 25%" />
+<col style="width: 25%" />
+<col style="width: 25%" />
+</colgroup>
+<thead>
+<tr>
+<th>刚度 N/μm</th>
+<th>原局部计时的最短段 rad</th>
+<th>按结束相位检查</th>
+<th>统一保守检查</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msup><mn>10</mn><mn>8</mn></msup><annotation encoding="application/x-tex">10^8</annotation></semantics></math></td>
+<td>1.20052×10⁻¹³</td>
+<td>两个截面均通过</td>
+<td>两个截面均通过</td>
+</tr>
+<tr>
+<td><math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>1.04</mn><mo>×</mo><msup><mn>10</mn><mn>8</mn></msup></mrow><annotation encoding="application/x-tex">1.04\times10^8</annotation></semantics></math></td>
+<td>1.13194×10⁻¹³</td>
+<td>前者拒收、后者通过</td>
+<td>两个截面均拒收</td>
+</tr>
+</tbody>
+</table>
+<p>单步回归使用舍入至五位小数的两组状态，验证两个截面在门槛两侧分别作出相同判断。统一的是判据本身。事件定位、初猜吸引域和周期分割仍可能影响结果。拒收意味着当前时间表示下不作判断，不能推断物理解不存在。</p>
+<h4>高刚度下两种表示的对照</h4>
 <p>固定下面两位小数初值和截面。每一行内保留相同的容差、尾段和扰动。表内耗能单位为 μJ，时长单位为 rad。</p>
 <table>
 <colgroup>

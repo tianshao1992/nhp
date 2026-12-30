@@ -178,3 +178,23 @@ class LocalContactTests(unittest.TestCase):
         np.testing.assert_allclose(old, new, atol=1e-9, rtol=0)
         np.testing.assert_allclose(t, s, atol=1e-9, rtol=0)
         self.assertAlmostEqual(y[11], z[11], delta=1e-12)
+
+    def test_elapsed_phase_has_one_floor_across_the_period_cut(self):
+        # Rounded initial states on the open arc on either side of phase zero.
+        # The same event otherwise has absolute phases near 12.55 or 6.27.
+        controls, _ = case.accuracy(True)
+        cuts = [
+            (2 * np.pi - 0.002, [-0.27316, 0.54826, 0.73668, -1.06367, -0.21113, 0.02092]),
+            (0.002, [-0.27740, 0.54741, 0.73676, -1.05584, -0.21216, 0.01797]),
+        ]
+        for phase, state in cuts:
+            with self.subTest(phase=phase):
+                resolved = case.Events(case.Replay(1e8), local_contact=True, **controls)
+                dt = []
+                resolved.cycle(state, phase, durations=dt)
+                self.assertEqual(len(dt), 3)
+                self.assertGreater(min(dt), 64 * np.spacing(4 * np.pi))
+                self.assertAlmostEqual(min(dt), 1.2005e-13, delta=2e-17)
+                short = case.Events(case.Replay(1.04e8), local_contact=True, **controls)
+                with self.assertRaisesRegex(ArithmeticError, "too short"):
+                    short.cycle(state, phase)

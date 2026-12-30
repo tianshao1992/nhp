@@ -208,7 +208,11 @@ class Events:
             y = y + dt * free(0, y)
             if not local:
                 elapsed = y[10] - start
-            if elapsed < 64 * np.spacing(max(1.0, abs(y[10]))):
+            # With a wrapped open cut, all reported event phases lie in [0, 4π).
+            # Use its coarsest spacing for local time so changing the period cut
+            # cannot make the same short interval easier to accept.
+            scale = 2 * tau if local else max(1.0, abs(y[10]))
+            if elapsed < 64 * np.spacing(scale):
                 raise ArithmeticError("Slip too short to resolve")
             if y[10] >= end:
                 raise ArithmeticError("Slip across period cut")
