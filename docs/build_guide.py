@@ -74,6 +74,7 @@ CHAPTERS.extend(
         ("impeller-h97", "零预压下的另一条刚度路径", DOCS / "impeller_h97.md"),
         ("impeller-transfer", "H96 与 H97 相邻阶往返", DOCS / "impeller_transfer.md"),
         ("impeller-order-arc", "从 H98 的辅助曲线回到 H97", DOCS / "impeller_order_arc.md"),
+        ("impeller-slip", "负滑移从哪里开始？", DOCS / "impeller_slip.md"),
         ("turning-phases", "高阶位移极值与擦碰临界点", DOCS / "turning_phases.md"),
         ("shroud-loops", "叶冠开离、闭合解支和极窄折返", DOCS / "shroud_loops.md"),
         (

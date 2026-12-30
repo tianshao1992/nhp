@@ -136,7 +136,7 @@ for p in (points[0], points[-1]):
 58. **整环扫频能省掉多少次求解？** [残差压缩与逐叶寻峰](snapshots.md)用 902 个物理回代点、210 个热态排列和弱载荷反例检查精度。
 59. **耗能最大就能使位移最小吗？** [叶轮惯量与支座预压](impeller_joint.md)对照正反行波复用、开离、滑移、全粘和两种求导方法。
 60. **降低平均峰高能保护每片叶吗？** [48 叶台架和 18 叶输入检查](rig_measurements.md)逐个核对叶位、材料和频移。
-61. **超大刚度下如何追踪接触状态？** [保持法向力的初值预测](impeller_stiffness.md)比较失败回退、H95 双解和力谱收敛。[反力与弧长截面](impeller_arc.md)给出解析折点、重建线性场后的反力校正和三根全场核验，[H97 零预压的另一条路径](impeller_h97.md)从线性场复算四个高刚度目标，并核对整环残差、功和接触力。[相邻阶往返](impeller_transfer.md)比较事件、压力峰和每周期耗能。[末阶柔度折返](impeller_order_arc.md)对比同一截断的三种接触历程。
+61. **超大刚度下如何追踪接触状态？** [保持法向力的初值预测](impeller_stiffness.md)比较失败回退、H95 双解和力谱收敛。[反力与弧长截面](impeller_arc.md)给出解析折点、重建线性场后的反力校正和三根全场核验，[H97 零预压的另一条路径](impeller_h97.md)从线性场复算四个高刚度目标，并核对整环残差、功和接触力。[相邻阶往返](impeller_transfer.md)比较事件、压力峰和每周期耗能。[末阶柔度折返](impeller_order_arc.md)对比同一截断的三种接触历程。[负滑移裕量](impeller_slip.md)从二阶解析宽度追踪 H97 的短滑移。
 62. **耗能算准了还会漏接触吗？** [已知位移的时域复核](contact_replay.md)用可手算的摩擦回线和 19 组高阶位移，对照均匀采样、切换二分和转向检查。
 
 [移动端点与二阶导数](methods/07_event_derivatives.ipynb) · [七组标准对照](derivatives.md) · [高刚度残差检查](gap_1d_solver.md) · [下擦边的同频解与连续时间稳定性](lower_grazing.md) · [单周期与双周期的同频对照](grazing_double.md) · [四周期中的接触消失](grazing_four.md)
