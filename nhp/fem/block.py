@@ -61,7 +61,67 @@ def _initial_block(x0, shape, empty):
     return x if x.any() else None
 
 
-def block_pcg(solver: PCG, b, *, x0=None, rtol=1e-8, maxiter=1500):
+def _project_history(reuse, b):
+    """Fit normalized loads and transfer the coefficients to physical solutions."""
+    if not isinstance(reuse, tuple) or len(reuse) != 2:
+        raise ValueError("Expected reuse=(previous_loads, previous_solutions)")
+    loads, solutions = map(np.asarray, reuse)
+    if (
+        loads.ndim != 2
+        or loads.shape != solutions.shape
+        or len(loads) != len(b)
+        or not loads.size
+        or any(v.dtype.kind not in "iuf" or not np.isfinite(v).all() for v in (loads, solutions))
+    ):
+        raise ValueError("Expected matching finite real history blocks with the current row count")
+    with np.errstate(over="raise", invalid="raise", divide="raise"):
+        loads, solutions = loads.astype(float, copy=False), solutions.astype(float, copy=False)
+        size = np.max(abs(loads), axis=0)
+        use = size > 0
+        if not use.any():
+            return None
+        size = size[use]
+        scale = np.max(abs(b), axis=0)
+        scale[scale == 0] = 1.0
+        # Each column has its own physical scale. In particular a strong
+        # reference load must not hide an independent weak one in the SVD.
+        coeff = np.linalg.lstsq(loads[:, use] / size, b / scale, rcond=None)[0]
+        x = ((solutions[:, use] / size) @ coeff) * scale
+        x[:, ~np.any(b, axis=0)] = 0.0
+        return x if np.isfinite(x).all() else None
+
+
+def _check_block(solver, b, x, amp, nb, ns, rtol):
+    true = _checked_residual(
+        solver.host, x, b, solver.scale, rtol * nb * amp, rtol * ns * amp, solver._roundoff
+    )
+    true /= amp
+    raw = _column_norms(true) / nb
+    scaled = _column_norms(solver.scale[:, None] * true) / ns
+    if not np.isfinite([raw, scaled]).all():
+        raise ArithmeticError("Non-finite true residual")
+    return true, raw, scaled
+
+
+def _reuse_block(solver, b, reuse, amp, nb, ns, rtol):
+    # Locking just a subset of the columns can thin the search space and
+    # increase the step count. Reuse the entire result or solve from scratch.
+    try:
+        x = _project_history(reuse, b)
+        if x is None:
+            return None
+        with np.errstate(over="raise", invalid="raise", divide="raise"):
+            _, raw, scaled = _check_block(solver, b, x, amp, nb, ns, rtol)
+    except (ArithmeticError, np.linalg.LinAlgError):
+        # Arithmetic failure in the optional prediction does not consume any
+        # Krylov iterations. Errors on the ordinary cold path still propagate.
+        return None
+    if (raw <= rtol).all() and (scaled <= rtol).all():
+        return BlockPCGResult(x, 0, raw, scaled, 0, True)
+    return None
+
+
+def block_pcg(solver: PCG, b, *, x0=None, reuse=None, rtol=1e-8, maxiter=1500):
     """Solve AX=B for a narrow host block, reusing a CPU or CUDA PCG instance.
 
     Each step mixes all loads. Both returned residuals are per-column ratios
@@ -69,6 +129,13 @@ def block_pcg(solver: PCG, b, *, x0=None, rtol=1e-8, maxiter=1500):
     Optional x0 is a finite real host block shaped like b. Both final tests
     use the original load norms, never those of b - A @ x0. A zero initial
     block follows the original cold path. Inputs are not modified.
+
+    Alternatively, reuse=(loads, solutions) supplies two previous host
+    blocks of identical shape (n, k), in the same physical coordinates.
+    Fit the new loads in their normalized span. Return a zero-step solution
+    only if both true residuals pass for every predicted column under the
+    current matrix. Otherwise run the full cold block, preserving maxiter.
+    This adds a host least-squares problem and a residual check.
     """
     b = np.asarray(b)
     if b.ndim != 2 or b.shape[0] != solver.host.shape[0] or not b.size:
@@ -104,6 +171,12 @@ def block_pcg(solver: PCG, b, *, x0=None, rtol=1e-8, maxiter=1500):
         rhs = b / amp
         nb, ns = _column_norms(rhs), _column_norms(weight * rhs)
         nb[empty] = ns[empty] = 1.0
+    if reuse is not None:
+        if x0 is not None:
+            raise ValueError("Supply either x0 or reuse, not both")
+        result = _reuse_block(solver, b, reuse, amp, nb, ns, rtol)
+        if result is not None:
+            return result
     xp = solver.xp
     t = solver.t
     start = _initial_block(x0, b.shape, empty)
@@ -121,14 +194,7 @@ def block_pcg(solver: PCG, b, *, x0=None, rtol=1e-8, maxiter=1500):
     unchanged = False
     while True:
         x = _host(u) * amp if start is None else start
-        true = _checked_residual(
-            solver.host, x, b, solver.scale, rtol * nb * amp, rtol * ns * amp, solver._roundoff
-        )
-        true /= amp
-        raw = _column_norms(true) / nb
-        scaled = _column_norms(weight * true) / ns
-        if not np.isfinite([raw, scaled]).all():
-            raise ArithmeticError("Non-finite true residual")
+        true, raw, scaled = _check_block(solver, b, x, amp, nb, ns, rtol)
         active = (raw > rtol) | (scaled > rtol)
         if not active.any() or steps == maxiter or unchanged:
             return BlockPCGResult(x, steps, raw, scaled, restarts, not active.any())

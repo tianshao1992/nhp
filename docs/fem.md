@@ -517,7 +517,7 @@ r = accurate_residual(Kff.tocsr(), out.x, b)
 
 另一个问题是 $AX=B$ 的多列激励。可复用同一个 `PCG` 逐列求解，或使用[块 PCG](../nhp/fem/block.py)同时更新。令 $P^TAP=I$，更新为 $X\gets X+P(P^TR)$，$R\gets R-(AP)(P^TR)$。小型能量 Gram 矩阵通过特征分解剔除线性相关搜索方向，逐列保留原始载荷并检查两种真残差。块步数与逐列累计步数的计算量不同。GPU 在判秩时与主机同步。
 
-若上一工况已有位移块，可用 `block_pcg(solver, B, x0=previous, rtol=1e-8)`。初值、载荷的自由度顺序和列顺序须一致。验收按当前载荷逐列归一化。详见[非零初值的收益、重启与错误归一化反例](block_warm_start.md)。
+若上一工况已有位移块，可用 `block_pcg(solver, B, x0=previous, rtol=1e-8)`。初值、载荷的自由度顺序和列顺序须一致。验收按当前载荷逐列归一化。详见[非零初值的收益、重启与错误归一化反例](block_warm_start.md)。也可以用 `reuse=(B0, X0)` 在旧载荷空间内拟合，逐列复核，任一列未通过就完整冷启动。见[两列载荷只改一列，为什么多算了一倍？](load_reuse.md)。
 
 若修改量小于原位移的舍入间距，可保留两部分状态，分别跟踪乘积和更新误差。见[两种舍入误差如何改变稀疏平衡](compensated_csr.md)，包括正定反例、百万节点热环与可选的 Warp 复核。
 
