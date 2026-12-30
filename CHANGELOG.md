@@ -34,6 +34,15 @@ python -m docs.build_pages
 
 </details>
 
+## 2026-12-30 · 合并主线与交互数值课程
+
+**影响** 主线已包含合并点 5266a76 及后续求解改进。修整两处 Python 排版，未改变抽象语法树。[研习室](docs/academy/index.html)按六条路线组织 131 节讲义、25 个实验、6 项研究作业与 293 个算例入口。下载仓库后可离线操作。[课程说明](docs/academy/README.md)给出符号索引、首页频响和检查方法。输入数据和运行记录需单独保存。
+
+**复核** 合并代码本机主测 1,618 项通过，两个可选输入测试及 23 个 CUDA 测试补测通过，合计 1,643 个标识。排版后 22 项相关测试通过，Linux CPU 回归 1,461 通过、182 跳过。运行 `python -m docs.academy.build` 复算两条教学曲线，`node docs/academy/check.cjs` 检查 125 个实现模块、820 处公式及 720 组实验参数。22 段课堂示例运行通过。两种浏览宽度下核对讲义、实验和算例页。算例库沿用已有研究，未将入口数量当成新试验数量。
+
+- [b45645a](https://github.com/tianshao1992/nhp/commit/b45645af0b1fe612e96264cd7c14fba039939261) Teach NHP solvers through an offline interactive course, numerical labs and worked case index
+- [59e7b35](https://github.com/tianshao1992/nhp/commit/59e7b354401c35dbd1a385c914ecef413c367c99) Normalize contact and impeller formatting for the merged CI gate
+
 ## 2026-12-30 · 短滑移在不同开离截面上的分辨率一致性
 
 **影响** [局部时钟](docs/friction_shooting.md)按一个周期能出现的最粗绝对相位间距设置时长下限。只在 `local_contact=True` 时使用，默认路径保持原判据。
