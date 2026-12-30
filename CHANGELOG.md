@@ -34,6 +34,14 @@ python -m docs.build_pages
 
 </details>
 
+## 2026-12-30 · 变载下块 PCG 响应复用与整块回退
+
+**影响** `block_pcg(..., reuse=(B0, X0))` 用归一化旧载荷拟合当前列。仅在所有预测列按当前原式与缩放残差都达标时返回，否则保留冷启动的完整搜索空间和步数预算。原 `x0` 可用于剩余误差易于迭代的工况。
+
+**复核** 运行 `python -m unittest discover -s tests -p "test_block*.py"` 的 28 项测试。固支链 `python -m research.sparse_solvers.load_reuse --size 120` 在 CPU 和 CUDA 上覆盖载荷张成空间、局部改载和单振型反例。16 种尺寸共 288 组代回过关，另有 320 组主机制造解检查。迭代步数不代表耗时。
+
+- [4b096d3](https://github.com/tianshao1992/nhp/commit/4b096d34844a32f89651119b4a5b432e21f66e48) Check all projected loads before reusing a block PCG response basis
+
 ## 2026-12-30 · 稀疏平衡中的状态更新与乘积补偿
 
 **影响** `compensated_add` 保留双分量向量或列块，`accurate_residual` 可用 `low=` 独立复核实 CSR。可选的 `CompensatedCSR` 在 Warp CPU 或 CUDA 上对实矩阵和实、复状态分别计算，保留两部分主机输出。现有求解器默认路径不变。
