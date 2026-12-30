@@ -55,6 +55,27 @@ python -m papers.atlas --output ../paper-check --run ../paper-check/replay --ref
 
 打开 `../paper-check/index.html`。`pages/` 下有逐篇 HTML 和 Markdown，`extensions/` 存放扩展问题的图表和说明。保留输出目录的相对结构，本地页面链接到批次的计算图、数据、日志和输入。`coverage.csv` 记录入口状态与实际用时，`metrics.json` 记录指标的表名、列和运算。`comparisons.json`、`history.json` 分别保存并行开发版本和修复前后的对照。
 
+## 本地 PDF 对照页的批次检查
+
+逐篇计算和公开图册不需要 PDF。持有对应版本文档时，可另在本机用 Poppler 提页。页号按 PDF 文件中的位置从 1 计数。以 `comparison.csv` 的 `page` 列为准，先整理去重，再逐页调用 `pdftoppm`。核对页码、版本和图号之后再重建本地报告。
+
+```bash
+python -m papers.source_pages 2006_direct_resonance path/to/paper.pdf
+python -m papers.fem --report --paper 2006_direct_resonance
+python -m unittest tests.test_source_pages
+```
+
+旧处理每成功一页就更新一张 JPEG。若给错了文档版本，后面的某一页不存在，前几页已经换成新图。现在先将所需图片暂存于内存，检查页号、渲染退出码与 JPEG 起止标志，全部成功后才更新指定的本地文件。
+
+| 校准输入 | 逐页写入 | 整组渲染后写入 |
+|---|---:|---:|
+| 18 页，30 张表共 156 处引用，按表去重 | 84 张正确 | 84 张正确 |
+| 17 页，要求 14、15、17、18 | 失败，已更新 3 张 | 失败，更新 0 张 |
+
+校准使用自行生成的页码标靶，每页绘制代表文件页号的五个深浅色块和第二行互补色块。逐张从渲染结果读取色块，与表中数字比较。此试验只验证选页、去重与失败处理，不校验论文内容或版本。保留失败前的旧文件也意味着它们可能过时，切勿把上次的结果混入当前报告。
+
+额外内存约为一组 JPEG 的总大小。起止标志不能验证 JPEG 全部内容，写入阶段遇到磁盘故障时也不保证多文件同时回滚。原文页只保留在本机。见[提页实现](../papers/source_pages.py)与[无外部输入的回归测试](../tests/test_source_pages.py)。
+
 ## 可追溯的计算边界
 
 1. [运行器](../papers/atlas_run.py)解析指定提交，只提取数值源码和输入清单，另复制经过摘要校验的 H8 网格。工作区的旧 `results` 不充当新结果。旧版 2019 年脚本自带三个工作进程，新版在图册中使用 `--workers 1`。

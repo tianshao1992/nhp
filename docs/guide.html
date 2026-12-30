@@ -27882,6 +27882,35 @@ python -m papers.atlas_experiments --ref $right --output ../paper-check/right-st
 python -m papers.atlas --output ../paper-check --run ../paper-check/replay --reference ../paper-check/left --reference ../paper-check/right --previous ../paper-check/before --experiments ../paper-check/studies --experiment-reference ../paper-check/left-studies --experiment-reference ../paper-check/right-studies</code></pre>
 <p><a href="../papers/atlas_study_compare.py">扩展对照</a>要求每个参照批次的提交同时出现在已核对的标准回归或历史回执中。<code>extensions/compare.html</code> 列出配对入口，原始表结构变化和任一程序中断均排除该项的数值汇总。对只有日志的入口，只配对本页声明的字段和行。存在未决等状态时，<code>extensions/study-warnings.csv</code> 给出提交、脚本、表、数据行号和判据，日志类行号依解析后的表计算。</p>
 <p>打开 <code>../paper-check/index.html</code>。<code>pages/</code> 下有逐篇 HTML 和 Markdown，<code>extensions/</code> 存放扩展问题的图表和说明。保留输出目录的相对结构，本地页面链接到批次的计算图、数据、日志和输入。<code>coverage.csv</code> 记录入口状态与实际用时，<code>metrics.json</code> 记录指标的表名、列和运算。<code>comparisons.json</code>、<code>history.json</code> 分别保存并行开发版本和修复前后的对照。</p>
+<h2>本地 PDF 对照页的批次检查</h2>
+<p>逐篇计算和公开图册不需要 PDF。持有对应版本文档时，可另在本机用 Poppler 提页。页号按 PDF 文件中的位置从 1 计数。以 <code>comparison.csv</code> 的 <code>page</code> 列为准，先整理去重，再逐页调用 <code>pdftoppm</code>。核对页码、版本和图号之后再重建本地报告。</p>
+<pre class="bash"><code>python -m papers.source_pages 2006_direct_resonance path/to/paper.pdf
+python -m papers.fem --report --paper 2006_direct_resonance
+python -m unittest tests.test_source_pages</code></pre>
+<p>旧处理每成功一页就更新一张 JPEG。若给错了文档版本，后面的某一页不存在，前几页已经换成新图。现在先将所需图片暂存于内存，检查页号、渲染退出码与 JPEG 起止标志，全部成功后才更新指定的本地文件。</p>
+<table>
+<thead>
+<tr>
+<th>校准输入</th>
+<th style="text-align: right;">逐页写入</th>
+<th style="text-align: right;">整组渲染后写入</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>18 页，30 张表共 156 处引用，按表去重</td>
+<td style="text-align: right;">84 张正确</td>
+<td style="text-align: right;">84 张正确</td>
+</tr>
+<tr>
+<td>17 页，要求 14、15、17、18</td>
+<td style="text-align: right;">失败，已更新 3 张</td>
+<td style="text-align: right;">失败，更新 0 张</td>
+</tr>
+</tbody>
+</table>
+<p>校准使用自行生成的页码标靶，每页绘制代表文件页号的五个深浅色块和第二行互补色块。逐张从渲染结果读取色块，与表中数字比较。此试验只验证选页、去重与失败处理，不校验论文内容或版本。保留失败前的旧文件也意味着它们可能过时，切勿把上次的结果混入当前报告。</p>
+<p>额外内存约为一组 JPEG 的总大小。起止标志不能验证 JPEG 全部内容，写入阶段遇到磁盘故障时也不保证多文件同时回滚。原文页只保留在本机。见<a href="../papers/source_pages.py">提页实现</a>与<a href="../tests/test_source_pages.py">无外部输入的回归测试</a>。</p>
 <h2>可追溯的计算边界</h2>
 <ol type="1">
 <li><a href="../papers/atlas_run.py">运行器</a>解析指定提交，只提取数值源码和输入清单，另复制经过摘要校验的 H8 网格。工作区的旧 <code>results</code> 不充当新结果。旧版 2019 年脚本自带三个工作进程，新版在图册中使用 <code>--workers 1</code>。</li>
