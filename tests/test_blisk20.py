@@ -188,3 +188,45 @@ LISTE_R=(5,6), PARA='ECART_PCT'"""
         modes[0] = (0, [10, 19], 0)
         with self.assertRaises(ValueError):
             check_family(modes, ref)
+
+    def test_rank_rejects_rounded_doublet_at_any_frequency_scale(self):
+        for scale in (0.001, 1.0, 1000.0):
+            for dtype in (np.float32, np.float64):
+                with self.subTest(scale=scale, dtype=dtype):
+                    modes = [
+                        (n, np.array([22000 + 40 * n, 24000 + n], dtype=dtype) * scale, 0)
+                        for n in range(11)
+                    ]
+                    first = np.array([hz[0] for _, hz, _ in modes])
+                    ref = np.sort(np.r_[first, first[1:-1]])
+                    f = first[-1]
+                    rounded = np.nextafter(f, dtype(np.inf))
+                    self.assertGreater(rounded, f)
+                    modes[-1] = (10, [f, rounded], 0)
+                    with self.assertRaisesRegex(ValueError, "separated"):
+                        check_family(modes, ref)
+                    modes[-1] = (10, [f, f + dtype(2 * scale)], 0)
+                    self.assertEqual(check_family(iter(modes), ref), 0)
+
+    def test_wave_residual_can_hide_a_crossing_away_from_the_raw_extrema(self):
+        modes = [(n, [10 + n, 21 + n], 0) for n in range(11)]
+        ref = np.sort(np.r_[10:21, 11:20])
+        modes[0] = (0, [10, 20 + 1e-7], 0)
+        modes[1] = (1, [11, 20 + 2e-7], 2e-8)
+        with self.assertRaisesRegex(ValueError, "separated"):
+            check_family(modes, ref)
+        modes[1] = (1, [11, 20 + 2e-7], 1e-10)
+        self.assertEqual(check_family(modes, ref), 0)
+        modes[10] = (10, [20, 31], 1e-8)
+        with self.assertRaisesRegex(ValueError, "separated"):
+            check_family(modes, ref)
+
+    def test_rank_rejects_invalid_frequencies_and_residuals(self):
+        modes = [(n, [10 + n, 21 + n], 0) for n in range(11)]
+        ref = np.sort(np.r_[10:21, 11:20])
+        for invalid in (np.nan, np.inf, -1.0, 1j):
+            for hz, residual in (([10, invalid], 0), ([10, 21], invalid)):
+                with self.subTest(hz=hz, residual=residual), self.assertRaises(ValueError):
+                    check_family([(0, hz, residual), *modes[1:]], ref)
+        with self.assertRaises(ValueError):
+            check_family([(0, [0, 21], 0), *modes[1:]], ref)

@@ -178,10 +178,26 @@ def check_family(modes, reference):
     """ND=0,10 are singlets. Exclude intruders from the next family before comparing ranks."""
     if np.shape(reference) != (20,):
         raise ValueError("expected twenty ranked frequencies")
+    modes = list(modes)
     if [nd for nd, _, _ in modes] != list(range(11)):
         raise ValueError("expected all eleven independent waves")
-    first, second = np.stack([hz for _, hz, _ in modes]).T
-    if not (second.min() > first.max()):
+    hz = np.stack([values for _, values, _ in modes])
+    residual = np.asarray([value for _, _, value in modes])
+    if (
+        hz.shape != (11, 2)
+        or not np.isrealobj(hz)
+        or not np.all(np.isfinite(hz) & (hz > 0))
+        or residual.shape != (11,)
+        or not np.isrealobj(residual)
+        or not np.all(np.isfinite(residual) & (residual >= 0))
+    ):
+        raise ValueError("expected positive frequencies and nonnegative finite residuals")
+    first, second = hz.T
+    # A rounded doublet can have a positive gap. Screen both sides of every
+    # wave before ranking. The relative residual is not an eigenvalue bound.
+    eps = np.finfo(hz.dtype if hz.dtype.kind == "f" else float).eps
+    band = np.maximum(32 * eps, residual)
+    if not (np.min(second * (1 - band)) > np.max(first * (1 + band))):
         raise ValueError("cannot identify a separated first family")
     ring = np.sort(np.r_[first, first[1:-1]])
     error = np.max(abs(ring - reference))
