@@ -34,6 +34,14 @@ python -m docs.build_pages
 
 </details>
 
+## 2026-12-30 · 解析极短滑移的闭合增量和局部计时
+
+**影响** [双切向三自由度射击](docs/friction_shooting.md)增加显式 `local_contact=True` 和 `--local-contact`。粘着用闭合后的增量，滑移从零积累计时，保留原有开闭约束、能量和时长检查。默认路径不变。
+
+**复核** 三个摩擦测试模块共 18 项通过。独立源码副本执行 `python -m papers.2003_friction_interface.friction_shooting --refine --local-contact --until 1e8 --step 0.2`，延拓 69 点到达目标。保留从 1e4 直接起算的一个失败初猜。固定两位小数起点在 1e8 加密下通过，2e8 仍被时长检查拒收。
+
+- [106f4f8](https://github.com/tianshao1992/nhp/commit/106f4f8b586d18e89f2792fc0ce28006dd288500) Resolve short sliding intervals with optional local displacement and phase coordinates
+
 ## 2026-12-30 · 用两族的频率裕量检查简并
 
 **影响** [20 叶盘](research/mistuning/blisk20.md)的 `check_family` 在排序前检查各节径两根的频率、残差和分离裕量。仅由舍入造成的正间距可能被拒收。残差半宽是筛查尺度，不能当作特征值误差界。
