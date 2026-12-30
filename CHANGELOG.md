@@ -34,6 +34,14 @@ python -m docs.build_pages
 
 </details>
 
+## 2026-12-30 · 零预压支座的首次负滑移截面
+
+**影响** `SlipWindow` 在指定重入与极小相位窗口内核查试粘力裕量。`slip_section` 将重入时刻导数纳入反力校正，并检查端口和回代运动。限于单支座、零预压，目标在容差带内时拒收。
+
+**复核** `python -m unittest discover -s tests -p "test_impeller*.py"` 配备 TD-13 网格后 76 项通过。二阶解析算例 36 个非临界目标通过，10 个按设计拒收。H97 两次扫描累计 70 个通过、14 个拒收，已用 60 位精度核查通过点的局部相位。不能据此证明解支相接或动力稳定。
+
+- [ee62f7d](https://github.com/tianshao1992/nhp/commit/ee62f7d43f870f93045a3dd5d121249e8fc6244a) Trace nearby contact equilibria using a signed incipient-slip margin
+
 ## 2026-12-30 · 本地 PDF 对照页先整批渲染再写入
 
 **影响** `papers.source_pages` 先去重并检查从 1 起的文件页码，全部渲染成功后才写入选定图片。缺少最后一页时保留上次结果，给出失败页号。临时内存随该组压缩图总量增加，磁盘写入错误仍可能留下部分更新。
