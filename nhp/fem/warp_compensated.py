@@ -1,7 +1,7 @@
 """Two-part CSR actions for checking high-cancellation physical coordinates.
 
 Optional Warp implementation. A real matrix stays on the chosen device.
-Each call transfers the state and both components of the result.
+The host API transfers both parts. The device API reuses caller buffers.
 """
 
 import numpy as np
@@ -85,6 +85,65 @@ class CompensatedCSR:
             self._col = wp.array(a.indices.astype(np.int32), dtype=wp.int32, device=self.device)
             self._value = wp.array(a.data, dtype=wp.float64, device=self.device)
 
+    def apply_device(self, x, low, out, tail):
+        """Fill caller-owned Warp output arrays on this operator's device.
+
+        All four arrays must be contiguous two-dimensional float64 buffers.
+        Pass real and imaginary parts as separate columns. Read-only inputs
+        may share storage. Both outputs must be disjoint from one another,
+        the inputs and the matrix. No host copies, result allocation, or
+        finite-value scans. Inputs and arithmetic must stay finite.
+
+        On CUDA this enqueues work on the current stream. Keep the operator
+        and buffers alive and order subsequent access on the same stream or
+        synchronize explicitly. Check both parts before accepting a result.
+        """
+        buffers = (x, low, out, tail)
+        for a in buffers:
+            if (
+                not isinstance(a, wp.array)
+                or a.device != self.device
+                or a.dtype != wp.float64
+                or a.ndim != 2
+                or not a.is_contiguous
+                or not a.ptr
+                or a.ptr % 8
+            ):
+                raise ValueError("Expected contiguous float64 matrices on the operator device")
+        columns = x.shape[1]
+        if (
+            columns < 1
+            or x.shape != (self.shape[1], columns)
+            or low.shape != x.shape
+            or out.shape != (self.shape[0], columns)
+            or tail.shape != out.shape
+        ):
+            raise ValueError("Incompatible input and output shapes for the CSR action")
+
+        def region(a, width):
+            return a.ptr, a.ptr + a.size * width
+
+        regions = [region(x, 8), region(low, 8)]
+        if not self._empty:
+            regions.extend((region(self._ptr, 4), region(self._col, 4), region(self._value, 8)))
+        for a in (out, tail):
+            start, end = region(a, 8)
+            if any(start < right and left < end for left, right in regions):
+                raise ValueError("Overlapping storage for a compensated CSR output")
+            regions.append((start, end))
+
+        if self._empty:
+            out.zero_()
+            tail.zero_()
+            return
+        wp.launch(
+            _apply,
+            dim=out.shape,
+            inputs=[self._ptr, self._col, self._value, x, low],
+            outputs=[out, tail],
+            device=self.device,
+        )
+
     def apply(self, x, low=None):
         """Return the high and low parts of A times (x + low), preserving vector rank."""
         x = np.asarray(x)
@@ -116,13 +175,7 @@ class CompensatedCSR:
         grid = (self.shape[0], u.shape[1])
         head = wp.empty(grid, dtype=wp.float64, device=self.device)
         tail = wp.empty_like(head)
-        wp.launch(
-            _apply,
-            dim=grid,
-            inputs=[self._ptr, self._col, self._value, u, v],
-            outputs=[head, tail],
-            device=self.device,
-        )
+        self.apply_device(u, v, head, tail)
         h, t = unpack(head), unpack(tail)
         if not np.isfinite(h).all() or not np.isfinite(t).all():
             raise ArithmeticError("Non-finite compensated CSR action")
